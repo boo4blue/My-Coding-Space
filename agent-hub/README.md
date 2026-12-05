@@ -29,9 +29,11 @@ The provider registry includes free model IDs, key-creation links, source links 
 ## Scheduled execution
 
 - The Worker exports a Cloudflare `scheduled()` handler and stores a seven-day scheduler heartbeat in the private KV vault.
-- The deployed Cron Trigger runs every minute, providing minute-level wakeups for future scheduled jobs. The authenticated `GET /api/cron/status` endpoint reports the last tick and confirms UTC scheduling. No recurring user task is enabled by this heartbeat alone.
-- Cloudflare Cron Triggers use UTC. Use the separate ChatGPT Automations scheduler for agent-driven research and reports; its supported recurring cadences are daily, weekly and monthly with flexible timing.
-- Scheduled handler execution is infrastructure only at this stage; a task prompt and recurrence must be deliberately configured before an agent job is run.
+- The deployed Cron Trigger runs every minute (UTC). It checks enabled jobs and dispatches matching prompts to their selected AI provider. KV claim markers reduce duplicate dispatches, but KV is eventually consistent: this is **best-effort at-least-once scheduling**, not an exactly-once guarantee.
+- The authenticated dashboard includes Scheduled AI jobs. The API supports `GET/POST /api/cron/jobs`, `PATCH/DELETE /api/cron/jobs/:id`, `POST /api/cron/jobs/:id/run`, and `GET /api/cron/jobs/:id/history`. Jobs are private, limited to 25, and prompts are limited to 4,000 characters. Execution history expires after 30 days.
+- Cron expressions use five fields and UTC. Supported syntax includes `*`, lists, ranges, and `/step`. Day-of-month and day-of-week use standard cron OR semantics when both are restricted.
+- Job runs are model inference only. The Worker cannot browse the web, use ChatGPT connectors, access a user's browser, modify external accounts, or perform arbitrary code execution. Use ChatGPT Automations for tasks requiring those capabilities.
+- The public `GET /api/cron/status` endpoint reports scheduler heartbeat only; it does not expose job definitions or execution history. No recurring user task is enabled until one is explicitly created.
 
 ## Credential import
 
@@ -57,6 +59,10 @@ The provider registry includes free model IDs, key-creation links, source links 
 - POST /api/credentials — authenticated encrypted credential storage.
 - DELETE /api/credentials?provider=... — authenticated credential removal.
 - POST /api/agents/run — authenticated specialist workflow with provider or auto selection.
+- GET/POST /api/cron/jobs — list or create private scheduled jobs.
+- PATCH/DELETE /api/cron/jobs/:id — pause/resume or delete a job.
+- POST /api/cron/jobs/:id/run — run a job immediately.
+- GET /api/cron/jobs/:id/history — inspect recent execution records.
 - POST /mcp — authenticated Streamable HTTP MCP endpoint.
 
 ### Example
