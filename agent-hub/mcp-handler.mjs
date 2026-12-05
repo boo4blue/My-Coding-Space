@@ -9,7 +9,7 @@ const tools = [
   {
     name: 'run_specialist_team',
     title: 'Run the five specialist agents',
-    description: 'Run the Hub workflow sequentially: Coordinator, Researcher, Coder, Reviewer, and Verifier. This is role-based orchestration on one provider, not independent multi-model consensus.',
+    description: 'Run the Hub workflow sequentially: Coordinator, Researcher, Coder, Reviewer, and Verifier. Auto can use different configured free providers for different sequential passes; this is not independent multi-model consensus.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -60,7 +60,7 @@ export async function handleMcp(request, deps) {
         const task = typeof args.task === 'string' ? args.task.trim() : '';
         const provider = args.provider || 'workers-ai';
         if (!task || task.length > 12000) throw new Error('Task must contain between 1 and 12,000 characters.');
-        if (!['workers-ai', 'gemini', 'groq', 'openrouter'].includes(provider)) throw new Error('Unsupported provider.');
+        if (!['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'sambanova', 'nvidia', 'openrouter'].includes(provider)) throw new Error('Unsupported provider.');
         const result = await deps.runAgents({ task, provider });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
