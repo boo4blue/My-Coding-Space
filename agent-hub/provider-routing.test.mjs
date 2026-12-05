@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {getProviderOrder,runWithFallback} from './provider-routing.mjs';
+test('auto routes only to configured providers',()=>assert.deepEqual(getProviderOrder('auto',['groq','cohere','groq','bad']),['workers-ai','groq','cohere']));
+test('explicit selection does not switch providers',()=>assert.deepEqual(getProviderOrder('gemini',['groq']),['gemini']));
+test('fallback continues on 429 and reports selected provider',async()=>{const calls=[];const result=await runWithFallback(['groq','cohere'],async id=>{calls.push(id);if(id==='groq'){const e=new Error('limited');e.status=429;throw e;}return 'ok';});assert.deepEqual(calls,['groq','cohere']);assert.deepEqual(result,{provider:'cohere',result:'ok'});});
+test('fallback stops on authentication failures',async()=>{let calls=0;await assert.rejects(()=>runWithFallback(['groq','cohere'],async()=>{calls++;const e=new Error('unauthorized');e.status=401;throw e;}),/unauthorized/);assert.equal(calls,1);});
+test('fallback reports final retryable failure',async()=>assert.rejects(()=>runWithFallback(['groq','cohere'],async id=>{const e=new Error(id+' down');e.status=503;throw e;}),/cohere down/));
