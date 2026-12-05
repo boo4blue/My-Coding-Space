@@ -269,7 +269,8 @@ export async function readTelegramTextFile(env, id) {
   }
   const extension = filename.includes(".") ? filename.split(".").pop() : "";
   const allowed = ["txt","md","markdown","csv","json","js","mjs","cjs","ts","tsx","jsx","py","html","htm","css","xml","yaml","yml","toml","sh","bash","sql","log","ini","conf","java","kt","rs","go","c","h","cpp","hpp","cs","rb","php","swift","dart","gradle","properties"];
-  if (["pem", "key", "p12", "pfx", "jks", "keystore", "asc", "gpg"].includes(extension)) throw new Error("Private-key and credential container files are blocked from agent-side reading.");\n  if (!allowed.includes(extension)) throw new Error("Agent reading is limited to recognized text and source-code file types.");
+  if (["pem", "key", "p12", "pfx", "jks", "keystore", "asc", "gpg"].includes(extension)) throw new Error("Private-key and credential container files are blocked from agent-side reading.");
+  if (!allowed.includes(extension)) throw new Error("Agent reading is limited to recognized text and source-code file types.");
   const response = await downloadTelegramFile(id, env);
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
