@@ -195,7 +195,7 @@ async function uploadTelegramFile(request, env) {
 
   const outgoing = new FormData();
   outgoing.append("chat_id", channel.id);
-  outgoing.append("document", file, safeFilename(file.name));
+  outgoing.append("document", file, safeFilename(file.name));\n  const caption = String(form.get("caption") || "").slice(0, 1024);\n  if (caption) outgoing.append("caption", caption);\n  outgoing.append("disable_notification", "true");
   const response = await fetch("https://api.telegram.org/bot" + token + "/sendDocument", {
     method: "POST",
     body: outgoing,
@@ -255,6 +255,34 @@ async function downloadTelegramFile(id, env) {
   });
 }
 
+export async function readTelegramTextFile(env, id) {
+  const raw = await env.VAULT.get("telegram:file:" + id);
+  if (!raw) throw new Error("File not found.");
+  const item = JSON.parse(raw);
+  const filename = String(item.filename || "").toLowerCase();
+  const blockedTerms = ["private", "secret", "credential", "password", "id_rsa", "id_ed25519"];
+  if (filename === ".env" || filename.startsWith(".env.") || blockedTerms.some(term => filename.includes(term))) {
+    throw new Error("This filename looks like a secrets file and is blocked from agent-side reading.");
+  }
+  const extension = filename.includes(".") ? filename.split(".").pop() : "";
+  const allowed = ["txt","md","markdown","csv","json","js","mjs","cjs","ts","tsx","jsx","py","html","htm","css","xml","yaml","yml","toml","sh","bash","sql","log","ini","conf","java","kt","rs","go","c","h","cpp","hpp","cs","rb","php","swift","dart","gradle","properties"];
+  if (!allowed.includes(extension)) throw new Error("Agent reading is limited to recognized text and source-code file types.");
+  const response = await downloadTelegramFile(id, env);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || "Could not download the file.");
+  }
+  const content = await response.text();
+  if (content.includes(String.fromCharCode(0))) throw new Error("This file does not appear to be plain text.");
+  const maxChars = 50000;
+  return {
+    file: { id: item.id, filename: item.filename, size: item.size, mimeType: item.mimeType },
+    content: content.slice(0, maxChars),
+    truncated: content.length > maxChars,
+    maxChars
+  };
+}
+
 export async function handleTelegramRequest(request, env) {
   const url = new URL(request.url);
   try {
@@ -278,7 +306,7 @@ export async function handleTelegramRequest(request, env) {
     if (url.pathname === "/api/telegram/files" && request.method === "POST") {
       return await uploadTelegramFile(request, env);
     }
-    const download = url.pathname.match(/^\/api\/telegram\/files\/([a-f0-9-]+)\/download$/i);
+    const fileContentPrefix = "/api/telegram/files/";\n    if (url.pathname.startsWith(fileContentPrefix) && url.pathname.endsWith("/content") && request.method === "GET") {\n      const id = url.pathname.slice(fileContentPrefix.length, -"/content".length);\n      if (id) return json(await readTelegramTextFile(env, id));\n    }\n    const download = url.pathname.match(/^\/api\/telegram\/files\/([a-f0-9-]+)\/download$/i);
     if (download && request.method === "GET") {
       return await downloadTelegramFile(download[1], env);
     }
