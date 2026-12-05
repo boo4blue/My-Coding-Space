@@ -7,7 +7,7 @@ const deps = {
   runAgents: async ({ task, provider }) => ({ provider, model: 'test-model', outputs: [{ agent: 'Coordinator', output: `planned: ${task}` }] }),
   testProvider: async ({ provider }) => ({ ok: true, provider, model: 'test-model', latencyMs: 12 }),
   telegramStatus: async () => ({ configured: true, channelConnected: true, channelTitle: 'Blaze Cloud Vault', botUsername: 'BlazeCloudVaultBot' }),
-  telegramListFiles: async ({ query, limit }) => ({ files: [{ id: 'f1', filename: 'notes.txt', size: 12 }], query, limit })
+  telegramListFiles: async ({ query, limit }) => ({ files: [{ id: 'f1', filename: 'notes.txt', size: 12 }], query, limit }),\n  telegramReadTextFile: async ({ id }) => ({ file: { id, filename: 'notes.txt' }, content: 'hello vault', truncated: false })
 };
 const request = body => new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -21,7 +21,7 @@ test('initialize returns the supported MCP protocol and tools capability', async
 test('tools/list exposes only the documented safe Hub operations', async () => {
   const response = await handleMcp(request({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), deps);
   const body = await response.json();
-  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team']);
+  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team']);
   assert.equal(body.result.tools.some(tool => /credential|secret|key/i.test(tool.name)), false);
 });
 test('get_hub_status returns configured status without credential values', async () => {
@@ -83,4 +83,13 @@ test('telegram_search_files returns indexed metadata and validates query length'
   assert.equal(payload.query, 'notes');
   const invalid = await handleMcp(request({ jsonrpc: '2.0', id: 42, method: 'tools/call', params: { name: 'telegram_search_files', arguments: { query: 'x'.repeat(201) } } }), deps);
   assert.equal((await invalid.json()).result.isError, true);
+});
+
+test('telegram_read_text_file returns bounded text content', async () => {
+  const response = await handleMcp(request({ jsonrpc: '2.0', id: 43, method: 'tools/call', params: { name: 'telegram_read_text_file', arguments: { file_id: 'f1' } } }), deps);
+  const body = await response.json();
+  const payload = JSON.parse(body.result.content[0].text);
+  assert.equal(payload.file.filename, 'notes.txt');
+  assert.equal(payload.content, 'hello vault');
+  assert.equal(payload.truncated, false);
 });
