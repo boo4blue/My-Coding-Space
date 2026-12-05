@@ -26,6 +26,13 @@ The app requires a private bearer token. The Worker access token and AES-GCM mas
 
 The provider registry includes free model IDs, key-creation links, source links and provider-specific privacy notes. Model availability and quotas can change; verify the linked official terms before use. Gemini free-tier content may be used to improve Google products. OpenRouter privacy depends on the routed upstream provider. Do not send confidential data unless the provider's current terms allow it.
 
+## Scheduled execution
+
+- The Worker exports a Cloudflare `scheduled()` handler and stores a seven-day scheduler heartbeat in the private KV vault.
+- The deployed Cron Trigger runs every 15 minutes. The authenticated `GET /api/cron/status` endpoint reports the last tick and confirms UTC scheduling. No recurring user task is enabled by this heartbeat alone.
+- Cloudflare Cron Triggers use UTC. Use the separate ChatGPT Automations scheduler for agent-driven research and reports; its supported recurring cadences are daily, weekly and monthly with flexible timing.
+- Scheduled handler execution is infrastructure only at this stage; a task prompt and recurrence must be deliberately configured before an agent job is run.
+
 ## Credential import
 
 - Copy an API key from the provider's official key console.
