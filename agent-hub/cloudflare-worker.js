@@ -43,7 +43,7 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <section class="panel"><div class="row" style="justify-content:space-between"><div><h2>Provider connections</h2><div class="muted small">Keys are encrypted before storage and never returned by the API.</div></div><button id="refresh" class="secondary">Refresh status</button></div><div id="providers" class="grid" style="margin-top:16px"></div></section>
 <section class="panel"><h2>Connect an API key</h2><p class="muted small">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving. The assistant does not receive the key.</p>
 <label for="provider">Provider</label><select id="provider"></select><a id="keyPortal" class="small" href="#" target="_blank" rel="noopener noreferrer">Open provider key console</a>
-<label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here"><div class="row"><button id="saveKey">Encrypt and save key</button><button id="removeKey" class="danger">Remove selected key</button><button id="testProvider" class="secondary">Test selected provider</button></div><div id="keyMsg" class="message"></div></section>
+<label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here"><div class="row"><button id="saveKey">Encrypt and save key</button><button id="importClipboard" class="secondary">Import copied key securely</button><button id="removeKey" class="danger">Remove selected key</button><button id="testProvider" class="secondary">Test selected provider</button></div><div id="keyMsg" class="message"></div></section>
 <section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
 <label for="modelProvider">AI provider</label><select id="modelProvider"></select><div class="muted small">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
 <label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
@@ -75,6 +75,21 @@ $("testProvider").onclick=async()=>{
  finally{b.disabled=false;b.textContent="Test selected provider";}
 };
 $("saveKey").onclick=async()=>{const provider=$("provider").value;const apiKey=$("apiKey").value.trim();if(!apiKey){$("keyMsg").textContent="Enter a key first.";return;}try{await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey})});$("apiKey").value="";$("keyMsg").textContent="Key encrypted and saved. The field has been cleared.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
+$("importClipboard").onclick=async()=>{
+ const provider=$("provider").value;const b=$("importClipboard");let clipboardSecret="";
+ b.disabled=true;b.textContent="Importing...";
+ try{
+  if(!navigator.clipboard||typeof navigator.clipboard.readText!=="function")throw new Error("Secure clipboard access is unavailable in this browser. Use the password field instead.");
+  clipboardSecret=await navigator.clipboard.readText();
+  if(typeof clipboardSecret!=="string"||!clipboardSecret.trim())throw new Error("Clipboard is empty. Copy the provider API key first.");
+  if(clipboardSecret.trim().length<8||clipboardSecret.trim().length>4096)throw new Error("Clipboard content does not look like a supported API key.");
+  await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey:clipboardSecret.trim()})});
+  clipboardSecret="";
+  $("keyMsg").textContent="Key imported from clipboard and encrypted in the vault. Temporary input cleared.";
+  await refresh();
+ }catch(e){$("keyMsg").textContent="Clipboard import failed: "+e.message;}
+ finally{clipboardSecret="";b.disabled=false;b.textContent="Import copied key securely";}
+};
 $("removeKey").onclick=async()=>{const provider=$("provider").value;try{await api("/api/credentials?provider="+encodeURIComponent(provider),{method:"DELETE"});$("keyMsg").textContent="Saved key removed.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
 $("run").onclick=async()=>{const task=$("task").value.trim();if(!task){$("runMsg").textContent="Enter a task first.";return;}const b=$("run");b.disabled=true;b.textContent="Running agents...";$("results").replaceChildren();$("runMsg").textContent="Five specialist passes are running. This can take a little while.";try{const d=await api("/api/agents/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:$("modelProvider").value,task})});$("runMsg").textContent="Completed · "+d.providersUsed.join(", ")+" · "+d.model;for(const item of d.outputs){const section=document.createElement("section");section.className="agent";const h=document.createElement("h3");h.textContent=item.agent+" · "+item.provider+" · "+item.model;const pre=document.createElement("pre");pre.textContent=item.output;section.append(h,pre);$("results").append(section);}}catch(e){$("runMsg").textContent=e.message;}finally{b.disabled=false;b.textContent="Run five agents";}};
 $("rotateToken").onclick=async()=>{
@@ -160,7 +175,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.3.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.4.0"});
   if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
   if(!url.pathname.startsWith("/api/")&&url.pathname!=="/mcp")return json({error:"Not found."},404);
   if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
