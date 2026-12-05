@@ -110,7 +110,8 @@ test('agent text reader allows text files and blocks secret-like filenames', asy
   const { readTelegramTextFile } = await import('./telegram-storage.mjs');
   const env = makeEnv();
   await env.VAULT.put('telegram:file:txt1', JSON.stringify({ id: 'txt1', filename: 'readme.md', size: 12, mimeType: 'text/markdown', telegramFileId: 'file-1' }));
-  await env.VAULT.put('telegram:file:secret1', JSON.stringify({ id: 'secret1', filename: '.env.production', size: 10, mimeType: 'text/plain', telegramFileId: 'file-2' }));\n  await env.VAULT.put('telegram:file:key1', JSON.stringify({ id: 'key1', filename: 'server.key', size: 10, mimeType: 'application/octet-stream', telegramFileId: 'file-3' }));
+  await env.VAULT.put('telegram:file:secret1', JSON.stringify({ id: 'secret1', filename: '.env.production', size: 10, mimeType: 'text/plain', telegramFileId: 'file-2' }));
+  await env.VAULT.put('telegram:file:key1', JSON.stringify({ id: 'key1', filename: 'server.key', size: 10, mimeType: 'application/octet-stream', telegramFileId: 'file-3' }));
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async url => {
     if (String(url).includes('/getMe')) return new Response(JSON.stringify({ ok: true, result: { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' } }), { status: 200 });
@@ -126,7 +127,8 @@ test('agent text reader allows text files and blocks secret-like filenames', asy
     assert.equal(tokenResponse.status, 200);
     const result = await readTelegramTextFile(env, 'txt1');
     assert.equal(result.content, 'hello from vault');
-    await assert.rejects(() => readTelegramTextFile(env, 'secret1'), /secrets file/);\n    await assert.rejects(() => readTelegramTextFile(env, 'key1'), /Private-key/);
+    await assert.rejects(() => readTelegramTextFile(env, 'secret1'), /secrets file/);
+    await assert.rejects(() => readTelegramTextFile(env, 'key1'), /Private-key/);
   } finally {
     globalThis.fetch = originalFetch;
   }
