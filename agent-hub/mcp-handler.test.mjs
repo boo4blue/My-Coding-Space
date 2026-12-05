@@ -7,7 +7,8 @@ const deps = {
   runAgents: async ({ task, provider }) => ({ provider, model: 'test-model', outputs: [{ agent: 'Coordinator', output: `planned: ${task}` }] }),
   testProvider: async ({ provider }) => ({ ok: true, provider, model: 'test-model', latencyMs: 12 }),
   telegramStatus: async () => ({ configured: true, channelConnected: true, channelTitle: 'Blaze Cloud Vault', botUsername: 'BlazeCloudVaultBot' }),
-  telegramListFiles: async ({ query, limit }) => ({ files: [{ id: 'f1', filename: 'notes.txt', size: 12 }], query, limit }),\n  telegramReadTextFile: async ({ id }) => ({ file: { id, filename: 'notes.txt' }, content: 'hello vault', truncated: false })
+  telegramListFiles: async ({ query, limit }) => ({ files: [{ id: 'f1', filename: 'notes.txt', size: 12 }], query, limit }),
+  telegramReadTextFile: async ({ id }) => ({ file: { id, filename: 'notes.txt' }, content: 'hello vault', truncated: false })
 };
 const request = body => new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
