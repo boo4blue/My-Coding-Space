@@ -56,8 +56,8 @@ async function callProvider(id, messages) {
     if (!key) throw new Error("Gemini API key is not configured.");
     const prompt = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
     const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d?.error?.message || `Gemini returned HTTP ${r.status}`);
     return d?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
