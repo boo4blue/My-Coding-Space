@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handleTelegramRequest, telegramStatus } from './telegram-storage.mjs';
+
+function makeEnv() {
+  const values = new Map();
+  return {
+    MASTER_KEY: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
+    VAULT: {
+      get: async key => values.get(key) ?? null,
+      put: async (key, value) => { values.set(key, value); },
+      delete: async key => { values.delete(key); },
+      list: async ({ prefix, limit }) => {
+        const keys = [...values.keys()].filter(key => key.startsWith(prefix)).slice(0, limit).map(name => ({ name }));
+        return { keys, list_complete: true };
+      }
+    },
+    values
+  };
+}
+
+test('bot configuration validates with Telegram and encrypts the token at rest', async () => {
+  const env = makeEnv();
+  const originalFetch = globalThis.fetch;
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  globalThis.fetch = async url => new Response(JSON.stringify({
+    ok: true,
+    result: { id: 123456, is_bot: true, first_name: 'Vault', username: 'BlazeCloudVaultBot' }
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+  try {
+    const request = new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: secret })
+    });
+    const response = await handleTelegramRequest(request, env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.botUsername, 'BlazeCloudVaultBot');
+    assert.equal(env.values.get('telegram:bot_token').includes(secret), false);
+    const status = await telegramStatus(env);
+    assert.equal(status.configured, true);
+    assert.equal(status.botUsername, 'BlazeCloudVaultBot');
+    assert.equal(JSON.stringify(status).includes(secret), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('invalid bot tokens are rejected before Telegram is contacted', async () => {
+  const env = makeEnv();
+  const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: 'not-a-token' })
+  }), env);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /valid Telegram bot token/);
+});
+
+test('channel discovery requires the exact private channel and administrator post permission', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const method = String(url).split('/').pop();
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getWebhookInfo') result = { url: '' };
+    else if (method === 'getUpdates') result = [{
+      update_id: 88,
+      channel_post: { chat: { id: -100123, type: 'channel', title: 'Blaze Cloud Vault' }, text: 'Storage channel ready' }
+    }];
+    else if (method === 'getChatMember') result = { status: 'administrator', can_post_messages: true };
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/discover', { method: 'POST' }), env);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.connected, true);
+    assert.equal(result.channelTitle, 'Blaze Cloud Vault');
+    const status = await telegramStatus(env);
+    assert.equal(status.channelConnected, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('file listing returns indexed metadata only', async () => {
+  const env = makeEnv();
+  await env.VAULT.put('telegram:channel', JSON.stringify({ id: '-100123', title: 'Blaze Cloud Vault' }));
+  await env.VAULT.put('telegram:file:abc', JSON.stringify({
+    id: 'abc', filename: 'notes.txt', mimeType: 'text/plain', size: 123, uploadedAt: '2026-12-05T12:00:00.000Z',
+    telegramFileId: 'private-file-id', caption: 'project notes'
+  }));
+  const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/files?q=notes', { method: 'GET' }), env);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.files.length, 1);
+  assert.equal(result.files[0].filename, 'notes.txt');
+  assert.equal(JSON.stringify(result).includes('private-file-id'), false);
+});
