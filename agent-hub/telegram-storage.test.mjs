@@ -113,6 +113,7 @@ test('agent text reader allows text files and blocks secret-like filenames', asy
   await env.VAULT.put('telegram:file:secret1', JSON.stringify({ id: 'secret1', filename: '.env.production', size: 10, mimeType: 'text/plain', telegramFileId: 'file-2' }));
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async url => {
+    if (String(url).includes('/getMe')) return new Response(JSON.stringify({ ok: true, result: { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' } }), { status: 200 });
     if (String(url).includes('/getFile')) return new Response(JSON.stringify({ ok: true, result: { file_path: 'docs/readme.md' } }), { status: 200 });
     if (String(url).includes('/file/bot')) return new Response('hello from vault', { status: 200 });
     throw new Error('Unexpected request');
