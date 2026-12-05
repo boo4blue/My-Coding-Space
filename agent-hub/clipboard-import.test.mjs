@@ -12,4 +12,5 @@ test('Hub exposes a user-initiated clipboard-to-vault import without rendering t
   assert.match(source, /Key imported from clipboard and encrypted/);
   assert.match(source, /payload\?\.error\?\.message/);
   assert.match(source, /\[redacted\]/);
+  assert.match(source, /Clipboard permission timed out/);
 });
