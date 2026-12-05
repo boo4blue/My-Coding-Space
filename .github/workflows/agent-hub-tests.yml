@@ -1,0 +1,21 @@
+name: Agent Hub tests
+on:
+  push:
+    branches:
+      - railway/free-ai-agent-hub-secure
+    paths:
+      - "agent-hub/**"
+      - ".github/workflows/agent-hub-tests.yml"
+  pull_request:
+    paths:
+      - "agent-hub/**"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+        working-directory: agent-hub
