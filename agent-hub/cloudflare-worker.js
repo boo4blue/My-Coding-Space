@@ -1,4 +1,5 @@
 import { handleMcp } from "./mcp-handler.mjs";
+import { authorizeToken, rotateAccessToken } from "./auth.mjs";
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: {
@@ -35,6 +36,8 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <div class="top"><div><div class="eyebrow">Private workspace · server-side secrets</div><div class="title">AI Agent Hub</div><div class="muted">A private control panel for your AI providers and specialist agents.</div></div><div class="pill">Encrypted credential vault</div></div>
 <section id="login" class="panel"><h2>Unlock your workspace</h2><p class="muted">Enter the private access token generated for this deployment. It stays in this browser's local storage.</p><label for="token">Workspace access token</label><input id="token" type="password" autocomplete="off" placeholder="Paste your workspace token"><div class="row"><button id="unlock">Unlock workspace</button></div><div id="loginMsg" class="message"></div></section>
 <div id="app" class="hidden">
+<section class="panel"><h2>Workspace access</h2><p class="muted small">Generate a new private token to invalidate the previous one. The browser creates it locally; the server stores only its SHA-256 hash. Copy it into the AI Agent Hub Connector's authentication settings.</p><div class="row"><button id="rotateToken" class="secondary">Generate new connector token</button><button id="copyConnectorToken" class="secondary" disabled>Copy connector token</button></div><input id="tokenFallback" class="hidden" type="password" readonly autocomplete="off" aria-label="New connector token"><div id="tokenMsg" class="message"></div></section>
+
 <section class="panel"><div class="row" style="justify-content:space-between"><div><h2>Provider connections</h2><div class="muted small">Keys are encrypted before storage and never returned by the API.</div></div><button id="refresh" class="secondary">Refresh status</button></div><div id="providers" class="grid" style="margin-top:16px"></div></section>
 <section class="panel"><h2>Connect an API key</h2><p class="muted small">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving. The assistant does not receive the key.</p>
 <label for="provider">Provider</label><select id="provider"><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select>
@@ -47,6 +50,7 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <script>
 const $=id=>document.getElementById(id);
 let token=localStorage.getItem("agent_hub_token")||"";
+let connectorToken="";
 function auth(){return {"Authorization":"Bearer "+token}}
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const d=await r.json().catch(()=>({error:"Invalid server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
@@ -58,6 +62,22 @@ $("lock").onclick=lock;
 $("saveKey").onclick=async()=>{const provider=$("provider").value;const apiKey=$("apiKey").value.trim();if(!apiKey){$("keyMsg").textContent="Enter a key first.";return;}try{await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey})});$("apiKey").value="";$("keyMsg").textContent="Key encrypted and saved. The field has been cleared.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
 $("removeKey").onclick=async()=>{const provider=$("provider").value;try{await api("/api/credentials?provider="+encodeURIComponent(provider),{method:"DELETE"});$("keyMsg").textContent="Saved key removed.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
 $("run").onclick=async()=>{const task=$("task").value.trim();if(!task){$("runMsg").textContent="Enter a task first.";return;}const b=$("run");b.disabled=true;b.textContent="Running agents...";$("results").replaceChildren();$("runMsg").textContent="Five specialist passes are running. This can take a little while.";try{const d=await api("/api/agents/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:$("modelProvider").value,task})});$("runMsg").textContent="Completed · "+d.provider+" · "+d.model;for(const item of d.outputs){const section=document.createElement("section");section.className="agent";const h=document.createElement("h3");h.textContent=item.agent;const pre=document.createElement("pre");pre.textContent=item.output;section.append(h,pre);$("results").append(section);}}catch(e){$("runMsg").textContent=e.message;}finally{b.disabled=false;b.textContent="Run five agents";}};
+$("rotateToken").onclick=async()=>{
+  const bytes=crypto.getRandomValues(new Uint8Array(32));
+  const newToken=btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+  try{
+    await api("/api/rotate-access-token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({newToken})});
+    token=newToken;connectorToken=newToken;localStorage.setItem("agent_hub_token",newToken);
+    $("copyConnectorToken").disabled=false;$("tokenFallback").classList.add("hidden");
+    $("tokenMsg").textContent="New token created. The previous token is now invalid. Copy the new token into the connector's authentication settings.";
+  }catch(e){$("tokenMsg").textContent=e.message;}
+};
+$("copyConnectorToken").onclick=async()=>{
+  if(!connectorToken)return;
+  try{await navigator.clipboard.writeText(connectorToken);$("tokenMsg").textContent="Connector token copied. Paste it into the AI Agent Hub Connector's authentication settings.";}
+  catch(e){$("tokenFallback").type="text";$("tokenFallback").value=connectorToken;$("tokenFallback").classList.remove("hidden");$("tokenFallback").focus();$("tokenFallback").select();$("tokenMsg").textContent="Clipboard access is unavailable. Copy the selected token field into the connector settings.";}
+};
+
 if(token){$("token").value=token;$("unlock").click();}
 </script></body></html>`;
 
@@ -105,15 +125,12 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.1.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.2.0"});
   if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
   if(!url.pathname.startsWith("/api/")&&url.pathname!=="/mcp")return json({error:"Not found."},404);
-  const expected=env.APP_ACCESS_TOKEN||"";
-  if(!expected)return json({error:"Workspace access is not configured."},503);
+  if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
-  const a=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(supplied));
-  const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(expected));
-  if(!supplied||!equal(new Uint8Array(a),new Uint8Array(b)))return json({error:"Unauthorized."},401);
+  if(!supplied||!await authorizeToken(supplied,env))return json({error:"Unauthorized."},401);
   if(url.pathname==="/mcp")return handleMcp(request,{
     getStatus:async()=>{
       const r=await handle(new Request(new URL("/api/providers",request.url),{headers:{authorization:"Bearer "+supplied}}),env);
@@ -127,6 +144,11 @@ async function handle(request, env) {
       return result;
     }
   });
+  if(request.method==="POST"&&url.pathname==="/api/rotate-access-token"){
+    const body=await request.json().catch(()=>null);
+    try{await rotateAccessToken(body?.newToken,supplied,env);return json({rotated:true});}
+    catch(e){return json({error:e?.message||"Token rotation failed."},400);}
+  }
   if(request.method==="GET"&&url.pathname==="/api/providers"){
     const providers=[];
     for(const [id,label,model,privacy] of [
