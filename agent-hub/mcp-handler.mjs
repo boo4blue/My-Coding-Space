@@ -7,6 +7,17 @@ const tools = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
+    name: 'test_provider_connection',
+    title: 'Test AI provider connection',
+    description: 'Send a minimal test prompt to one provider and return only success, model and latency. Never returns API keys or test response content.',
+    inputSchema: {
+      type: 'object',
+      properties: { provider: { type: 'string', enum: ['workers-ai', 'gemini', 'groq', 'cohere', 'sambanova', 'nvidia', 'openrouter'] } },
+      required: ['provider'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'run_specialist_team',
     title: 'Run the five specialist agents',
     description: 'Run the Hub workflow sequentially: Coordinator, Researcher, Coder, Reviewer, and Verifier. Auto can use different configured free providers for different sequential passes; this is not independent multi-model consensus.',
@@ -55,6 +66,12 @@ export async function handleMcp(request, deps) {
       if (name === 'get_hub_status') {
         const status = await deps.getStatus();
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(status) }] } });
+      }
+      if (name === 'test_provider_connection') {
+        const provider = args.provider;
+        if (!['workers-ai', 'gemini', 'groq', 'cohere', 'sambanova', 'nvidia', 'openrouter'].includes(provider)) throw new Error('Unsupported provider.');
+        const result = await deps.testProvider({ provider });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'run_specialist_team') {
         const task = typeof args.task === 'string' ? args.task.trim() : '';
