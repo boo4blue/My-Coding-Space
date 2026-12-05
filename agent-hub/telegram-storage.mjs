@@ -1,0 +1,379 @@
+const json = (value, status = 200, extra = {}) => new Response(JSON.stringify(value), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra }
+});
+
+const MAX_UPLOAD = 50 * 1024 * 1024;
+const MAX_DOWNLOAD = 20 * 1024 * 1024;
+const TOKEN_KEY = "telegram:bot_token";
+
+const toB64 = bytes => btoa(String.fromCharCode(...bytes));
+const fromB64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+
+async function encryptSecret(env, value) {
+  if (!env.MASTER_KEY) throw new Error("Encrypted storage is not configured.");
+  const key = await crypto.subtle.importKey("raw", fromB64(env.MASTER_KEY), { name: "AES-GCM" }, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
+  return JSON.stringify({ iv: toB64(iv), data: toB64(new Uint8Array(data)) });
+}
+
+async function decryptSecret(env, saved) {
+  if (!saved) return null;
+  if (!env.MASTER_KEY) throw new Error("Encrypted storage is not configured.");
+  const item = JSON.parse(saved);
+  const key = await crypto.subtle.importKey("raw", fromB64(env.MASTER_KEY), { name: "AES-GCM" }, false, ["decrypt"]);
+  const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(item.iv) }, key, fromB64(item.data));
+  return new TextDecoder().decode(data);
+}
+
+async function readTelegramToken(env) {
+  return decryptSecret(env, await env.VAULT.get(TOKEN_KEY));
+}
+
+async function telegramCall(token, method, body = {}) {
+  let response;
+  try {
+    response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20000)
+    });
+  } catch {
+    throw new Error("Could not reach Telegram. Check the connection and try again.");
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || data.ok !== true) {
+    const description = String(data?.description || "");
+    if (method === "getMe") throw new Error("Telegram rejected the bot token. Check the token in BotFather.");
+    if (method === "getUpdates" && /webhook/i.test(description)) {
+      throw new Error("This bot already has a webhook configured. The setup will not replace or remove it.");
+    }
+    if (method === "getChatMember") throw new Error("Telegram could not verify the bot's channel permissions. Confirm it is a channel administrator with Post Messages enabled.");
+    throw new Error("Telegram " + method + " failed. " + (description.slice(0, 180) || "Try again."));
+  }
+  return data.result;
+}
+
+async function botDetails(env) {
+  const raw = await env.VAULT.get("telegram:bot");
+  return raw ? JSON.parse(raw) : null;
+}
+
+async function channelDetails(env) {
+  const raw = await env.VAULT.get("telegram:channel");
+  return raw ? JSON.parse(raw) : null;
+}
+
+export async function telegramStatus(env) {
+  const [saved, bot, channel, count] = await Promise.all([
+    env.VAULT.get(TOKEN_KEY),
+    botDetails(env),
+    channelDetails(env),
+    env.VAULT.get("telegram:file_count")
+  ]);
+  return {
+    configured: Boolean(saved),
+    botUsername: bot?.username || null,
+    botFirstName: bot?.firstName || null,
+    channelConnected: Boolean(channel),
+    channelTitle: channel?.title || null,
+    channelVerifiedAt: channel?.verifiedAt || null,
+    fileCount: Number(count || 0),
+    limits: { uploadBytes: MAX_UPLOAD, downloadBytes: MAX_DOWNLOAD },
+    storageNote: "Telegram Bot API upload and download limits apply. This is a private file store, not a guaranteed backup service."
+  };
+}
+
+export async function configureTelegram(env, suppliedToken) {
+  const token = String(suppliedToken || "").trim();
+  if (!/^[0-9]{5,}:[A-Za-z0-9_-]{20,}$/.test(token) || token.length > 200) {
+    throw new Error("Enter a valid Telegram bot token from BotFather.");
+  }
+  const existingBot = await botDetails(env);
+  const verified = await telegramCall(token, "getMe");
+  if (!verified?.is_bot || !Number.isInteger(verified.id)) {
+    throw new Error("The Telegram account is not a valid bot.");
+  }
+  if (existingBot && existingBot.id !== verified.id) {
+    throw new Error("A different Telegram bot is already connected. Disconnect it before replacing it.");
+  }
+  const encrypted = await encryptSecret(env, token);
+  await env.VAULT.put(TOKEN_KEY, encrypted);
+  await env.VAULT.put("telegram:bot", JSON.stringify({
+    id: verified.id,
+    username: verified.username || null,
+    firstName: verified.first_name || null,
+    configuredAt: new Date().toISOString()
+  }));
+  return { configured: true, botUsername: verified.username || null, botFirstName: verified.first_name || null };
+}
+
+export async function discoverTelegramChannel(env) {
+  const token = await readTelegramToken(env);
+  if (!token) throw new Error("Connect the Telegram bot first.");
+  const bot = await botDetails(env);
+  if (!bot) throw new Error("Connect the Telegram bot first.");
+
+  const webhook = await telegramCall(token, "getWebhookInfo");
+  if (webhook?.url) {
+    throw new Error("This bot already has a webhook configured. The setup will not replace or remove it.");
+  }
+
+  const updates = await telegramCall(token, "getUpdates", { limit: 100, timeout: 0, allowed_updates: ["channel_post"] });
+  const match = (Array.isArray(updates) ? updates : []).find(update => {
+    const post = update?.channel_post;
+    return post?.chat?.type === "channel"
+      && post.chat.title === "Blaze Cloud Vault"
+      && String(post.text || "").trim() === "Storage channel ready";
+  });
+  if (!match) {
+    throw new Error('I could not find the test post in "Blaze Cloud Vault". Make sure the bot is an administrator, then post exactly: Storage channel ready');
+  }
+
+  const chat = match.channel_post.chat;
+  const member = await telegramCall(token, "getChatMember", { chat_id: chat.id, user_id: bot.id });
+  const isAdmin = member?.status === "administrator" || member?.status === "creator";
+  if (!isAdmin || (member?.status !== "creator" && member?.can_post_messages !== true)) {
+    throw new Error("The bot is not verified as a channel administrator with Post Messages permission.");
+  }
+
+  const channel = {
+    id: String(chat.id),
+    title: chat.title,
+    verifiedAt: new Date().toISOString(),
+    botId: bot.id,
+    botUsername: bot.username || null
+  };
+  await env.VAULT.put("telegram:channel", JSON.stringify(channel));
+  return { connected: true, channelTitle: channel.title, botUsername: channel.botUsername, permission: "administrator with Post Messages" };
+}
+
+function safeFilename(value) {
+  const name = String(value || "download.bin").replaceAll(String.fromCharCode(13), "").replaceAll(String.fromCharCode(10), "").replaceAll("/", "_").replaceAll(String.fromCharCode(92), "_").trim();
+  return name.slice(0, 180) || "download.bin";
+}
+
+export async function listTelegramFiles(env, query = "", limit = 100) {
+  const channel = await channelDetails(env);
+  if (!channel) throw new Error("Connect and verify the Telegram storage channel first.");
+  const boundedLimit = Math.max(1, Math.min(100, Number(limit) || 100));
+  const listed = await env.VAULT.list({ prefix: "telegram:file:", limit: 1000 });
+  const q = String(query || "").trim().toLowerCase();
+  const files = [];
+  for (const key of listed.keys) {
+    const raw = await env.VAULT.get(key.name);
+    if (!raw) continue;
+    const item = JSON.parse(raw);
+    if (!q || (item.filename + " " + (item.caption || "")).toLowerCase().includes(q)) {
+      files.push({
+        id: item.id,
+        filename: item.filename,
+        mimeType: item.mimeType,
+        size: item.size,
+        uploadedAt: item.uploadedAt,
+        caption: item.caption || null
+      });
+    }
+  }
+  files.sort((a, b) => String(b.uploadedAt).localeCompare(String(a.uploadedAt)));
+  return { files: files.slice(0, boundedLimit), totalMatched: files.length, truncated: Boolean(listed.list_complete === false) };
+}
+
+async function uploadTelegramFile(request, env) {
+  const token = await readTelegramToken(env);
+  const channel = await channelDetails(env);
+  if (!token || !channel) return json({ error: "Connect and verify the Telegram storage channel first." }, 409);
+  const form = await request.formData();
+  const file = form.get("file");
+  if (!file || typeof file.arrayBuffer !== "function" || typeof file.size !== "number") {
+    return json({ error: "Choose a file to upload." }, 400);
+  }
+  if (file.size < 1) return json({ error: "The selected file is empty." }, 400);
+  if (file.size > MAX_UPLOAD) return json({ error: "Telegram Bot API uploads are limited to 50 MB per file." }, 413);
+
+  const outgoing = new FormData();
+  outgoing.append("chat_id", channel.id);
+  outgoing.append("document", file, safeFilename(file.name));
+  const response = await fetch("https://api.telegram.org/bot" + token + "/sendDocument", {
+    method: "POST",
+    body: outgoing,
+    signal: AbortSignal.timeout(60000)
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result || result.ok !== true || !result.result?.document?.file_id) {
+    const detail = String(result?.description || "").slice(0, 180);
+    return json({ error: "Telegram could not store this file. " + (detail || "Try again with a smaller file.") }, 502);
+  }
+
+  const document = result.result.document;
+  const id = crypto.randomUUID();
+  const record = {
+    id,
+    filename: safeFilename(document.file_name || file.name),
+    mimeType: document.mime_type || file.type || "application/octet-stream",
+    size: Number(document.file_size || file.size),
+    telegramFileId: document.file_id,
+    telegramFileUniqueId: document.file_unique_id || null,
+    messageId: result.result.message_id,
+    uploadedAt: new Date().toISOString(),
+    caption: String(form.get("caption") || "").slice(0, 1024)
+  };
+  await env.VAULT.put("telegram:file:" + id, JSON.stringify(record));
+  const count = Number(await env.VAULT.get("telegram:file_count") || 0) + 1;
+  await env.VAULT.put("telegram:file_count", String(count));
+  return json({
+    uploaded: true,
+    file: { id, filename: record.filename, mimeType: record.mimeType, size: record.size, uploadedAt: record.uploadedAt }
+  }, 201);
+}
+
+async function downloadTelegramFile(id, env) {
+  const token = await readTelegramToken(env);
+  if (!token) return json({ error: "Telegram bot is not connected." }, 409);
+  const raw = await env.VAULT.get("telegram:file:" + id);
+  if (!raw) return json({ error: "File not found." }, 404);
+  const item = JSON.parse(raw);
+  if (Number(item.size) > MAX_DOWNLOAD) {
+    return json({ error: "Telegram Bot API downloads are limited to 20 MB. The file is stored, but this bot API cannot download it." }, 413);
+  }
+  const file = await telegramCall(token, "getFile", { file_id: item.telegramFileId });
+  if (!file?.file_path) return json({ error: "Telegram did not return a download path." }, 502);
+  const response = await fetch("https://api.telegram.org/file/bot" + token + "/" + file.file_path, { signal: AbortSignal.timeout(60000) });
+  if (!response.ok) return json({ error: "Telegram file download failed." }, 502);
+  const filename = safeFilename(item.filename);
+  return new Response(response.body, {
+    status: 200,
+    headers: {
+      "content-type": item.mimeType || "application/octet-stream",
+      "content-disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(filename),
+      "content-length": String(item.size),
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    }
+  });
+}
+
+export async function handleTelegramRequest(request, env) {
+  const url = new URL(request.url);
+  try {
+    if (url.pathname === "/api/telegram/status" && request.method === "GET") {
+      return json(await telegramStatus(env));
+    }
+    if (url.pathname === "/api/telegram/configure" && request.method === "POST") {
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 4096) return json({ error: "Request too large." }, 413);
+      const body = await request.json().catch(() => null);
+      const result = await configureTelegram(env, body?.token);
+      return json(result);
+    }
+    if (url.pathname === "/api/telegram/discover" && request.method === "POST") {
+      return json(await discoverTelegramChannel(env));
+    }
+    if (url.pathname === "/api/telegram/files" && request.method === "GET") {
+      const result = await listTelegramFiles(env, url.searchParams.get("q") || "", url.searchParams.get("limit") || 100);
+      return json(result);
+    }
+    if (url.pathname === "/api/telegram/files" && request.method === "POST") {
+      return await uploadTelegramFile(request, env);
+    }
+    const download = url.pathname.match(/^\/api\/telegram\/files\/([a-f0-9-]+)\/download$/i);
+    if (download && request.method === "GET") {
+      return await downloadTelegramFile(download[1], env);
+    }
+    return json({ error: "Not found." }, 404);
+  } catch (error) {
+    return json({ error: String(error?.message || "Telegram storage request failed.").slice(0, 240) }, 400);
+  }
+}
+
+export const telegramSetupHtml = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Telegram Cloud Vault · AI Agent Hub</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:#090d17;color:#e8edf7}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(900px 500px at 80% -10%,#20325c66,transparent),#090d17}
+main{max-width:820px;margin:auto;padding:28px 16px 60px}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:22px}.eyebrow{color:#90a8d9;font-size:12px;letter-spacing:.14em;text-transform:uppercase}.title{font-size:clamp(27px,5vw,38px);letter-spacing:-.04em;margin:7px 0}.muted{color:#9aa8bf;line-height:1.55}.panel{background:#111a2a;border:1px solid #26344d;border-radius:16px;padding:19px;margin:14px 0}h2{font-size:18px;margin:0 0 8px}label{display:block;font-size:12px;color:#aab8cf;margin:14px 0 6px}input{width:100%;background:#09111f;border:1px solid #34445f;border-radius:10px;color:#f4f7ff;padding:12px;font:inherit}button,.link{display:inline-block;border:0;border-radius:10px;padding:11px 15px;background:#4169c9;color:white;font:inherit;text-decoration:none;cursor:pointer;margin:10px 6px 0 0}.secondary{background:#26344d;color:#e8edf7}.danger{background:#572d38}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.message{margin-top:10px;color:#a9c4ff;white-space:pre-wrap;overflow-wrap:anywhere}.status{padding:12px;border-radius:10px;background:#0b1423;border:1px solid #26344d;margin-top:12px}.good{color:#7ee0b2}.warn{color:#f0c47a}.hidden{display:none!important}.file{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0;border-top:1px solid #26344d}.file small{display:block;color:#9aa8bf;margin-top:4px;overflow-wrap:anywhere}.file button{margin:0}.tiny{font-size:12px}.back{color:#a8c2ff}
+</style></head><body><main>
+<div class="top"><div><div class="eyebrow">Private file storage</div><div class="title">Telegram Cloud Vault</div><div class="muted">One private file store for AI Agent Hub and Onion Browser.</div></div><a class="back" href="/">Back to AI Agent Hub</a></div>
+<section id="login" class="panel"><h2>Unlock your workspace</h2><p class="muted">Use the same private workspace token as the AI Agent Hub. It is stored only in this browser.</p><label for="workspaceToken">Workspace access token</label><input id="workspaceToken" type="password" autocomplete="off"><button id="unlock">Unlock</button><div id="loginMsg" class="message"></div></section>
+<div id="app" class="hidden">
+<section class="panel"><h2>Connection status</h2><div id="status" class="status">Checking connection…</div><div class="row"><button id="refresh" class="secondary">Refresh status</button><button id="discover" class="secondary hidden">Find private channel</button></div><div id="statusMsg" class="message"></div></section>
+<section id="connectPanel" class="panel"><h2>Connect your BotFather bot</h2><p class="muted">Enter the bot token here. It is sent directly to this private Hub over HTTPS, encrypted before storage, and never returned to the browser. Do not paste it into chat.</p><label for="botToken">Telegram bot token</label><input id="botToken" type="password" autocomplete="new-password" placeholder="Paste token from BotFather"><button id="connect">Connect bot securely</button><div id="connectMsg" class="message"></div></section>
+<section id="filesPanel" class="panel hidden"><h2>Files</h2><p class="muted tiny">Bot API limits: up to 50 MB per upload; downloads through the bot are limited to 20 MB.</p><label for="fileInput">Choose a file</label><input id="fileInput" type="file"><label for="caption">Optional note</label><input id="caption" maxlength="1024" placeholder="What is this file?"><button id="upload">Upload to private channel</button><div id="uploadMsg" class="message"></div><div class="row"><button id="reloadFiles" class="secondary">Refresh files</button></div><div id="files" style="margin-top:12px"></div></section>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let token=localStorage.getItem("agent_hub_token")||"";
+function auth(){return {"Authorization":"Bearer "+token};}
+async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const type=r.headers.get("content-type")||"";const d=type.includes("application/json")?await r.json().catch(()=>({error:"Invalid response"})):null;if(!r.ok)throw new Error(d?.error||"Request failed ("+r.status+").");return d;}
+function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
+async function refreshStatus(){
+ try{
+  const d=await api("/api/telegram/status");
+  $("status").replaceChildren();
+  const line=document.createElement("div");line.className=d.channelConnected?"good":"warn";
+  line.textContent=d.channelConnected?"Connected · "+d.channelTitle:"Bot "+(d.configured?"connected · @"+(d.botUsername||"unknown"):"not connected")+" · private channel not verified";
+  const detail=document.createElement("div");detail.className="muted tiny";detail.style.marginTop="6px";
+  detail.textContent=d.fileCount+" indexed files · "+(d.limits.uploadBytes/1048576)+" MB upload limit · "+(d.limits.downloadBytes/1048576)+" MB bot download limit";
+  $("status").append(line,detail);
+  $("connectPanel").classList.toggle("hidden",d.configured);
+  $("discover").classList.toggle("hidden",!d.configured||d.channelConnected);
+  $("filesPanel").classList.toggle("hidden",!d.channelConnected);
+  if(d.channelConnected)await loadFiles();
+ }catch(e){$("statusMsg").textContent=e.message;}
+}
+async function loadFiles(){
+ try{
+  const d=await api("/api/telegram/files");$("files").replaceChildren();
+  if(!d.files.length){$("files").textContent="No files stored yet.";return;}
+  for(const f of d.files){
+   const row=document.createElement("div");row.className="file";
+   const info=document.createElement("div");const name=document.createElement("strong");name.textContent=f.filename;
+   const meta=document.createElement("small");meta.textContent=(f.size/1048576).toFixed(2)+" MB · "+new Date(f.uploadedAt).toLocaleString();
+   info.append(name,meta);
+   const button=document.createElement("button");button.className="secondary";button.textContent=Number(f.size)>20*1048576?"Stored · download limit":"Download";
+   button.disabled=Number(f.size)>20*1048576;
+   button.onclick=()=>downloadFile(f);
+   row.append(info,button);$("files").append(row);
+  }
+ }catch(e){$("files").textContent=e.message;}
+}
+async function downloadFile(file){
+ try{
+  const r=await fetch("/api/telegram/files/"+encodeURIComponent(file.id)+"/download",{headers:auth()});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||"Download failed.");}
+  const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=file.filename;document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ }catch(e){$("uploadMsg").textContent=e.message;}
+}
+$("unlock").onclick=async()=>{
+ token=$("workspaceToken").value.trim();
+ try{await api("/api/telegram/status");localStorage.setItem("agent_hub_token",token);showApp();await refreshStatus();}
+ catch(e){$("loginMsg").textContent=e.message;}
+};
+$("connect").onclick=async()=>{
+ const botToken=$("botToken").value.trim();if(!botToken){$("connectMsg").textContent="Enter the BotFather token.";return;}
+ $("connect").disabled=true;
+ try{const d=await api("/api/telegram/configure",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:botToken})});$("connectMsg").textContent="Connected to @"+(d.botUsername||"your bot")+". The token was encrypted and the input has been cleared.";$("botToken").value="";await refreshStatus();}
+ catch(e){$("connectMsg").textContent=e.message;}
+ finally{$("connect").disabled=false;}
+};
+$("discover").onclick=async()=>{
+ $("discover").disabled=true;
+ try{const d=await api("/api/telegram/discover",{method:"POST"});$("statusMsg").textContent="Verified "+d.channelTitle+" · "+d.permission;await refreshStatus();}
+ catch(e){$("statusMsg").textContent=e.message;}
+ finally{$("discover").disabled=false;}
+};
+$("refresh").onclick=refreshStatus;$("reloadFiles").onclick=loadFiles;
+$("upload").onclick=async()=>{
+ const file=$("fileInput").files[0];if(!file){$("uploadMsg").textContent="Choose a file first.";return;}
+ if(file.size>50*1048576){$("uploadMsg").textContent="This file is over Telegram's 50 MB bot upload limit.";return;}
+ const form=new FormData();form.append("file",file,file.name);form.append("caption",$("caption").value);
+ $("upload").disabled=true;
+ try{const d=await api("/api/telegram/files",{method:"POST",body:form});$("uploadMsg").textContent="Uploaded "+d.file.filename+".";$("fileInput").value="";$("caption").value="";await refreshStatus();}
+ catch(e){$("uploadMsg").textContent=e.message;}
+ finally{$("upload").disabled=false;}
+};
+if(token){$("workspaceToken").value=token;$("unlock").click();}
+</script></body></html>`;
