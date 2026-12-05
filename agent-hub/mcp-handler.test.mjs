@@ -4,7 +4,8 @@ import { handleMcp } from './mcp-handler.mjs';
 
 const deps = {
   getStatus: async () => ({ providers: [{ id: 'workers-ai', configured: true }], agents: ['Coordinator','Researcher','Coder','Reviewer','Verifier'] }),
-  runAgents: async ({ task, provider }) => ({ provider, model: 'test-model', outputs: [{ agent: 'Coordinator', output: `planned: ${task}` }] })
+  runAgents: async ({ task, provider }) => ({ provider, model: 'test-model', outputs: [{ agent: 'Coordinator', output: `planned: ${task}` }] }),
+  testProvider: async ({ provider }) => ({ ok: true, provider, model: 'test-model', latencyMs: 12 })
 };
 const request = body => new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -49,4 +50,17 @@ test('unknown JSON-RPC methods return method-not-found', async () => {
 test('run_specialist_team accepts every free provider and auto routing', async () => {
  const allowed=['auto','workers-ai','gemini','groq','cohere','sambanova','nvidia','openrouter'];
  for(const provider of allowed){const response=await handleMcp(request({jsonrpc:'2.0',id:20,method:'tools/call',params:{name:'run_specialist_team',arguments:{task:'Test',provider}}}),{...deps,runAgents:async({provider})=>({provider})});const body=await response.json();assert.equal(body.result.isError,undefined,provider);}
+});
+
+test('tools/list includes a credential-safe provider connection test', async () => {
+ const response=await handleMcp(request({jsonrpc:'2.0',id:30,method:'tools/list'}),deps);
+ const body=await response.json();
+ assert.ok(body.result.tools.some(tool=>tool.name==='test_provider_connection'));
+});
+test('test_provider_connection returns only provider, model and latency', async () => {
+ const response=await handleMcp(request({jsonrpc:'2.0',id:31,method:'tools/call',params:{name:'test_provider_connection',arguments:{provider:'groq'}}}),deps);
+ const body=await response.json();
+ const result=JSON.parse(body.result.content[0].text);
+ assert.deepEqual(result,{ok:true,provider:'groq',model:'test-model',latencyMs:12});
+ assert.equal(JSON.stringify(result).includes('apiKey'),false);
 });
