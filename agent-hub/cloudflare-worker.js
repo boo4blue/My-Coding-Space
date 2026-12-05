@@ -1,0 +1,161 @@
+const json = (value, status = 200) => new Response(JSON.stringify(value), {
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "x-frame-options": "DENY"
+  }
+});
+
+const headers = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "DENY",
+  "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+};
+
+const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private AI Agent Hub</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:#090d17;color:#e8edf7}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(900px 500px at 80% -10%,#20325c66,transparent),#090d17}
+main{max-width:980px;margin:auto;padding:34px 20px 70px}.top{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:30px}.eyebrow{color:#90a8d9;font-size:12px;letter-spacing:.16em;text-transform:uppercase}.title{font-size:clamp(27px,5vw,42px);letter-spacing:-.04em;margin:8px 0}.muted{color:#9aa8bf;line-height:1.6}.pill{border:1px solid #2c3b58;border-radius:99px;padding:8px 12px;color:#a8c2ff;font-size:12px}
+.panel{background:#111a2a;border:1px solid #26344d;border-radius:18px;padding:22px;margin:16px 0;box-shadow:0 14px 40px #0003}
+h2{font-size:18px;margin:0 0 8px}h3{font-size:14px;margin:0 0 8px;color:#cdd9ef}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.provider{background:#0c1422;border:1px solid #26344d;border-radius:13px;padding:14px}.status{font-size:12px;color:#9aa8bf}.ok{color:#7ee0b2}.off{color:#f0c47a}
+label{display:block;font-size:12px;color:#aab8cf;margin:14px 0 6px}input,select,textarea{width:100%;background:#09111f;border:1px solid #34445f;border-radius:10px;color:#f4f7ff;padding:12px;font:inherit;outline:none}textarea{min-height:120px;resize:vertical}input:focus,textarea:focus,select:focus{border-color:#7fa4ff}
+button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0b1220;font-weight:700;cursor:pointer;margin-top:12px}button.secondary{background:#263650;color:#dbe6fa}button.danger{background:#47252d;color:#ffdce2}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.hidden{display:none!important}.message{font-size:13px;white-space:pre-wrap;color:#a9bad4;margin-top:10px}.output{white-space:pre-wrap;overflow-wrap:anywhere;background:#08101c;border:1px solid #26344d;border-radius:12px;padding:14px;line-height:1.55;font-size:13px;max-height:560px;overflow:auto}.small{font-size:12px}.notice{border-left:3px solid #8fb0ff;padding:10px 13px;background:#0c1729;color:#bac9e4;border-radius:6px;font-size:13px;line-height:1.55}.agent{border-top:1px solid #26344d;padding:14px 0}.agent:first-child{border-top:0}.agent pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace;color:#d8e4f7}
+@media(max-width:600px){main{padding:24px 14px}.panel{padding:17px}.top{align-items:flex-start;flex-direction:column}}
+</style></head><body><main>
+<div class="top"><div><div class="eyebrow">Private workspace · server-side secrets</div><div class="title">AI Agent Hub</div><div class="muted">A private control panel for your AI providers and specialist agents.</div></div><div class="pill">Encrypted credential vault</div></div>
+<section id="login" class="panel"><h2>Unlock your workspace</h2><p class="muted">Enter the private access token generated for this deployment. It stays in this browser's local storage.</p><label for="token">Workspace access token</label><input id="token" type="password" autocomplete="off" placeholder="Paste your workspace token"><div class="row"><button id="unlock">Unlock workspace</button></div><div id="loginMsg" class="message"></div></section>
+<div id="app" class="hidden">
+<section class="panel"><div class="row" style="justify-content:space-between"><div><h2>Provider connections</h2><div class="muted small">Keys are encrypted before storage and never returned by the API.</div></div><button id="refresh" class="secondary">Refresh status</button></div><div id="providers" class="grid" style="margin-top:16px"></div></section>
+<section class="panel"><h2>Connect an API key</h2><p class="muted small">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving. The assistant does not receive the key.</p>
+<label for="provider">Provider</label><select id="provider"><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select>
+<label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here"><div class="row"><button id="saveKey">Encrypt and save key</button><button id="removeKey" class="danger">Remove selected key</button></div><div id="keyMsg" class="message"></div></section>
+<section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
+<label for="modelProvider">AI provider</label><select id="modelProvider"><option value="workers-ai">Cloudflare Workers AI · default</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select>
+<label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
+<div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);
+let token=localStorage.getItem("agent_hub_token")||"";
+function auth(){return {"Authorization":"Bearer "+token}}
+async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const d=await r.json().catch(()=>({error:"Invalid server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
+function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
+function lock(){token="";localStorage.removeItem("agent_hub_token");$("app").classList.add("hidden");$("login").classList.remove("hidden");$("token").value="";}
+async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.privacy;el.append(name,state,note);$("providers").append(el);}}catch(e){$("keyMsg").textContent=e.message;}}
+$("unlock").onclick=async()=>{token=$("token").value.trim();try{await api("/api/providers");localStorage.setItem("agent_hub_token",token);showApp();$("loginMsg").textContent="Workspace unlocked.";await refresh();}catch(e){token="";$("loginMsg").textContent=e.message;}};
+$("refresh").onclick=refresh;
+$("lock").onclick=lock;
+$("saveKey").onclick=async()=>{const provider=$("provider").value;const apiKey=$("apiKey").value.trim();if(!apiKey){$("keyMsg").textContent="Enter a key first.";return;}try{await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey})});$("apiKey").value="";$("keyMsg").textContent="Key encrypted and saved. The field has been cleared.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
+$("removeKey").onclick=async()=>{const provider=$("provider").value;try{await api("/api/credentials?provider="+encodeURIComponent(provider),{method:"DELETE"});$("keyMsg").textContent="Saved key removed.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
+$("run").onclick=async()=>{const task=$("task").value.trim();if(!task){$("runMsg").textContent="Enter a task first.";return;}const b=$("run");b.disabled=true;b.textContent="Running agents...";$("results").replaceChildren();$("runMsg").textContent="Five specialist passes are running. This can take a little while.";try{const d=await api("/api/agents/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:$("modelProvider").value,task})});$("runMsg").textContent="Completed · "+d.provider+" · "+d.model;for(const item of d.outputs){const section=document.createElement("section");section.className="agent";const h=document.createElement("h3");h.textContent=item.agent;const pre=document.createElement("pre");pre.textContent=item.output;section.append(h,pre);$("results").append(section);}}catch(e){$("runMsg").textContent=e.message;}finally{b.disabled=false;b.textContent="Run five agents";}};
+if(token){$("token").value=token;$("unlock").click();}
+</script></body></html>`;
+
+const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const fromB64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const equal = (a,b) => { if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a[i]^b[i];return d===0; };
+
+async function readKey(env, provider) {
+  const saved = await env.VAULT.get("provider:" + provider);
+  if (!saved) return null;
+  const item = JSON.parse(saved);
+  const raw = fromB64(env.MASTER_KEY);
+  const key = await crypto.subtle.importKey("raw", raw, {name:"AES-GCM"}, false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(item.iv)}, key, fromB64(item.data));
+  return new TextDecoder().decode(plain);
+}
+async function saveKey(env, provider, value) {
+  const raw = fromB64(env.MASTER_KEY);
+  const key = await crypto.subtle.importKey("raw", raw, {name:"AES-GCM"}, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv}, key, new TextEncoder().encode(value));
+  await env.VAULT.put("provider:" + provider, JSON.stringify({iv:b64(iv),data:b64(new Uint8Array(cipher))}));
+}
+async function callOpenAI(base, key, model, messages, extra={}) {
+  const r=await fetch(base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key,...extra},body:JSON.stringify({model,messages,temperature:0.2}),signal:AbortSignal.timeout(60000)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error("Provider request failed (HTTP "+r.status+"). Check the provider key, model, quota and account settings.");
+  return d?.choices?.[0]?.message?.content||"";
+}
+async function callProvider(env, id, messages) {
+  if(id==="workers-ai"){
+    const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages, max_tokens:1200});
+    return result?.response||result?.result?.response||JSON.stringify(result);
+  }
+  if(id==="gemini"){
+    const key=await readKey(env,id);if(!key)throw new Error("Gemini key is not configured.");
+    const prompt=messages.map(m=>m.role.toUpperCase()+": "+m.content).join("\n\n");
+    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]}),signal:AbortSignal.timeout(60000)});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Gemini request failed (HTTP "+r.status+"). Check key, quota and model availability.");
+    return d?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||"";
+  }
+  if(id==="groq"){const key=await readKey(env,id);if(!key)throw new Error("Groq key is not configured.");return callOpenAI("https://api.groq.com/openai/v1",key,"openai/gpt-oss-120b",messages);}
+  if(id==="openrouter"){const key=await readKey(env,id);if(!key)throw new Error("OpenRouter key is not configured.");return callOpenAI("https://openrouter.ai/api/v1",key,"openrouter/free",messages,{"HTTP-Referer":"https://"+new URL("https://example.com").host,"X-Title":"Private Free AI Agent Hub"});}
+  throw new Error("Unknown provider.");
+}
+async function handle(request, env) {
+  const url=new URL(request.url);
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.0.0"});
+  if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
+  if(!url.pathname.startsWith("/api/"))return json({error:"Not found."},404);
+  const expected=env.APP_ACCESS_TOKEN||"";
+  if(!expected)return json({error:"Workspace access is not configured."},503);
+  const supplied=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
+  const a=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(supplied));
+  const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(expected));
+  if(!supplied||!equal(new Uint8Array(a),new Uint8Array(b)))return json({error:"Unauthorized."},401);
+  if(request.method==="GET"&&url.pathname==="/api/providers"){
+    const providers=[];
+    for(const [id,label,model,privacy] of [
+      ["workers-ai","Cloudflare Workers AI","@cf/meta/llama-3.1-8b-instruct-fast","No separate provider key; usage is subject to your Cloudflare plan and AI limits."],
+      ["gemini","Google Gemini","gemini-2.5-flash","Free-tier prompts may be used by Google to improve products; check current account terms."],
+      ["groq","Groq","openai/gpt-oss-120b","Review Groq's current data controls and account settings."],
+      ["openrouter","OpenRouter","openrouter/free","Data handling depends on the routed upstream provider."]
+    ]) providers.push({id,label,model,privacy,configured:id==="workers-ai"||Boolean(await env.VAULT.get("provider:"+id))});
+    return json({providers,agents:["Coordinator","Researcher","Coder","Reviewer","Verifier"]});
+  }
+  if(request.method==="POST"&&url.pathname==="/api/credentials"){
+    const body=await request.json().catch(()=>null);
+    if(!body||!["gemini","groq","openrouter"].includes(body.provider)||typeof body.apiKey!=="string"||body.apiKey.trim().length<8||body.apiKey.length>4096)return json({error:"Provide a supported provider and a valid API key."},400);
+    await saveKey(env,body.provider,body.apiKey.trim());
+    return json({saved:true,provider:body.provider});
+  }
+  if(request.method==="DELETE"&&url.pathname==="/api/credentials"){
+    const provider=url.searchParams.get("provider");
+    if(!["gemini","groq","openrouter"].includes(provider))return json({error:"Unsupported provider."},400);
+    await env.VAULT.delete("provider:"+provider);
+    return json({deleted:true,provider});
+  }
+  if(request.method==="POST"&&url.pathname==="/api/agents/run"){
+    const len=Number(request.headers.get("content-length")||0);if(len>16000)return json({error:"Request too large."},413);
+    const body=await request.json().catch(()=>null);const task=String(body?.task||"").trim();const provider=String(body?.provider||"workers-ai");
+    if(!task||task.length>12000)return json({error:"Provide a task between 1 and 12,000 characters."},400);
+    if(!["workers-ai","gemini","groq","openrouter"].includes(provider))return json({error:"Unsupported provider."},400);
+    const system="You are a specialist agent in a coordinated AI workflow. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done.";
+    const roles=[
+      {role:"Coordinator",instruction:"Break the user's task into a practical plan and identify what needs evidence."},
+      {role:"Researcher",instruction:"Analyze the task. Identify facts to verify, uncertainties, and reliable source types. Do not invent citations."},
+      {role:"Coder",instruction:"Propose concrete implementation steps or code where relevant. Do not claim code was executed."},
+      {role:"Reviewer",instruction:"Critique the plan and implementation for correctness, security, privacy, and failure cases."},
+      {role:"Verifier",instruction:"Produce a final checklist of claims that are verified, unverified, and still require user action."}
+    ];
+    const outputs=[];
+    for(const agent of roles){
+      const notes=outputs.length?"\n\nPrior agent notes:\n"+outputs.map(x=>x.agent+": "+x.output).join("\n\n"):"";
+      const answer=await callProvider(env,provider,[{role:"system",content:system+" Your role: "+agent.instruction},{role:"user",content:task+notes}]);
+      outputs.push({agent:agent.role,output:answer});
+    }
+    return json({provider,model:provider==="workers-ai"?"@cf/meta/llama-3.1-8b-instruct-fast":provider==="gemini"?"gemini-2.5-flash":provider==="groq"?"openai/gpt-oss-120b":"openrouter/free",outputs,note:"Five sequential specialist passes were run on one selected provider; this is role-based orchestration, not independent multi-model consensus."});
+  }
+  return json({error:"Not found."},404);
+}
+export default {async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}}};
