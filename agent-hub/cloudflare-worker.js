@@ -1,5 +1,5 @@
 import { handleMcp } from "./mcp-handler.mjs";
-import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles } from "./telegram-storage.mjs";
+import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile } from "./telegram-storage.mjs";
 import { authorizeToken, rotateAccessToken } from "./auth.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
@@ -201,7 +201,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.1"});
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const lastTick=await env.VAULT.get("system:cron:last_tick");
     return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",note:"Cloudflare Cron Triggers use UTC. This endpoint reports scheduler heartbeat only; no recurring user task is enabled."});
@@ -272,7 +272,7 @@ async function handle(request, env) {
       return result;
     },
     telegramStatus:async()=>telegramStatus(env),
-    telegramListFiles:async({query,limit})=>listTelegramFiles(env,query||"",limit||50),
+    telegramListFiles:async({query,limit})=>listTelegramFiles(env,query||"",limit||50),\n    telegramReadTextFile:async({id})=>readTelegramTextFile(env,id),
     testProvider:async({provider})=>{
       const r=await handle(new Request(new URL("/api/providers/test",request.url),{method:"POST",headers:{authorization:"Bearer "+supplied,"content-type":"application/json"},body:JSON.stringify({provider})}),env);
       const result=await r.json();
@@ -378,7 +378,7 @@ async function runDueCronJobs(controller,env){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.0"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.1"};
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
 }
 export default {
