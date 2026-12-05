@@ -105,3 +105,28 @@ test('file listing returns indexed metadata only', async () => {
   assert.equal(result.files[0].filename, 'notes.txt');
   assert.equal(JSON.stringify(result).includes('private-file-id'), false);
 });
+
+test('agent text reader allows text files and blocks secret-like filenames', async () => {
+  const { readTelegramTextFile } = await import('./telegram-storage.mjs');
+  const env = makeEnv();
+  await env.VAULT.put('telegram:file:txt1', JSON.stringify({ id: 'txt1', filename: 'readme.md', size: 12, mimeType: 'text/markdown', telegramFileId: 'file-1' }));
+  await env.VAULT.put('telegram:file:secret1', JSON.stringify({ id: 'secret1', filename: '.env.production', size: 10, mimeType: 'text/plain', telegramFileId: 'file-2' }));
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    if (String(url).includes('/getFile')) return new Response(JSON.stringify({ ok: true, result: { file_path: 'docs/readme.md' } }), { status: 200 });
+    if (String(url).includes('/file/bot')) return new Response('hello from vault', { status: 200 });
+    throw new Error('Unexpected request');
+  };
+  try {
+    const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+    const tokenResponse = await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    assert.equal(tokenResponse.status, 200);
+    const result = await readTelegramTextFile(env, 'txt1');
+    assert.equal(result.content, 'hello from vault');
+    await assert.rejects(() => readTelegramTextFile(env, 'secret1'), /secrets file/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
