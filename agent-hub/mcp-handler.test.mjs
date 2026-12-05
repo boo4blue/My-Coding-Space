@@ -45,3 +45,8 @@ test('unknown JSON-RPC methods return method-not-found', async () => {
   const body = await response.json();
   assert.equal(body.error.code, -32601);
 });
+
+test('run_specialist_team accepts every free provider and auto routing', async () => {
+ const allowed=['auto','workers-ai','gemini','groq','cohere','sambanova','nvidia','openrouter'];
+ for(const provider of allowed){const response=await handleMcp(request({jsonrpc:'2.0',id:20,method:'tools/call',params:{name:'run_specialist_team',arguments:{task:'Test',provider}}}),{...deps,runAgents:async({provider})=>({provider})});const body=await response.json();assert.equal(body.result.isError,undefined,provider);}
+});
