@@ -1,3 +1,4 @@
+import { handleMcp } from "./mcp-handler.mjs";
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: {
@@ -104,15 +105,28 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.0.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.1.0"});
   if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
-  if(!url.pathname.startsWith("/api/"))return json({error:"Not found."},404);
+  if(!url.pathname.startsWith("/api/")&&url.pathname!=="/mcp")return json({error:"Not found."},404);
   const expected=env.APP_ACCESS_TOKEN||"";
   if(!expected)return json({error:"Workspace access is not configured."},503);
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   const a=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(supplied));
   const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(expected));
   if(!supplied||!equal(new Uint8Array(a),new Uint8Array(b)))return json({error:"Unauthorized."},401);
+  if(url.pathname==="/mcp")return handleMcp(request,{
+    getStatus:async()=>{
+      const r=await handle(new Request(new URL("/api/providers",request.url),{headers:{authorization:"Bearer "+supplied}}),env);
+      if(!r.ok)throw new Error("Could not read provider status.");
+      return r.json();
+    },
+    runAgents:async({task,provider})=>{
+      const r=await handle(new Request(new URL("/api/agents/run",request.url),{method:"POST",headers:{authorization:"Bearer "+supplied,"content-type":"application/json"},body:JSON.stringify({task,provider})}),env);
+      const result=await r.json();
+      if(!r.ok)throw new Error(result.error||"Agent run failed.");
+      return result;
+    }
+  });
   if(request.method==="GET"&&url.pathname==="/api/providers"){
     const providers=[];
     for(const [id,label,model,privacy] of [
