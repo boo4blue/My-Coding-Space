@@ -2,6 +2,7 @@ import { handleMcp } from "./mcp-handler.mjs";
 import { authorizeToken, rotateAccessToken } from "./auth.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
+import { parseCron, cronMatches, cronNext } from "./cron-utils.mjs";
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: {
@@ -177,7 +178,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.4.4"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.5.0"});
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const lastTick=await env.VAULT.get("system:cron:last_tick");
     return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",note:"Cloudflare Cron Triggers use UTC. This endpoint reports scheduler heartbeat only; no recurring user task is enabled."});
@@ -187,6 +188,52 @@ async function handle(request, env) {
   if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   if(!supplied||!await authorizeToken(supplied,env))return json({error:"Unauthorized."},401);
+  if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
+    const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
+    const jobs=[];
+    for(const key of listed.keys){const raw=await env.VAULT.get(key.name);if(!raw)continue;const job=JSON.parse(raw);jobs.push({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null});}
+    jobs.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
+    return json({jobs,timezone:"UTC",maxJobs:25});
+  }
+  if(url.pathname==="/api/cron/jobs"&&request.method==="POST"){
+    const body=await request.json().catch(()=>null);
+    const name=String(body?.name||"").trim(),prompt=String(body?.prompt||"").trim(),cron=String(body?.cron||"").trim(),provider=String(body?.provider||"workers-ai");
+    if(!name||name.length>80||!prompt||prompt.length>4000)return json({error:"Provide a name (1–80 characters) and prompt (1–4,000 characters)."},400);
+    if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
+    try{parseCron(cron);}catch(e){return json({error:e.message},400);}
+    const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
+    let count=0;for(const key of listed.keys){if(await env.VAULT.get(key.name))count++;}
+    if(count>=25)return json({error:"The scheduler supports up to 25 jobs."},409);
+    const id=crypto.randomUUID(),now=new Date().toISOString();
+    const job={id,name,prompt,cron,provider,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
+    await env.VAULT.put("cron:job:"+id,JSON.stringify(job));
+    return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC"},201);
+  }
+  const cronJobMatch=url.pathname.match(/^\/api\/cron\/jobs\/([a-f0-9-]+)(?:\/(history|run))?$/i);
+  if(cronJobMatch){
+    const [,id,action]=cronJobMatch,key="cron:job:"+id,raw=await env.VAULT.get(key);
+    if(!raw)return json({error:"Scheduled job not found."},404);
+    const job=JSON.parse(raw);
+    if(action==="history"&&request.method==="GET"){
+      const entries=await env.VAULT.list({prefix:"cron:history:"+id+":",limit:20});
+      const history=[];for(const item of entries.keys){const value=await env.VAULT.get(item.name);if(value)history.push(JSON.parse(value));}
+      history.sort((a,b)=>String(b.startedAt).localeCompare(String(a.startedAt)));
+      return json({history:history.slice(0,20)});
+    }
+    if(action==="run"&&request.method==="POST"){
+      const result=await executeCronJob(env,job,"manual");
+      return json(result,result.ok?200:502);
+    }
+    if(!action&&request.method==="PATCH"){
+      const body=await request.json().catch(()=>null);
+      if(typeof body?.enabled!=="boolean")return json({error:"Set enabled to true or false."},400);
+      job.enabled=body.enabled;job.updatedAt=new Date().toISOString();
+      await env.VAULT.put(key,JSON.stringify(job));
+      return json({job:{...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}});
+    }
+    if(!action&&request.method==="DELETE"){await env.VAULT.delete(key);return json({deleted:true,id});}
+    return json({error:"Method not allowed."},405);
+  }
   if(url.pathname==="/mcp")return handleMcp(request,{
     getStatus:async()=>{
       const r=await handle(new Request(new URL("/api/providers",request.url),{headers:{authorization:"Bearer "+supplied}}),env);
@@ -264,11 +311,50 @@ async function handle(request, env) {
   }
   return json({error:"Not found."},404);
 }
+async function executeCronJob(env,job,trigger="scheduled"){
+  const startedAt=new Date().toISOString();
+  try{
+    const system="You are a scheduled AI agent. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done. You cannot browse the web, use external connectors, change accounts, make purchases, or perform actions. Return a useful result for the task.";
+    const messages=[{role:"system",content:system},{role:"user",content:job.prompt}];
+    let executed;
+    if(job.provider==="auto"){
+      const configuredIds=[];for(const p of getCredentialProviders())if(await env.VAULT.get("provider:"+p.id))configuredIds.push(p.id);
+      const order=getProviderOrder("auto",configuredIds);
+      if(!order.length)throw new Error("No configured providers are available.");
+      executed=await runWithFallback(order,id=>callProvider(env,id,messages));
+    }else executed={provider:job.provider,result:await callProvider(env,job.provider,messages)};
+    const record={id:crypto.randomUUID(),jobId:job.id,trigger,startedAt,finishedAt:new Date().toISOString(),ok:true,provider:executed.provider,model:getDefaultModel(executed.provider),output:String(executed.result).slice(0,12000)};
+    await env.VAULT.put("cron:history:"+job.id+":"+Date.now()+":"+record.id,JSON.stringify(record),{expirationTtl:2592000});
+    job.lastRunAt=record.finishedAt;job.lastStatus="success";job.updatedAt=record.finishedAt;
+    await env.VAULT.put("cron:job:"+job.id,JSON.stringify(job));
+    return {ok:true,record};
+  }catch(e){
+    const message=String(e?.message||"Scheduled job failed.").replace(/(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,})/g,"[redacted]").slice(0,300);
+    const record={id:crypto.randomUUID(),jobId:job.id,trigger,startedAt,finishedAt:new Date().toISOString(),ok:false,error:message};
+    await env.VAULT.put("cron:history:"+job.id+":"+Date.now()+":"+record.id,JSON.stringify(record),{expirationTtl:2592000});
+    job.lastRunAt=record.finishedAt;job.lastStatus="failed";job.updatedAt=record.finishedAt;
+    await env.VAULT.put("cron:job:"+job.id,JSON.stringify(job));
+    return {ok:false,record};
+  }
+}
+async function runDueCronJobs(controller,env){
+  const now=new Date(Number(controller.scheduledTime||Date.now()));
+  const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
+  for(const item of listed.keys){
+    const raw=await env.VAULT.get(item.name);if(!raw)continue;
+    let job;try{job=JSON.parse(raw);if(!job.enabled||!cronMatches(job.cron,now))continue;}catch{continue;}
+    const minute=now.toISOString().slice(0,16).replace(/[-:T]/g,"");
+    const claim="cron:claim:"+job.id+":"+minute;
+    if(await env.VAULT.get(claim))continue;
+    await env.VAULT.put(claim,"claimed",{expirationTtl:172800});
+    await executeCronJob(env,job,"scheduled");
+  }
+}
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.4.3"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.5.0"};
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
 }
 export default {
   async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}},
-  async scheduled(controller,env,ctx){await recordCronTick(controller,env);}
+  async scheduled(controller,env,ctx){await recordCronTick(controller,env);await runDueCronJobs(controller,env);}
 };
