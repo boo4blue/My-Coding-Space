@@ -195,7 +195,10 @@ async function uploadTelegramFile(request, env) {
 
   const outgoing = new FormData();
   outgoing.append("chat_id", channel.id);
-  outgoing.append("document", file, safeFilename(file.name));\n  const caption = String(form.get("caption") || "").slice(0, 1024);\n  if (caption) outgoing.append("caption", caption);\n  outgoing.append("disable_notification", "true");
+  outgoing.append("document", file, safeFilename(file.name));
+  const caption = String(form.get("caption") || "").slice(0, 1024);
+  if (caption) outgoing.append("caption", caption);
+  outgoing.append("disable_notification", "true");
   const response = await fetch("https://api.telegram.org/bot" + token + "/sendDocument", {
     method: "POST",
     body: outgoing,
@@ -306,7 +309,12 @@ export async function handleTelegramRequest(request, env) {
     if (url.pathname === "/api/telegram/files" && request.method === "POST") {
       return await uploadTelegramFile(request, env);
     }
-    const fileContentPrefix = "/api/telegram/files/";\n    if (url.pathname.startsWith(fileContentPrefix) && url.pathname.endsWith("/content") && request.method === "GET") {\n      const id = url.pathname.slice(fileContentPrefix.length, -"/content".length);\n      if (id) return json(await readTelegramTextFile(env, id));\n    }\n    const download = url.pathname.match(/^\/api\/telegram\/files\/([a-f0-9-]+)\/download$/i);
+    const fileContentPrefix = "/api/telegram/files/";
+    if (url.pathname.startsWith(fileContentPrefix) && url.pathname.endsWith("/content") && request.method === "GET") {
+      const id = url.pathname.slice(fileContentPrefix.length, -"/content".length);
+      if (id) return json(await readTelegramTextFile(env, id));
+    }
+    const download = url.pathname.match(/^\/api\/telegram\/files\/([a-f0-9-]+)\/download$/i);
     if (download && request.method === "GET") {
       return await downloadTelegramFile(download[1], env);
     }
