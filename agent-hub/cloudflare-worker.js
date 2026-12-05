@@ -177,7 +177,11 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.4.3"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.4.4"});
+  if(request.method==="GET"&&url.pathname==="/api/cron/status"){
+    const lastTick=await env.VAULT.get("system:cron:last_tick");
+    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",note:"Cloudflare Cron Triggers use UTC. This endpoint reports scheduler heartbeat only; no recurring user task is enabled."});
+  }
   if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
   if(!url.pathname.startsWith("/api/")&&url.pathname!=="/mcp")return json({error:"Not found."},404);
   if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
@@ -206,10 +210,6 @@ async function handle(request, env) {
     const body=await request.json().catch(()=>null);
     try{await rotateAccessToken(body?.newToken,supplied,env);return json({rotated:true});}
     catch(e){return json({error:e?.message||"Token rotation failed."},400);}
-  }
-  if(request.method==="GET"&&url.pathname==="/api/cron/status"){
-    const lastTick=await env.VAULT.get("system:cron:last_tick");
-    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",note:"Cloudflare Cron Triggers use UTC. This endpoint reports scheduler heartbeat only; no recurring user task is enabled."});
   }
   if(request.method==="GET"&&url.pathname==="/api/providers"){
     const providers=[];
