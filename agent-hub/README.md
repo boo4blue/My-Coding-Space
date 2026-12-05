@@ -62,9 +62,9 @@ The authenticated Telegram integration uses a BotFather bot and a private channe
 - Upload: `POST /api/telegram/files` as multipart form data with a `file` field and optional `caption`.
 - List/search: `GET /api/telegram/files?q=...`.
 - Download: `GET /api/telegram/files/:id/download`.
-- MCP tools: `telegram_storage_status` and `telegram_search_files`.
+- MCP tools: `telegram_storage_status`, `telegram_search_files`, and `telegram_read_text_file`. The reader supports common text/source formats, caps output at 50,000 characters, and blocks common secret-like filenames.
 
-**Limits and caveats:** the standard Telegram Bot API currently allows uploads up to 50 MB and bot downloads up to 20 MB. Files larger than 20 MB can be stored but cannot be downloaded through this Bot API path. The file index is metadata stored in KV; Telegram holds the document itself. This is not a guaranteed backup or unlimited bot-storage service. The current AI Agent Hub exposes metadata search to agents; reading arbitrary file contents inside an agent workflow is not implemented yet. Onion Browser still needs its client-side API integration.
+**Limits and caveats:** the standard Telegram Bot API currently allows uploads up to 50 MB and bot downloads up to 20 MB. Files larger than 20 MB can be stored but cannot be downloaded through this Bot API path. The file index is metadata stored in KV; Telegram holds the document itself. This is not a guaranteed backup or unlimited bot-storage service. The AI Agent Hub exposes metadata search and bounded text/source-code reading to agents. Binary and unsupported document formats still require browser-side download; automatic PDF/Office extraction is not implemented. Onion Browser still needs its client-side API integration.
 
 ## API
 
