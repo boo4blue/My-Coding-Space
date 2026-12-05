@@ -1,0 +1,73 @@
+const PROTOCOL_VERSION = '2025-06-18';
+const tools = [
+  {
+    name: 'get_hub_status',
+    title: 'Get AI Agent Hub status',
+    description: 'List available providers and whether optional provider credentials are configured. Never returns credential values.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'run_specialist_team',
+    title: 'Run the five specialist agents',
+    description: 'Run the Hub workflow sequentially: Coordinator, Researcher, Coder, Reviewer, and Verifier. This is role-based orchestration on one provider, not independent multi-model consensus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', minLength: 1, maxLength: 12000, description: 'The task for the specialist team.' },
+        provider: { type: 'string', enum: ['workers-ai', 'gemini', 'groq', 'openrouter'], default: 'workers-ai' }
+      },
+      required: ['task'],
+      additionalProperties: false
+    }
+  }
+];
+const response = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+});
+export async function handleMcp(request, deps) {
+  if (request.method !== 'POST') return response({ error: 'Method not allowed.' }, 405);
+  const contentType = request.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) return response({ error: 'Content-Type must be application/json.' }, 415);
+  const length = Number(request.headers.get('content-length') || 0);
+  if (length > 16000) return response({ error: 'Request too large.' }, 413);
+  let message;
+  try { message = await request.json(); } catch { return response({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
+  if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+    return response({ jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32600, message: 'Invalid Request' } }, 400);
+  }
+  const id = message.id;
+  if (id === undefined && message.method.startsWith('notifications/')) return new Response(null, { status: 202 });
+  if (message.method === 'initialize') {
+    return response({ jsonrpc: '2.0', id, result: {
+      protocolVersion: PROTOCOL_VERSION,
+      capabilities: { tools: {} },
+      serverInfo: { name: 'free-ai-agent-hub', version: '1.1.0' },
+      instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Provider secrets are never exposed through this server.'
+    } });
+  }
+  if (message.method === 'ping') return response({ jsonrpc: '2.0', id, result: {} });
+  if (message.method === 'tools/list') return response({ jsonrpc: '2.0', id, result: { tools } });
+  if (message.method === 'tools/call') {
+    const name = message.params?.name;
+    const args = message.params?.arguments || {};
+    try {
+      if (name === 'get_hub_status') {
+        const status = await deps.getStatus();
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(status) }] } });
+      }
+      if (name === 'run_specialist_team') {
+        const task = typeof args.task === 'string' ? args.task.trim() : '';
+        const provider = args.provider || 'workers-ai';
+        if (!task || task.length > 12000) throw new Error('Task must contain between 1 and 12,000 characters.');
+        if (!['workers-ai', 'gemini', 'groq', 'openrouter'].includes(provider)) throw new Error('Unsupported provider.');
+        const result = await deps.runAgents({ task, provider });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      return response({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Unknown tool.' } });
+    } catch (error) {
+      return response({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: error?.message || 'Tool execution failed.' }] } });
+    }
+  }
+  return response({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found.' } });
+}
