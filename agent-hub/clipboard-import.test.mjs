@@ -10,4 +10,6 @@ test('Hub exposes a user-initiated clipboard-to-vault import without rendering t
   assert.match(source, /\/api\/credentials/);
   assert.match(source, /clipboardSecret\s*=\s*""/);
   assert.match(source, /Key imported from clipboard and encrypted/);
+  assert.match(source, /payload\?\.error\?\.message/);
+  assert.match(source, /\[redacted\]/);
 });
