@@ -26,6 +26,14 @@ The app requires a private bearer token. The Worker access token and AES-GCM mas
 
 The provider registry includes free model IDs, key-creation links, source links and provider-specific privacy notes. Model availability and quotas can change; verify the linked official terms before use. Gemini free-tier content may be used to improve Google products. OpenRouter privacy depends on the routed upstream provider. Do not send confidential data unless the provider's current terms allow it.
 
+## Credential import
+
+- Copy an API key from the provider's official key console.
+- In the Hub, choose the matching provider and select **Import copied key securely**.
+- The browser reads the clipboard only after that explicit click, sends the key directly to the Hub over HTTPS, and clears the temporary JavaScript variable. The Hub encrypts the key with AES-GCM before storing it in private KV.
+- Clipboard permission is browser-controlled and may require approval. If unavailable, use the password field. Clipboard contents are not cleared automatically.
+- The key is never returned by the API or rendered in the UI. Browser extensions and compromised devices are outside the Hub's security boundary.
+
 ## Routing
 
 - Explicit provider selection uses only that provider.
