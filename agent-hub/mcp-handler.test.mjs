@@ -5,7 +5,9 @@ import { handleMcp } from './mcp-handler.mjs';
 const deps = {
   getStatus: async () => ({ providers: [{ id: 'workers-ai', configured: true }], agents: ['Coordinator','Researcher','Coder','Reviewer','Verifier'] }),
   runAgents: async ({ task, provider }) => ({ provider, model: 'test-model', outputs: [{ agent: 'Coordinator', output: `planned: ${task}` }] }),
-  testProvider: async ({ provider }) => ({ ok: true, provider, model: 'test-model', latencyMs: 12 })
+  testProvider: async ({ provider }) => ({ ok: true, provider, model: 'test-model', latencyMs: 12 }),
+  telegramStatus: async () => ({ configured: true, channelConnected: true, channelTitle: 'Blaze Cloud Vault', botUsername: 'BlazeCloudVaultBot' }),
+  telegramListFiles: async ({ query, limit }) => ({ files: [{ id: 'f1', filename: 'notes.txt', size: 12 }], query, limit })
 };
 const request = body => new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -19,7 +21,7 @@ test('initialize returns the supported MCP protocol and tools capability', async
 test('tools/list exposes only the documented safe Hub operations', async () => {
   const response = await handleMcp(request({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), deps);
   const body = await response.json();
-  assert.deepEqual(body.result.tools.map(tool => tool.name), ['get_hub_status', 'run_specialist_team']);
+  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team']);
   assert.equal(body.result.tools.some(tool => /credential|secret|key/i.test(tool.name)), false);
 });
 test('get_hub_status returns configured status without credential values', async () => {
@@ -63,4 +65,22 @@ test('test_provider_connection returns only provider, model and latency', async 
  const result=JSON.parse(body.result.content[0].text);
  assert.deepEqual(result,{ok:true,provider:'groq',model:'test-model',latencyMs:12});
  assert.equal(JSON.stringify(result).includes('apiKey'),false);
+});
+
+test('telegram_storage_status returns connection metadata without credentials', async () => {
+  const response = await handleMcp(request({ jsonrpc: '2.0', id: 40, method: 'tools/call', params: { name: 'telegram_storage_status', arguments: {} } }), deps);
+  const body = await response.json();
+  const payload = JSON.parse(body.result.content[0].text);
+  assert.equal(payload.channelConnected, true);
+  assert.equal(payload.channelTitle, 'Blaze Cloud Vault');
+  assert.equal(JSON.stringify(payload).includes('token'), false);
+});
+test('telegram_search_files returns indexed metadata and validates query length', async () => {
+  const response = await handleMcp(request({ jsonrpc: '2.0', id: 41, method: 'tools/call', params: { name: 'telegram_search_files', arguments: { query: 'notes', limit: 10 } } }), deps);
+  const body = await response.json();
+  const payload = JSON.parse(body.result.content[0].text);
+  assert.equal(payload.files[0].filename, 'notes.txt');
+  assert.equal(payload.query, 'notes');
+  const invalid = await handleMcp(request({ jsonrpc: '2.0', id: 42, method: 'tools/call', params: { name: 'telegram_search_files', arguments: { query: 'x'.repeat(201) } } }), deps);
+  assert.equal((await invalid.json()).result.isError, true);
 });
