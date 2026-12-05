@@ -272,7 +272,8 @@ async function handle(request, env) {
       return result;
     },
     telegramStatus:async()=>telegramStatus(env),
-    telegramListFiles:async({query,limit})=>listTelegramFiles(env,query||"",limit||50),\n    telegramReadTextFile:async({id})=>readTelegramTextFile(env,id),
+    telegramListFiles:async({query,limit})=>listTelegramFiles(env,query||"",limit||50),
+    telegramReadTextFile:async({id})=>readTelegramTextFile(env,id),
     testProvider:async({provider})=>{
       const r=await handle(new Request(new URL("/api/providers/test",request.url),{method:"POST",headers:{authorization:"Bearer "+supplied,"content-type":"application/json"},body:JSON.stringify({provider})}),env);
       const result=await r.json();
