@@ -1,6 +1,25 @@
 const PROTOCOL_VERSION = '2025-06-18';
 const tools = [
   {
+    name: 'telegram_storage_status',
+    title: 'Get Telegram Cloud Vault status',
+    description: 'Check whether the private Telegram bot and storage channel are connected. Never returns the bot token.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'telegram_search_files',
+    title: 'Search Telegram Cloud Vault files',
+    description: 'Search indexed private-channel file metadata by filename or note. Returns metadata only, never bot credentials or file contents.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', maxLength: 200 },
+        limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 }
+      },
+      additionalProperties: false
+    }
+  },
+  {
     name: 'get_hub_status',
     title: 'Get AI Agent Hub status',
     description: 'List available providers and whether optional provider credentials are configured. Never returns credential values.',
@@ -53,7 +72,7 @@ export async function handleMcp(request, deps) {
     return response({ jsonrpc: '2.0', id, result: {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
-      serverInfo: { name: 'free-ai-agent-hub', version: '1.4.4' },
+      serverInfo: { name: 'free-ai-agent-hub', version: '1.6.0' },
       instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Provider secrets are never exposed through this server.'
     } });
   }
@@ -63,6 +82,17 @@ export async function handleMcp(request, deps) {
     const name = message.params?.name;
     const args = message.params?.arguments || {};
     try {
+      if (name === 'telegram_storage_status') {
+        const status = await deps.telegramStatus();
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(status) }] } });
+      }
+      if (name === 'telegram_search_files') {
+        const query = typeof args.query === 'string' ? args.query.trim() : '';
+        if (query.length > 200) throw new Error('Search query is too long.');
+        const limit = Math.max(1, Math.min(50, Number(args.limit) || 20));
+        const result = await deps.telegramListFiles({ query, limit });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
       if (name === 'get_hub_status') {
         const status = await deps.getStatus();
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(status) }] } });
