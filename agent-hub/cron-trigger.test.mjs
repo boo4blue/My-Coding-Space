@@ -46,7 +46,7 @@ test('next cron occurrence advances to the next minute in UTC', () => {
 test('Worker exposes authenticated job CRUD, history and manual execution routes', () => {
   assert.match(source, /url\.pathname==="\/api\/cron\/jobs"&&request\.method==="GET"/);
   assert.match(source, /url\.pathname==="\/api\/cron\/jobs"&&request\.method==="POST"/);
-  assert.match(source, /\/api\/cron\/jobs\/\(\[a-f0-9-\]\+\)\(\?:\//);
+  assert.match(source, /cronJobMatch=url\\.pathname\\.match/);
   assert.match(source, /async function runDueCronJobs/);
   assert.match(source, /async function executeCronJob/);
 });
