@@ -14,7 +14,7 @@ const tools = [
       type: 'object',
       properties: {
         task: { type: 'string', minLength: 1, maxLength: 12000, description: 'The task for the specialist team.' },
-        provider: { type: 'string', enum: ['workers-ai', 'gemini', 'groq', 'openrouter'], default: 'workers-ai' }
+        provider: { type: 'string', enum: ['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'sambanova', 'nvidia', 'openrouter'], default: 'workers-ai' }
       },
       required: ['task'],
       additionalProperties: false
@@ -42,7 +42,7 @@ export async function handleMcp(request, deps) {
     return response({ jsonrpc: '2.0', id, result: {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
-      serverInfo: { name: 'free-ai-agent-hub', version: '1.2.0' },
+      serverInfo: { name: 'free-ai-agent-hub', version: '1.3.0' },
       instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Provider secrets are never exposed through this server.'
     } });
   }
