@@ -1,66 +1,55 @@
 # Free AI Agent Hub
 
-A private-first AI API and control panel that runs five specialist passes: Coordinator, Researcher, Coder, Reviewer and Verifier.
+A private-first AI API and control panel with a provider registry, encrypted key vault, automatic free-provider fallback, and five sequential specialist passes.
 
 ## Live Cloudflare Worker
 
 - App: https://free-ai-agent-hub.blueblazer82.workers.dev/
 - Health: https://free-ai-agent-hub.blueblazer82.workers.dev/api/health
 - Worker source: [cloudflare-worker.js](./cloudflare-worker.js)
-- Worker name: `free-ai-agent-hub`
-- Default inference: Cloudflare Workers AI, `@cf/meta/llama-3.1-8b-instruct-fast`
-- Bindings: Workers AI (`AI`) and dedicated KV namespace (`VAULT`)
+- Worker name: free-ai-agent-hub
+- Bindings: Workers AI (AI) and dedicated KV namespace (VAULT)
 
-The app requires a private bearer token. The access token and AES-GCM master key are stored as Cloudflare Worker secrets. Users enter optional Gemini, Groq or OpenRouter keys directly into the HTTPS app UI; the Worker encrypts them with AES-GCM before storing ciphertext in KV. The API returns configured/not-configured status only and never returns credential values. Do not store real keys in GitHub, chat, issue comments or logs.
+The app requires a private bearer token. The Worker access token and AES-GCM master key are Cloudflare Worker secrets. Provider credentials are submitted through the HTTPS app UI, encrypted with AES-GCM before storage in private KV, and never returned by the API. Do not store real keys in GitHub, chat, issue comments or logs.
 
-The app uses five sequential specialist passes on one selected provider. This is role-based orchestration, not five independent models or independent multi-model consensus.
+## Supported providers
 
-## Provider options
+| Provider | Default model | Free access type | Key required |
+|---|---|---|---|
+| Cloudflare Workers AI | @cf/meta/llama-3.1-8b-instruct-fast | Workers Free daily Neurons allowance | No |
+| Google Gemini | gemini-3.8-flash | Recurring free tier for selected models; quotas vary | Yes |
+| Groq | openai/gpt-oss-120b | Recurring Free plan; model-specific limits | Yes |
+| Cohere | command-a-03-2025 | Trial key; 1,000 chat calls/month, listed models 20 RPM | Yes |
+| SambaNova Cloud | GLM-5.3 | Free allowance for eligible models when no payment method is linked; preview terms may change | Yes |
+| NVIDIA NIM | nvidia/nemotron-3.5-lightning-30b-a3b | Selected Free Endpoint models for development; per-endpoint limits vary | Yes |
+| OpenRouter | openrouter/free | Free-model routing; Free plan currently 20 RPM and 50 RPD | Yes |
 
-- Cloudflare Workers AI: built-in binding; no separate provider key required.
-- Gemini: optional API key entered through the app UI.
-- Groq: optional API key entered through the app UI.
-- OpenRouter: optional API key entered through the app UI.
+The provider registry includes free model IDs, key-creation links, source links and provider-specific privacy notes. Model availability and quotas can change; verify the linked official terms before use. Gemini free-tier content may be used to improve Google products. OpenRouter privacy depends on the routed upstream provider. Do not send confidential data unless the provider's current terms allow it.
 
-Free tiers have quotas and different data terms. Gemini free-tier content may be used by Google to improve products. OpenRouter data handling depends on the routed upstream provider. Review current terms before sending sensitive content. Cloudflare Workers AI usage is subject to Cloudflare's current limits and pricing; do not assume unlimited free inference.
+## Routing
+
+- Explicit provider selection uses only that provider.
+- Auto uses Cloudflare Workers AI and all optional providers whose credentials are configured.
+- Auto can switch providers between specialist passes only after rate-limit, network or server errors. It does not switch after authentication or validation failures.
+- Auto never selects paid model IDs. OpenRouter uses its free-model router.
+- The five roles remain sequential passes, not independent-model consensus.
 
 ## API
 
-Health check (public, contains no secret/configuration values):
+- GET /api/health — public health check.
+- GET /api/providers — authenticated provider metadata and configured status; never returns secrets.
+- POST /api/providers/test — authenticated minimal inference test for one provider.
+- POST /api/credentials — authenticated encrypted credential storage.
+- DELETE /api/credentials?provider=... — authenticated credential removal.
+- POST /api/agents/run — authenticated specialist workflow with provider or auto selection.
+- POST /mcp — authenticated Streamable HTTP MCP endpoint.
 
-```http
-GET /api/health
+### Example
+
+```json
+{"provider":"auto","task":"Plan a small mobile game prototype."}
 ```
-
-List configured providers (requires Bearer token):
-
-```http
-GET /api/providers
-Authorization: Bearer <APP_ACCESS_TOKEN>
-```
-
-Run the five specialist passes (requires Bearer token):
-
-```http
-POST /api/agents/run
-Authorization: Bearer <APP_ACCESS_TOKEN>
-Content-Type: application/json
-
-{"provider":"workers-ai","task":"Plan a small mobile game prototype."}
-```
-
-Save an optional provider credential through the app UI. The app encrypts it before storing it in the private KV namespace. Credential values cannot be read back through the API.
-
-## Railway alternative (not deployed)
-
-A separate Node.js service implementation is also in this folder. The Railway deployment attempt was blocked by the workspace's Free-plan resource-provision limit. The existing `cloud-pc` service was not modified. If deploying the Node.js variant later, use `server.js`, set the service root to `/agent-hub`, and configure secrets in Railway's Variables tab. Do not assume that the Railway variant is deployed.
 
 ## Local development
 
-1. Use Node.js 20 or newer.
-2. Copy `.env.example` to `.env`.
-3. Set `APP_ACCESS_TOKEN` and any provider credentials in the local environment.
-4. Run `npm start`.
-5. Check `http://127.0.0.1:8787/api/health`.
-
-Never commit `.env`.
+Node.js 20+ is required. Run `npm test` for the registry, routing, MCP and access-token tests. Never commit .env or real API keys.
