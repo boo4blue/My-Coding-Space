@@ -51,6 +51,21 @@ The provider registry includes free model IDs, key-creation links, source links 
 - Auto never selects paid model IDs. OpenRouter uses its free-model router.
 - The five roles remain sequential passes, not independent-model consensus.
 
+## Telegram Cloud Vault
+
+The authenticated Telegram integration uses a BotFather bot and a private channel. The bot token is validated with Telegram and encrypted with AES-GCM in the existing private KV vault. The token is never returned by the API or saved in browser storage.
+
+- Setup UI: `/telegram-setup` (open it after unlocking the Hub in the same browser).
+- Configure bot: `POST /api/telegram/configure` with the token entered directly in the private setup page.
+- Verify channel: `POST /api/telegram/discover`; it checks the exact `Blaze Cloud Vault` test post and confirms the bot is an administrator with Post Messages permission. It does not replace or remove an existing webhook.
+- Status: `GET /api/telegram/status`.
+- Upload: `POST /api/telegram/files` as multipart form data with a `file` field and optional `caption`.
+- List/search: `GET /api/telegram/files?q=...`.
+- Download: `GET /api/telegram/files/:id/download`.
+- MCP tools: `telegram_storage_status` and `telegram_search_files`.
+
+**Limits and caveats:** the standard Telegram Bot API currently allows uploads up to 50 MB and bot downloads up to 20 MB. Files larger than 20 MB can be stored but cannot be downloaded through this Bot API path. The file index is metadata stored in KV; Telegram holds the document itself. This is not a guaranteed backup or unlimited bot-storage service. The current AI Agent Hub exposes metadata search to agents; reading arbitrary file contents inside an agent workflow is not implemented yet. Onion Browser still needs its client-side API integration.
+
 ## API
 
 - GET /api/health — public health check.
