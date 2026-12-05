@@ -76,11 +76,12 @@ $("testProvider").onclick=async()=>{
 };
 $("saveKey").onclick=async()=>{const provider=$("provider").value;const apiKey=$("apiKey").value.trim();if(!apiKey){$("keyMsg").textContent="Enter a key first.";return;}try{await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey})});$("apiKey").value="";$("keyMsg").textContent="Key encrypted and saved. The field has been cleared.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
 $("importClipboard").onclick=async()=>{
- const provider=$("provider").value;const b=$("importClipboard");let clipboardSecret="";
+ const provider=$("provider").value;const b=$("importClipboard");let clipboardSecret="";let clipboardTimeout;
  b.disabled=true;b.textContent="Importing...";
  try{
   if(!navigator.clipboard||typeof navigator.clipboard.readText!=="function")throw new Error("Secure clipboard access is unavailable in this browser. Use the password field instead.");
-  clipboardSecret=await navigator.clipboard.readText();
+  clipboardSecret=await Promise.race([navigator.clipboard.readText(),new Promise((_,reject)=>{clipboardTimeout=setTimeout(()=>reject(new Error("Clipboard permission timed out. Allow clipboard access or use the password field.")),8000);})]);
+  clearTimeout(clipboardTimeout);clipboardTimeout=null;
   if(typeof clipboardSecret!=="string"||!clipboardSecret.trim())throw new Error("Clipboard is empty. Copy the provider API key first.");
   if(clipboardSecret.trim().length<8||clipboardSecret.trim().length>4096)throw new Error("Clipboard content does not look like a supported API key.");
   await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey:clipboardSecret.trim()})});
@@ -88,7 +89,7 @@ $("importClipboard").onclick=async()=>{
   $("keyMsg").textContent="Key imported from clipboard and encrypted in the vault. Temporary input cleared.";
   await refresh();
  }catch(e){$("keyMsg").textContent="Clipboard import failed: "+e.message;}
- finally{clipboardSecret="";b.disabled=false;b.textContent="Import copied key securely";}
+ finally{if(clipboardTimeout)clearTimeout(clipboardTimeout);clipboardSecret="";b.disabled=false;b.textContent="Import copied key securely";}
 };
 $("removeKey").onclick=async()=>{const provider=$("provider").value;try{await api("/api/credentials?provider="+encodeURIComponent(provider),{method:"DELETE"});$("keyMsg").textContent="Saved key removed.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
 $("run").onclick=async()=>{const task=$("task").value.trim();if(!task){$("runMsg").textContent="Enter a task first.";return;}const b=$("run");b.disabled=true;b.textContent="Running agents...";$("results").replaceChildren();$("runMsg").textContent="Five specialist passes are running. This can take a little while.";try{const d=await api("/api/agents/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:$("modelProvider").value,task})});$("runMsg").textContent="Completed · "+d.providersUsed.join(", ")+" · "+d.model;for(const item of d.outputs){const section=document.createElement("section");section.className="agent";const h=document.createElement("h3");h.textContent=item.agent+" · "+item.provider+" · "+item.model;const pre=document.createElement("pre");pre.textContent=item.output;section.append(h,pre);$("results").append(section);}}catch(e){$("runMsg").textContent=e.message;}finally{b.disabled=false;b.textContent="Run five agents";}};
@@ -176,7 +177,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.4.1"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.4.2"});
   if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
   if(!url.pathname.startsWith("/api/")&&url.pathname!=="/mcp")return json({error:"Not found."},404);
   if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
