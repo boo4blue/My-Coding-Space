@@ -22,3 +22,31 @@ test('cron status never returns secrets or provider credentials', () => {
   assert.ok(route, 'cron status route exists');
   assert.doesNotMatch(route[1], /apiKey|MASTER_KEY|APP_ACCESS_TOKEN|provider:/);
 });
+
+import { parseCron, cronMatches, cronNext } from './cron-utils.mjs';
+
+test('cron parser accepts wildcards, lists, ranges and steps', () => {
+  assert.equal(parseCron('*/15 9-17 * * 1-5').length, 5);
+  assert.equal(cronMatches('*/15 9-17 * * 1-5', new Date('2026-12-07T09:30:00Z')), true);
+});
+test('cron matching uses UTC and standard restricted day OR semantics', () => {
+  assert.equal(cronMatches('0 8 * * *', new Date('2026-12-05T08:00:00Z')), true);
+  assert.equal(cronMatches('0 8 * * *', new Date('2026-12-05T08:01:00Z')), false);
+  assert.equal(cronMatches('0 8 5 * 1', new Date('2026-12-07T08:00:00Z')), true);
+});
+test('cron parser rejects malformed and out-of-range expressions', () => {
+  assert.throws(() => parseCron('* * * *'));
+  assert.throws(() => parseCron('60 * * * *'));
+  assert.throws(() => parseCron('*/0 * * * *'));
+  assert.throws(() => parseCron('8-2 * * * *'));
+});
+test('next cron occurrence advances to the next minute in UTC', () => {
+  assert.equal(cronNext('*/5 * * * *', new Date('2026-12-05T08:01:37Z')).toISOString(), '2026-12-05T08:05:00.000Z');
+});
+test('Worker exposes authenticated job CRUD, history and manual execution routes', () => {
+  assert.match(source, /url\.pathname==="\/api\/cron\/jobs"&&request\.method==="GET"/);
+  assert.match(source, /url\.pathname==="\/api\/cron\/jobs"&&request\.method==="POST"/);
+  assert.match(source, /\/api\/cron\/jobs\/\(\[a-f0-9-\]\+\)\(\?:\//);
+  assert.match(source, /async function runDueCronJobs/);
+  assert.match(source, /async function executeCronJob/);
+});
