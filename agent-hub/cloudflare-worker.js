@@ -48,7 +48,7 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
 <label for="modelProvider">AI provider</label><select id="modelProvider"></select><div class="muted small">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
 <label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
-<div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
+<section class="panel"><h2>Scheduled AI jobs</h2><p class="muted small">Create private prompt-based jobs. Schedules use five-field cron syntax in UTC; runs use the selected AI provider only. No browser, external connectors or account actions.</p><label for="jobName">Job name</label><input id="jobName" maxlength="80" placeholder="e.g. Weekly idea review"><label for="jobCron">Cron expression (UTC)</label><input id="jobCron" maxlength="100" value="0 9 * * 1" placeholder="minute hour day month weekday"><div class="muted small">Examples: 0 9 * * 1 = Mondays at 09:00 UTC · */30 * * * * = every 30 minutes</div><label for="jobProvider">AI provider</label><select id="jobProvider"></select><label for="jobPrompt">Task prompt</label><textarea id="jobPrompt" maxlength="4000" placeholder="Describe the recurring analysis or output you want..."></textarea><div class="row"><button id="createJob">Create scheduled job</button><button id="reloadJobs" class="secondary">Refresh jobs</button></div><div id="jobMsg" class="message"></div><div id="jobs"></div></section><div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
 </div></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -59,6 +59,27 @@ const keyProviderOptions=providerCatalog.filter(p=>p.requiresKey);
 for(const p of keyProviderOptions){$("provider").add(new Option(p.label,p.id));}
 $("modelProvider").add(new Option("Auto · all configured free providers","auto"));
 for(const p of providerCatalog){$("modelProvider").add(new Option(p.label+" · "+p.defaultModel,p.id));}
+for(const p of providerCatalog){$("jobProvider").add(new Option(p.label+" · "+p.defaultModel,p.id));}
+async function loadJobs(){
+ try{
+  const d=await api("/api/cron/jobs");$("jobs").replaceChildren();
+  if(!d.jobs.length){$("jobs").textContent="No scheduled jobs yet.";return;}
+  for(const job of d.jobs){
+   const card=document.createElement("div");card.className="agent";
+   const h=document.createElement("h3");h.textContent=job.name+" · "+(job.enabled?"Enabled":"Paused");
+   const meta=document.createElement("div");meta.className="status";meta.textContent=job.cron+" UTC · "+job.provider+" · Next: "+(job.nextRunAt||"not scheduled")+" · Last: "+(job.lastRunAt||"never");
+   const prompt=document.createElement("div");prompt.className="status";prompt.style.marginTop="6px";prompt.textContent=job.prompt;
+   const controls=document.createElement("div");controls.className="row";
+   const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=job.enabled?"Pause":"Resume";toggle.onclick=async()=>{await api("/api/cron/jobs/"+job.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:!job.enabled})});await loadJobs();};
+   const runNow=document.createElement("button");runNow.className="secondary";runNow.textContent="Run now";runNow.onclick=async()=>{runNow.disabled=true;try{const r=await api("/api/cron/jobs/"+job.id+"/run",{method:"POST"});$("jobMsg").textContent=r.ok?"Run completed. Open history to view output.":"Run failed: "+(r.record?.error||"Unknown error");}catch(e){$("jobMsg").textContent=e.message;}finally{runNow.disabled=false;await loadJobs();}};
+   const history=document.createElement("button");history.className="secondary";history.textContent="History";history.onclick=async()=>{try{const d=await api("/api/cron/jobs/"+job.id+"/history");const lines=d.history.map(x=>(x.finishedAt||x.startedAt)+" · "+(x.ok?"Success · "+(x.output||"").slice(0,1200):"Failed · "+x.error));$("jobMsg").textContent=lines.join("\\n\\n")||"No execution history yet.";}catch(e){$("jobMsg").textContent=e.message;}};
+   const del=document.createElement("button");del.className="danger";del.textContent="Delete";del.onclick=async()=>{if(!confirm("Delete this scheduled job and its configuration?"))return;await api("/api/cron/jobs/"+job.id,{method:"DELETE"});await loadJobs();};
+   controls.append(toggle,runNow,history,del);card.append(h,meta,prompt,controls);$("jobs").append(card);
+  }
+ }catch(e){$("jobMsg").textContent=e.message;}
+}
+$("createJob").onclick=async()=>{const body={name:$("jobName").value.trim(),cron:$("jobCron").value.trim(),provider:$("jobProvider").value,prompt:$("jobPrompt").value.trim()};try{await api("/api/cron/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});$("jobMsg").textContent="Scheduled job created.";$("jobName").value="";$("jobPrompt").value="";await loadJobs();}catch(e){$("jobMsg").textContent=e.message;}};
+$("reloadJobs").onclick=loadJobs;
 function updateKeyPortal(){const p=keyProviderOptions.find(x=>x.id===$("provider").value);$("keyPortal").href=p?.keyUrl||"#";$("keyPortal").textContent=p?"Create/manage "+p.label+" API key":"Provider key console";}
 $("provider").addEventListener("change",updateKeyPortal);updateKeyPortal();
 function auth(){return {"Authorization":"Bearer "+token}}
@@ -66,7 +87,7 @@ async function api(path,options={}){const r=await fetch(path,{...options,headers
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
 function lock(){token="";localStorage.removeItem("agent_hub_token");$("app").classList.add("hidden");$("login").classList.remove("hidden");$("token").value="";}
 async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.freeAccess+" "+p.privacy;const source=document.createElement("a");source.href=p.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Free tier / terms";source.className="status";source.style.display="inline-block";source.style.marginTop="8px";el.append(name,state,note,source);$("providers").append(el);}}catch(e){$("keyMsg").textContent=e.message;}}
-$("unlock").onclick=async()=>{token=$("token").value.trim();try{await api("/api/providers");localStorage.setItem("agent_hub_token",token);showApp();$("loginMsg").textContent="Workspace unlocked.";await refresh();}catch(e){token="";$("loginMsg").textContent=e.message;}};
+$("unlock").onclick=async()=>{token=$("token").value.trim();try{await api("/api/providers");localStorage.setItem("agent_hub_token",token);showApp();$("loginMsg").textContent="Workspace unlocked.";await refresh();await loadJobs();}catch(e){token="";$("loginMsg").textContent=e.message;}};
 $("refresh").onclick=refresh;
 $("lock").onclick=lock;
 $("testProvider").onclick=async()=>{
