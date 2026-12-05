@@ -1,5 +1,7 @@
 import { handleMcp } from "./mcp-handler.mjs";
 import { authorizeToken, rotateAccessToken } from "./auth.mjs";
+import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
+import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: {
@@ -40,28 +42,41 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 
 <section class="panel"><div class="row" style="justify-content:space-between"><div><h2>Provider connections</h2><div class="muted small">Keys are encrypted before storage and never returned by the API.</div></div><button id="refresh" class="secondary">Refresh status</button></div><div id="providers" class="grid" style="margin-top:16px"></div></section>
 <section class="panel"><h2>Connect an API key</h2><p class="muted small">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving. The assistant does not receive the key.</p>
-<label for="provider">Provider</label><select id="provider"><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select>
-<label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here"><div class="row"><button id="saveKey">Encrypt and save key</button><button id="removeKey" class="danger">Remove selected key</button></div><div id="keyMsg" class="message"></div></section>
+<label for="provider">Provider</label><select id="provider"></select><a id="keyPortal" class="small" href="#" target="_blank" rel="noopener noreferrer">Open provider key console</a>
+<label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here"><div class="row"><button id="saveKey">Encrypt and save key</button><button id="removeKey" class="danger">Remove selected key</button><button id="testProvider" class="secondary">Test selected provider</button></div><div id="keyMsg" class="message"></div></section>
 <section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
-<label for="modelProvider">AI provider</label><select id="modelProvider"><option value="workers-ai">Cloudflare Workers AI · default</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select>
+<label for="modelProvider">AI provider</label><select id="modelProvider"></select><div class="muted small">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
 <label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
 <div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
 </div></main>
 <script>
 const $=id=>document.getElementById(id);
+const providerCatalog=${JSON.stringify(PROVIDERS)};
 let token=localStorage.getItem("agent_hub_token")||"";
 let connectorToken="";
+const keyProviderOptions=providerCatalog.filter(p=>p.requiresKey);
+for(const p of keyProviderOptions){$("provider").add(new Option(p.label,p.id));}
+$("modelProvider").add(new Option("Auto · all configured free providers","auto"));
+for(const p of providerCatalog){$("modelProvider").add(new Option(p.label+" · "+p.defaultModel,p.id));}
+function updateKeyPortal(){const p=keyProviderOptions.find(x=>x.id===$("provider").value);$("keyPortal").href=p?.keyUrl||"#";$("keyPortal").textContent=p?"Create/manage "+p.label+" API key":"Provider key console";}
+$("provider").addEventListener("change",updateKeyPortal);updateKeyPortal();
 function auth(){return {"Authorization":"Bearer "+token}}
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const d=await r.json().catch(()=>({error:"Invalid server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
 function lock(){token="";localStorage.removeItem("agent_hub_token");$("app").classList.add("hidden");$("login").classList.remove("hidden");$("token").value="";}
-async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.privacy;el.append(name,state,note);$("providers").append(el);}}catch(e){$("keyMsg").textContent=e.message;}}
+async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.freeAccess+" "+p.privacy;const source=document.createElement("a");source.href=p.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Free tier / terms";source.className="status";source.style.display="inline-block";source.style.marginTop="8px";el.append(name,state,note,source);$("providers").append(el);}}catch(e){$("keyMsg").textContent=e.message;}}
 $("unlock").onclick=async()=>{token=$("token").value.trim();try{await api("/api/providers");localStorage.setItem("agent_hub_token",token);showApp();$("loginMsg").textContent="Workspace unlocked.";await refresh();}catch(e){token="";$("loginMsg").textContent=e.message;}};
 $("refresh").onclick=refresh;
 $("lock").onclick=lock;
+$("testProvider").onclick=async()=>{
+ const provider=$("provider").value;const b=$("testProvider");b.disabled=true;b.textContent="Testing...";
+ try{const d=await api("/api/providers/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider})});$("keyMsg").textContent="Connection successful · "+d.provider+" · "+d.model+" · "+d.latencyMs+" ms";}
+ catch(e){$("keyMsg").textContent="Connection test failed: "+e.message;}
+ finally{b.disabled=false;b.textContent="Test selected provider";}
+};
 $("saveKey").onclick=async()=>{const provider=$("provider").value;const apiKey=$("apiKey").value.trim();if(!apiKey){$("keyMsg").textContent="Enter a key first.";return;}try{await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey})});$("apiKey").value="";$("keyMsg").textContent="Key encrypted and saved. The field has been cleared.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
 $("removeKey").onclick=async()=>{const provider=$("provider").value;try{await api("/api/credentials?provider="+encodeURIComponent(provider),{method:"DELETE"});$("keyMsg").textContent="Saved key removed.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
-$("run").onclick=async()=>{const task=$("task").value.trim();if(!task){$("runMsg").textContent="Enter a task first.";return;}const b=$("run");b.disabled=true;b.textContent="Running agents...";$("results").replaceChildren();$("runMsg").textContent="Five specialist passes are running. This can take a little while.";try{const d=await api("/api/agents/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:$("modelProvider").value,task})});$("runMsg").textContent="Completed · "+d.provider+" · "+d.model;for(const item of d.outputs){const section=document.createElement("section");section.className="agent";const h=document.createElement("h3");h.textContent=item.agent;const pre=document.createElement("pre");pre.textContent=item.output;section.append(h,pre);$("results").append(section);}}catch(e){$("runMsg").textContent=e.message;}finally{b.disabled=false;b.textContent="Run five agents";}};
+$("run").onclick=async()=>{const task=$("task").value.trim();if(!task){$("runMsg").textContent="Enter a task first.";return;}const b=$("run");b.disabled=true;b.textContent="Running agents...";$("results").replaceChildren();$("runMsg").textContent="Five specialist passes are running. This can take a little while.";try{const d=await api("/api/agents/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:$("modelProvider").value,task})});$("runMsg").textContent="Completed · "+d.providersUsed.join(", ")+" · "+d.model;for(const item of d.outputs){const section=document.createElement("section");section.className="agent";const h=document.createElement("h3");h.textContent=item.agent+" · "+item.provider+" · "+item.model;const pre=document.createElement("pre");pre.textContent=item.output;section.append(h,pre);$("results").append(section);}}catch(e){$("runMsg").textContent=e.message;}finally{b.disabled=false;b.textContent="Run five agents";}};
 $("rotateToken").onclick=async()=>{
   const bytes=crypto.getRandomValues(new Uint8Array(32));
   const newToken=btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
@@ -101,31 +116,51 @@ async function saveKey(env, provider, value) {
   const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv}, key, new TextEncoder().encode(value));
   await env.VAULT.put("provider:" + provider, JSON.stringify({iv:b64(iv),data:b64(new Uint8Array(cipher))}));
 }
+async function providerError(response, label) {
+  const error=new Error(label+" request failed (HTTP "+response.status+"). Check the key, model, quota and account settings.");
+  error.status=response.status;
+  return error;
+}
 async function callOpenAI(base, key, model, messages, extra={}) {
-  const r=await fetch(base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key,...extra},body:JSON.stringify({model,messages,temperature:0.2}),signal:AbortSignal.timeout(60000)});
+  const r=await fetch(base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key,...extra},body:JSON.stringify({model,messages,temperature:0.2,max_tokens:1200}),signal:AbortSignal.timeout(60000)});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error("Provider request failed (HTTP "+r.status+"). Check the provider key, model, quota and account settings.");
-  return d?.choices?.[0]?.message?.content||"";
+  if(!r.ok)throw await providerError(r,"Provider");
+  const content=d?.choices?.[0]?.message?.content;
+  if(typeof content!=="string"||!content)throw new Error("Provider returned an empty or unsupported chat response.");
+  return content;
 }
 async function callProvider(env, id, messages) {
+  const provider=getProvider(id);if(!provider)throw new Error("Unknown provider.");
   if(id==="workers-ai"){
-    const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages, max_tokens:1200});
+    const result=await env.AI.run(provider.defaultModel,{messages, max_tokens:1200});
     return result?.response||result?.result?.response||JSON.stringify(result);
   }
+  const key=await readKey(env,id);if(!key)throw new Error(provider.label+" key is not configured.");
   if(id==="gemini"){
-    const key=await readKey(env,id);if(!key)throw new Error("Gemini key is not configured.");
     const prompt=messages.map(m=>m.role.toUpperCase()+": "+m.content).join("\n\n");
-    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]}),signal:AbortSignal.timeout(60000)});
-    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Gemini request failed (HTTP "+r.status+"). Check key, quota and model availability.");
-    return d?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||"";
+    const model=getDefaultModel(id);
+    const r=await fetch(provider.endpoint+"/models/"+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:1200}}),signal:AbortSignal.timeout(60000)});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw await providerError(r,"Gemini");
+    const text=d?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("");
+    if(!text)throw new Error("Gemini returned an empty or unsupported response.");
+    return text;
   }
-  if(id==="groq"){const key=await readKey(env,id);if(!key)throw new Error("Groq key is not configured.");return callOpenAI("https://api.groq.com/openai/v1",key,"openai/gpt-oss-120b",messages);}
-  if(id==="openrouter"){const key=await readKey(env,id);if(!key)throw new Error("OpenRouter key is not configured.");return callOpenAI("https://openrouter.ai/api/v1",key,"openrouter/free",messages,{"HTTP-Referer":"https://"+new URL("https://example.com").host,"X-Title":"Private Free AI Agent Hub"});}
-  throw new Error("Unknown provider.");
+  if(id==="cohere"){
+    const r=await fetch(provider.endpoint+"/chat",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key},body:JSON.stringify({model:getDefaultModel(id),messages,temperature:0.2,max_tokens:1200}),signal:AbortSignal.timeout(60000)});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw await providerError(r,"Cohere");
+    const text=d?.message?.content?.map(p=>p.text||"").join("");
+    if(!text)throw new Error("Cohere returned an empty or unsupported response.");
+    return text;
+  }
+  if(["groq","sambanova","nvidia","openrouter"].includes(id)){
+    const extra=id==="openrouter"?{"HTTP-Referer":"https://free-ai-agent-hub.blueblazer82.workers.dev","X-Title":"Private Free AI Agent Hub"}:{};
+    return callOpenAI(provider.endpoint,key,provider.defaultModel,messages,extra);
+  }
+  throw new Error("Unsupported provider.");
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.2.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.3.0"});
   if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
   if(!url.pathname.startsWith("/api/")&&url.pathname!=="/mcp")return json({error:"Not found."},404);
   if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
@@ -151,23 +186,25 @@ async function handle(request, env) {
   }
   if(request.method==="GET"&&url.pathname==="/api/providers"){
     const providers=[];
-    for(const [id,label,model,privacy] of [
-      ["workers-ai","Cloudflare Workers AI","@cf/meta/llama-3.1-8b-instruct-fast","No separate provider key; usage is subject to your Cloudflare plan and AI limits."],
-      ["gemini","Google Gemini","gemini-2.5-flash","Free-tier prompts may be used by Google to improve products; check current account terms."],
-      ["groq","Groq","openai/gpt-oss-120b","Review Groq's current data controls and account settings."],
-      ["openrouter","OpenRouter","openrouter/free","Data handling depends on the routed upstream provider."]
-    ]) providers.push({id,label,model,privacy,configured:id==="workers-ai"||Boolean(await env.VAULT.get("provider:"+id))});
-    return json({providers,agents:["Coordinator","Researcher","Coder","Reviewer","Verifier"]});
+    for(const p of PROVIDERS) providers.push({...p,configured:!p.requiresKey||Boolean(await env.VAULT.get("provider:"+p.id))});
+    return json({providers,agents:["Coordinator","Researcher","Coder","Reviewer","Verifier"],routing:["explicit","auto-fallback"]});
+  }
+  if(request.method==="POST"&&url.pathname==="/api/providers/test"){
+    const body=await request.json().catch(()=>null);const provider=getProvider(String(body?.provider||""));
+    if(!provider)return json({error:"Unsupported provider."},400);
+    const start=Date.now();
+    try{await callProvider(env,provider.id,[{role:"user",content:"Reply with exactly: OK"}]);return json({ok:true,provider:provider.label,model:provider.defaultModel,latencyMs:Date.now()-start});}
+    catch(e){return json({error:e?.message||"Provider connection test failed."},Number(e?.status)>=400&&Number(e?.status)<500?Number(e.status):502);}
   }
   if(request.method==="POST"&&url.pathname==="/api/credentials"){
     const body=await request.json().catch(()=>null);
-    if(!body||!["gemini","groq","openrouter"].includes(body.provider)||typeof body.apiKey!=="string"||body.apiKey.trim().length<8||body.apiKey.length>4096)return json({error:"Provide a supported provider and a valid API key."},400);
+    if(!body||!getCredentialProviders().some(p=>p.id===body.provider)||typeof body.apiKey!=="string"||body.apiKey.trim().length<8||body.apiKey.length>4096)return json({error:"Provide a supported provider and a valid API key."},400);
     await saveKey(env,body.provider,body.apiKey.trim());
     return json({saved:true,provider:body.provider});
   }
   if(request.method==="DELETE"&&url.pathname==="/api/credentials"){
     const provider=url.searchParams.get("provider");
-    if(!["gemini","groq","openrouter"].includes(provider))return json({error:"Unsupported provider."},400);
+    if(!getCredentialProviders().some(p=>p.id===provider))return json({error:"Unsupported provider."},400);
     await env.VAULT.delete("provider:"+provider);
     return json({deleted:true,provider});
   }
@@ -175,7 +212,7 @@ async function handle(request, env) {
     const len=Number(request.headers.get("content-length")||0);if(len>16000)return json({error:"Request too large."},413);
     const body=await request.json().catch(()=>null);const task=String(body?.task||"").trim();const provider=String(body?.provider||"workers-ai");
     if(!task||task.length>12000)return json({error:"Provide a task between 1 and 12,000 characters."},400);
-    if(!["workers-ai","gemini","groq","openrouter"].includes(provider))return json({error:"Unsupported provider."},400);
+    if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
     const system="You are a specialist agent in a coordinated AI workflow. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done.";
     const roles=[
       {role:"Coordinator",instruction:"Break the user's task into a practical plan and identify what needs evidence."},
@@ -184,13 +221,19 @@ async function handle(request, env) {
       {role:"Reviewer",instruction:"Critique the plan and implementation for correctness, security, privacy, and failure cases."},
       {role:"Verifier",instruction:"Produce a final checklist of claims that are verified, unverified, and still require user action."}
     ];
+    const configuredIds=[];
+    for(const p of getCredentialProviders())if(await env.VAULT.get("provider:"+p.id))configuredIds.push(p.id);
+    const order=getProviderOrder(provider,configuredIds);
+    if(!order.length)return json({error:"No configured providers are available."},400);
     const outputs=[];
     for(const agent of roles){
-      const notes=outputs.length?"\n\nPrior agent notes:\n"+outputs.map(x=>x.agent+": "+x.output).join("\n\n"):"";
-      const answer=await callProvider(env,provider,[{role:"system",content:system+" Your role: "+agent.instruction},{role:"user",content:task+notes}]);
-      outputs.push({agent:agent.role,output:answer});
+      const notes=outputs.length?"\n\nPrior agent notes:\n"+outputs.map(x=>x.agent+" ("+x.provider+"): "+x.output).join("\n\n"):"";
+      const messages=[{role:"system",content:system+" Your role: "+agent.instruction},{role:"user",content:task+notes}];
+      const executed=await runWithFallback(order, id=>callProvider(env,id,messages));
+      outputs.push({agent:agent.role,provider:executed.provider,model:getDefaultModel(executed.provider),output:executed.result});
     }
-    return json({provider,model:provider==="workers-ai"?"@cf/meta/llama-3.1-8b-instruct-fast":provider==="gemini"?"gemini-2.5-flash":provider==="groq"?"openai/gpt-oss-120b":"openrouter/free",outputs,note:"Five sequential specialist passes were run on one selected provider; this is role-based orchestration, not independent multi-model consensus."});
+    const providersUsed=[...new Set(outputs.map(x=>x.provider))];
+    return json({provider:provider==="auto"?"auto":provider,providersUsed,model:providersUsed.length===1?getDefaultModel(providersUsed[0]):"multiple free providers",outputs,note:"Five sequential specialist passes; Auto may use different configured providers for different passes. Fallback occurs only for rate-limit, network or server failures; it does not switch after authentication/validation errors. This is not independent-model consensus."});
   }
   return json({error:"Not found."},404);
 }
