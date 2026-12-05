@@ -7,6 +7,17 @@ const tools = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
+    name: 'telegram_read_text_file',
+    title: 'Read a text file from Telegram Cloud Vault',
+    description: 'Read supported text and source-code files up to 20 MB from the private vault. Returns at most 50,000 characters. Files with secret-like names and binary files are blocked.',
+    inputSchema: {
+      type: 'object',
+      properties: { file_id: { type: 'string', minLength: 1, maxLength: 64 } },
+      required: ['file_id'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'telegram_search_files',
     title: 'Search Telegram Cloud Vault files',
     description: 'Search indexed private-channel file metadata by filename or note. Returns metadata only, never bot credentials or file contents.',
@@ -72,7 +83,7 @@ export async function handleMcp(request, deps) {
     return response({ jsonrpc: '2.0', id, result: {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
-      serverInfo: { name: 'free-ai-agent-hub', version: '1.6.0' },
+      serverInfo: { name: 'free-ai-agent-hub', version: '1.6.1' },
       instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Provider secrets are never exposed through this server.'
     } });
   }
@@ -85,6 +96,12 @@ export async function handleMcp(request, deps) {
       if (name === 'telegram_storage_status') {
         const status = await deps.telegramStatus();
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(status) }] } });
+      }
+      if (name === 'telegram_read_text_file') {
+        const fileId = typeof args.file_id === 'string' ? args.file_id.trim() : '';
+        if (!fileId || fileId.length > 64) throw new Error('A valid file_id is required.');
+        const result = await deps.telegramReadTextFile({ id: fileId });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'telegram_search_files') {
         const query = typeof args.query === 'string' ? args.query.trim() : '';
