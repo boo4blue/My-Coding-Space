@@ -131,15 +131,16 @@ async function saveKey(env, provider, value) {
   const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv}, key, new TextEncoder().encode(value));
   await env.VAULT.put("provider:" + provider, JSON.stringify({iv:b64(iv),data:b64(new Uint8Array(cipher))}));
 }
-async function providerError(response, label) {
-  const error=new Error(label+" request failed (HTTP "+response.status+"). Check the key, model, quota and account settings.");
+function providerError(response, label, payload={}) {
+  const detail=String(payload?.error?.message||payload?.message||"").replace(/(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,})/g,"[redacted]").slice(0,240);
+  const error=new Error(label+" request failed (HTTP "+response.status+")"+(detail?": "+detail:". Check the key, model, quota and account settings."));
   error.status=response.status;
   return error;
 }
 async function callOpenAI(base, key, model, messages, extra={}) {
   const r=await fetch(base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key,...extra},body:JSON.stringify({model,messages,temperature:0.2,max_tokens:1200}),signal:AbortSignal.timeout(60000)});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw await providerError(r,"Provider");
+  if(!r.ok)throw providerError(r,"Provider",d);
   const content=d?.choices?.[0]?.message?.content;
   if(typeof content!=="string"||!content)throw new Error("Provider returned an empty or unsupported chat response.");
   return content;
@@ -155,14 +156,14 @@ async function callProvider(env, id, messages) {
     const prompt=messages.map(m=>m.role.toUpperCase()+": "+m.content).join("\n\n");
     const model=getDefaultModel(id);
     const r=await fetch(provider.endpoint+"/models/"+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:1200}}),signal:AbortSignal.timeout(60000)});
-    const d=await r.json().catch(()=>({}));if(!r.ok)throw await providerError(r,"Gemini");
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw providerError(r,"Gemini",d);
     const text=d?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("");
     if(!text)throw new Error("Gemini returned an empty or unsupported response.");
     return text;
   }
   if(id==="cohere"){
     const r=await fetch(provider.endpoint+"/chat",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key},body:JSON.stringify({model:getDefaultModel(id),messages,temperature:0.2,max_tokens:1200}),signal:AbortSignal.timeout(60000)});
-    const d=await r.json().catch(()=>({}));if(!r.ok)throw await providerError(r,"Cohere");
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw providerError(r,"Cohere",d);
     const text=d?.message?.content?.map(p=>p.text||"").join("");
     if(!text)throw new Error("Cohere returned an empty or unsupported response.");
     return text;
