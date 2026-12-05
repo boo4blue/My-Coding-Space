@@ -177,6 +177,12 @@ async function handle(request, env) {
       const result=await r.json();
       if(!r.ok)throw new Error(result.error||"Agent run failed.");
       return result;
+    },
+    testProvider:async({provider})=>{
+      const r=await handle(new Request(new URL("/api/providers/test",request.url),{method:"POST",headers:{authorization:"Bearer "+supplied,"content-type":"application/json"},body:JSON.stringify({provider})}),env);
+      const result=await r.json();
+      if(!r.ok)throw new Error(result.error||"Provider test failed.");
+      return result;
     }
   });
   if(request.method==="POST"&&url.pathname==="/api/rotate-access-token"){
