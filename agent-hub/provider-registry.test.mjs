@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {PROVIDERS,getProvider,getCredentialProviders,getDefaultModel} from './provider-registry.mjs';
+test('registry includes all supported providers',()=>assert.deepEqual(PROVIDERS.map(p=>p.id),['workers-ai','gemini','groq','cohere','sambanova','nvidia','openrouter']));
+test('all providers disclose free access, privacy, source and model',()=>{for(const p of PROVIDERS){assert.ok(p.defaultModel);assert.ok(p.freeModels?.length);assert.ok(p.freeAccess);assert.ok(p.privacy);assert.ok(p.source);if(p.requiresKey)assert.ok(p.keyUrl);}});
+test('only external providers require credentials',()=>assert.deepEqual(getCredentialProviders().map(p=>p.id),['gemini','groq','cohere','sambanova','nvidia','openrouter']));
+test('provider defaults and unknown lookup are stable',()=>{assert.equal(getProvider('groq').endpoint,'https://api.groq.com/openai/v1');assert.equal(getDefaultModel('workers-ai'),'@cf/meta/llama-3.1-8b-instruct-fast');assert.equal(getDefaultModel('openrouter'),'openrouter/free');assert.equal(getProvider('unknown'),null);});
