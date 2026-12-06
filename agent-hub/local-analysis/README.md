@@ -14,7 +14,15 @@ A local Python + DuckDB analysis utility intended to run on Blaze's Windows PC t
 
 ## Install (Windows PowerShell)
 
-From this folder:
+Clone only this folder from the feature branch:
+
+    git clone --depth 1 --filter=blob:none --sparse -b feature/local-data-analysis-toolkit https://github.com/boo4blue/My-Coding-Space.git
+    cd My-Coding-Space
+    git sparse-checkout set agent-hub/local-analysis
+    cd agent-hub/local-analysis
+    .\\install.ps1
+
+Or run the commands manually from this folder:
 
     py -3 -m venv .venv
     .\.venv\Scripts\python.exe -m pip install --upgrade pip
