@@ -89,7 +89,7 @@ async function loadJobs(){
   }
  }catch(e){$("jobMsg").textContent=e.message;}
 }
-$("createJob").onclick=async()=>{const body={name:$("jobName").value.trim(),cron:$("jobCron").value.trim(),provider:$("jobProvider").value,prompt:$("jobPrompt").value.trim()};try{await api("/api/cron/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});$("jobMsg").textContent="Scheduled job created.";$("jobName").value="";$("jobPrompt").value="";await loadJobs();}catch(e){$("jobMsg").textContent=e.message;}};
+$("createJob").onclick=async()=>{const body={name:$("jobName").value.trim(),cron:$("jobCron").value.trim(),provider:$("jobProvider").value,prompt:$("jobPrompt").value.trim(),useIntegrations:$("jobUseIntegrations").checked};try{await api("/api/cron/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});$("jobMsg").textContent="Scheduled job created.";$("jobName").value="";$("jobPrompt").value="";$("jobUseIntegrations").checked=false;await loadJobs();}catch(e){$("jobMsg").textContent=e.message;}};
 $("reloadJobs").onclick=loadJobs;
 function updateKeyPortal(){const p=keyProviderOptions.find(x=>x.id===$("provider").value);$("keyPortal").href=p?.keyUrl||"#";$("keyPortal").textContent=p?"Create/manage "+p.label+" API key":"Provider key console";}
 $("provider").addEventListener("change",updateKeyPortal);updateKeyPortal();
