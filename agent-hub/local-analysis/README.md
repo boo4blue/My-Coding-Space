@@ -8,7 +8,7 @@ A local Python + DuckDB analysis utility intended to run on Blaze's Windows PC t
 - Report row/column counts, inferred types, null counts, approximate distinct counts, numeric min/max/average, and a sample.
 - Run read-only SQL against the selected file under the table name data.
 - Save JSON results to a new file instead of flooding the tool response.
-- DuckDB uses two threads, a configurable 1 GB memory cap by default, and a dedicated local spill directory.
+- DuckDB uses two threads, a configurable 1 GB memory cap by default, and a dedicated local spill directory. CI checks Python 3.12 and 3.14.
 - Excel files are streamed from the workbook in batches; their values are loaded into the in-memory DuckDB table as text.
 - SQL safety mode limits DuckDB file access to the selected source file and its dedicated temporary spill directory. Mutating statements, external file functions, joins and additional FROM sources are rejected.
 
