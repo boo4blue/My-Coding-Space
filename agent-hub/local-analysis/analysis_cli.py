@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +45,7 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
     conn.execute("SET threads = 2")
     conn.execute(f"SET memory_limit = {sql_string(memory_limit)}")
     conn.execute("SET preserve_insertion_order = false")
+    conn.execute(f"SET allowed_paths = [{sql_string(str(source))}]")
 
     p = sql_string(str(source))
     if ext in {".csv", ".tsv", ".txt"}:
@@ -101,6 +101,8 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
         if batch:
             conn.executemany(f"INSERT INTO data VALUES ({placeholders})", batch)
         workbook.close()
+    conn.execute("SET enable_external_access = false")
+    conn.execute("SET lock_configuration = true")
     return conn, source
 
 
@@ -121,7 +123,9 @@ def inspect_dataset(conn, source: Path, sample_rows: int = 10) -> dict[str, Any]
             ).fetchone()
             item.update({"min": lo, "max": hi, "average": avg})
         columns.append(item)
-    sample = conn.execute(f"SELECT * FROM data LIMIT {max(0, min(sample_rows, 100))}").fetchdf()
+    sample_result = conn.execute(f"SELECT * FROM data LIMIT {max(0, min(sample_rows, 100))}")
+    sample_names = [d[0] for d in sample_result.description]
+    sample = [dict(zip(sample_names, row)) for row in sample_result.fetchall()]
     return {
         "ok": True,
         "file": str(source),
@@ -129,7 +133,7 @@ def inspect_dataset(conn, source: Path, sample_rows: int = 10) -> dict[str, Any]
         "row_count": row_count,
         "column_count": len(columns),
         "columns": columns,
-        "sample": sample.to_dict(orient="records"),
+        "sample": sample,
     }
 
 
@@ -178,8 +182,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "inspect":
             emit(inspect_dataset(conn, source, args.rows))
         elif args.command == "sample":
-            rows = conn.execute(f"SELECT * FROM data LIMIT {max(1, min(args.rows, 5000))}").fetchdf()
-            emit({"ok": True, "file": str(source), "rows": rows.to_dict(orient="records")})
+            result = conn.execute(f"SELECT * FROM data LIMIT {max(1, min(args.rows, 5000))}")
+            names = [d[0] for d in result.description]
+            emit({"ok": True, "file": str(source), "rows": [dict(zip(names, row)) for row in result.fetchall()]})
         else:
             emit(run_query(conn, args.sql, args.limit))
         return 0
