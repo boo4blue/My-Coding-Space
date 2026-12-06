@@ -67,3 +67,20 @@ test('scheduled agent does not claim connected tools when none are configured', 
   assert.deepEqual(result.toolsUsed, []);
   assert.match(messages[0].content, /No GitHub or Notion integrations are connected/);
 });
+
+test('scheduled agent can inspect a bounded GitHub file using only the configured read-only allowlist', async () => {
+  const results = [
+    { provider: 'workers-ai', result: '{"tool":"github_get_file_contents","arguments":{"owner":"owner","repo":"repo","path":"src/index.js","ref":"main"}}' },
+    { provider: 'workers-ai', result: '{"final":"The file exports the application entry point."}' }
+  ];
+  const calls = [];
+  const result = await runReadOnlyIntegrationAgent({
+    job: { prompt: 'Inspect the app entry point.' },
+    availableTools: ['github_get_file_contents(owner,repo,path,ref?)'],
+    callModel: async () => results.shift(),
+    executeTool: async (name, args) => { calls.push({ name, args }); return { path: args.path, content: 'export default app;' }; }
+  });
+  assert.equal(result.result, 'The file exports the application entry point.');
+  assert.equal(calls[0].name, 'github_get_file_contents');
+  assert.equal(calls[0].args.path, 'src/index.js');
+});
