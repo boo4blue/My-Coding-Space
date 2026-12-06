@@ -83,7 +83,7 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
 
     p = sql_string(str(source))
     if ext in {".csv", ".tsv", ".txt"}:
-        delim = "\\t" if ext == ".tsv" else ("," if ext == ".csv" else None)
+        delim = "\t" if ext == ".tsv" else ("," if ext == ".csv" else None)
         if delim is None:
             conn.execute(f"CREATE VIEW data AS SELECT * FROM read_csv_auto({p})")
         else:
