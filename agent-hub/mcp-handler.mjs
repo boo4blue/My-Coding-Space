@@ -204,7 +204,7 @@ function validateBrowserUrl(value) {
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only HTTP and HTTPS pages are allowed.');
   if (url.username || url.password) throw new Error('URLs containing embedded credentials are blocked.');
   const host = url.hostname.toLowerCase();
-  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.test')) throw new Error('Local and internal hostnames are blocked.');
+  if (!host || !host.includes('.') || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.test')) throw new Error('Local and internal hostnames are blocked.');
   if (isIpAddress(host)) throw new Error('Direct IP-address navigation is blocked.');
   return url.toString();
 }
