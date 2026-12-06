@@ -142,7 +142,8 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  process.stderr.write("Private analysis runner could not contact the authenticated job service.\n");
+main().catch(error => {
+  const category = error instanceof RunnerHttpError ? "HTTP " + error.status : "network_or_oidc";
+  process.stderr.write("Private analysis runner could not contact the authenticated job service (" + category + ").\\n");
   process.exitCode = 1;
 });
