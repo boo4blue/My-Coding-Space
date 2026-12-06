@@ -125,7 +125,7 @@ test('browser_open validates URL and returns a Live View URL without exposing se
 
 test('browser_fill is explicitly non-submitting and browser click tool only targets links', async () => {
   const fill = await handleMcp(request({jsonrpc:'2.0',id:52,method:'tools/call',params:{name:'browser_fill',arguments:{selector:'input[name="q"]',value:'hello'}}}),deps);
-  assert.equal(JSON.parse((await fill.json()).result.content[0].text).submitted,false);
+  assert.equal(JSON.parse((await fill.json()).result.content[0].text).submitCalled,false);
   const click = await handleMcp(request({jsonrpc:'2.0',id:53,method:'tools/call',params:{name:'browser_click_link',arguments:{name:'Docs'}}}),deps);
   assert.equal(JSON.parse((await click.json()).result.content[0].text).clicked,'Docs');
 });
