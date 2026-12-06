@@ -208,7 +208,7 @@ test('setup page gives clear feedback when no workspace token is available and s
   const { telegramSetupHtml } = await import('./telegram-storage.mjs');
   assert.match(telegramSetupHtml, /No workspace token is available here/);
   assert.match(telegramSetupHtml, /Verify the existing private channel directly/);
-  assert.match(telegramSetupHtml, /api\\/telegram\\/verify-channel/);
+  assert.match(telegramSetupHtml, /api\/telegram\/verify-channel/);
   assert.match(telegramSetupHtml, /function unlockWorkspace\(\)/);
   assert.match(telegramSetupHtml, /if\(token\)\{\$\("workspaceToken"\)\.value=token;unlockWorkspace\(\);\}/);
   assert.match(telegramSetupHtml, /addEventListener\("keydown"/);
