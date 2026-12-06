@@ -57,6 +57,8 @@ async function readLimitedResponse(response, maxBytes) {
   return bytes;
 }
 
+class PermanentJobError extends Error {}
+
 async function reportFailure(jobId, message) {
   try {
     await runnerRequest("/api/analysis/runner/jobs/" + encodeURIComponent(jobId) + "/fail", {
@@ -84,7 +86,7 @@ async function main() {
     const datasetResponse = await runnerRequest("/api/analysis/runner/jobs/" + encodeURIComponent(job.id) + "/dataset");
     const bytes = await readLimitedResponse(datasetResponse, 20 * 1024 * 1024);
     if (bytes.byteLength !== job.size) {
-      throw new Error("The downloaded dataset size did not match the queued file metadata.");
+      throw new PermanentJobError("The downloaded dataset size did not match the queued file metadata.");
     }
     await writeFile(datasetPath, bytes, { mode: 0o600 });
 
@@ -105,10 +107,10 @@ async function main() {
       windowsHide: true,
       env: { PATH: process.env.PATH, HOME: tempDirectory, TMPDIR: tempDirectory, TEMP: tempDirectory, TMP: tempDirectory, PYTHONUNBUFFERED: "1", PYTHONDONTWRITEBYTECODE: "1" }
     });
-    if (execution.error) throw new Error("The analysis process could not complete within its resource limits.");
+    if (execution.error) throw new PermanentJobError("The analysis process could not complete within its resource limits.");
     let result;
     try { result = JSON.parse(execution.stdout || ""); }
-    catch { throw new Error("The analysis engine returned an invalid result."); }
+    catch { throw new PermanentJobError("The analysis engine returned an invalid result."); }
     if (execution.status !== 0 || result?.ok !== true) {
       await reportFailure(job.id, result?.error || "Dataset analysis failed.");
       process.stdout.write("Analysis job failed; details were stored privately.\n");
@@ -117,15 +119,20 @@ async function main() {
     result.file = job.filename;
     const serialized = JSON.stringify(result);
     if (Buffer.byteLength(serialized, "utf8") > MAX_RESULT_BYTES) {
-      throw new Error("The result is larger than the private result limit; submit a smaller row limit.");
+      throw new PermanentJobError("The result is larger than the private result limit; submit a smaller row limit.");
     }
     await runnerRequest("/api/analysis/runner/jobs/" + encodeURIComponent(job.id) + "/result", {
       method: "POST", body: { result }
     });
     process.stdout.write("One private analysis job completed.\n");
   } catch (error) {
-    await reportFailure(job.id, error?.message || "Analysis runner failed.");
-    process.stdout.write("Analysis job failed; details were stored privately.\n");
+    if (error instanceof PermanentJobError) {
+      await reportFailure(job.id, error.message);
+      process.stdout.write("Analysis job failed; details were stored privately.\n");
+    } else {
+      // Network and service failures stay retryable; the server lease expires naturally.
+      process.stdout.write("Runner infrastructure error; the job will be eligible for retry after its lease expires.\n");
+    }
   } finally {
     if (tempDirectory) await rm(tempDirectory, { recursive: true, force: true });
   }
