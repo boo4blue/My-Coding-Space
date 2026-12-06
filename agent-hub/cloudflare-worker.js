@@ -50,6 +50,11 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <section class="panel"><h2>Connect an API key</h2><p class="muted small">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving. The assistant does not receive the key.</p>
 <label for="provider">Provider</label><select id="provider"></select><a id="keyPortal" class="small" href="#" target="_blank" rel="noopener noreferrer">Open provider key console</a>
 <label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here"><div class="row"><button id="saveKey">Encrypt and save key</button><button id="importClipboard" class="secondary">Import copied key securely</button><button id="removeKey" class="danger">Remove selected key</button><button id="testProvider" class="secondary">Test selected provider</button></div><div id="keyMsg" class="message"></div></section>
+<section class="panel"><h2>Connect GitHub and Notion</h2><p class="muted small">Optional, free read-only connections for agent research. Tokens are encrypted in the private vault and never returned to ChatGPT. Paste them here, not into chat.</p>
+<div class="grid">
+<div class="provider"><h3>GitHub</h3><div class="status">Create a fine-grained token with read-only Metadata, Contents, Issues, and Pull requests access.</div><a class="small" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create GitHub token</a><label for="githubToken">GitHub token</label><input id="githubToken" type="password" autocomplete="off" placeholder="Paste GitHub token"><div class="row"><button id="saveGithub">Encrypt and save</button><button id="testGithub" class="secondary">Test</button><button id="removeGithub" class="danger">Remove</button></div><div id="githubStatus" class="message">Not connected</div></div>
+<div class="provider"><h3>Notion</h3><div class="status">Create an internal integration with Read content capability, then share the pages you want it to access.</div><a class="small" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">Create Notion integration</a><label for="notionToken">Notion integration token</label><input id="notionToken" type="password" autocomplete="off" placeholder="Paste Notion token"><div class="row"><button id="saveNotion">Encrypt and save</button><button id="testNotion" class="secondary">Test</button><button id="removeNotion" class="danger">Remove</button></div><div id="notionStatus" class="message">Not connected</div></div>
+</div><div class="muted small">These connections are read-only. Creating or editing GitHub and Notion content is not enabled by these tools.</div></section>
 <section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
 <label for="modelProvider">AI provider</label><select id="modelProvider"></select><div class="muted small">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
 <label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
@@ -90,9 +95,41 @@ function updateKeyPortal(){const p=keyProviderOptions.find(x=>x.id===$("provider
 $("provider").addEventListener("change",updateKeyPortal);updateKeyPortal();
 function auth(){return {"Authorization":"Bearer "+token}}
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const d=await r.json().catch(()=>({error:"Invalid server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
+async function loadIntegrations(){
+ const d=await api("/api/integrations");
+ $("githubStatus").textContent=d.github.configured?"Connected · token encrypted":"Not connected";
+ $("notionStatus").textContent=d.notion.configured?"Connected · token encrypted":"Not connected";
+}
+async function saveIntegration(id){
+ const input=$(id+"Token"),status=$(id+"Status"),value=input.value.trim();
+ if(!value){status.textContent="Paste a token first.";return;}
+ try{
+  await api("/api/integrations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id,token:value})});
+  input.value="";
+  status.textContent="Saved encrypted. Run Test to verify access.";
+  await loadIntegrations();
+ }catch(e){status.textContent=e.message;}
+}
+async function testIntegration(id){
+ const status=$(id+"Status");
+ try{
+  const result=await api("/api/integrations/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id})});
+  status.textContent=id==="github"?"Connected · "+(result.account||"GitHub account verified"):"Connected · "+(result.workspace||result.name||"Notion integration verified");
+ }catch(e){status.textContent=e.message;}
+}
+async function removeIntegration(id){
+ if(!confirm("Remove the saved "+id+" token?"))return;
+ try{await api("/api/integrations?integration="+encodeURIComponent(id),{method:"DELETE"});$(id+"Token").value="";await loadIntegrations();}catch(e){$(id+"Status").textContent=e.message;}
+}
+$("saveGithub").onclick=()=>saveIntegration("github");
+$("testGithub").onclick=()=>testIntegration("github");
+$("removeGithub").onclick=()=>removeIntegration("github");
+$("saveNotion").onclick=()=>saveIntegration("notion");
+$("testNotion").onclick=()=>testIntegration("notion");
+$("removeNotion").onclick=()=>removeIntegration("notion");
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
 function lock(){token="";localStorage.removeItem("agent_hub_token");$("app").classList.add("hidden");$("login").classList.remove("hidden");$("token").value="";}
-async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.freeAccess+" "+p.privacy;const source=document.createElement("a");source.href=p.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Free tier / terms";source.className="status";source.style.display="inline-block";source.style.marginTop="8px";el.append(name,state,note,source);$("providers").append(el);}}catch(e){$("keyMsg").textContent=e.message;}}
+async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.freeAccess+" "+p.privacy;const source=document.createElement("a");source.href=p.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Free tier / terms";source.className="status";source.style.display="inline-block";source.style.marginTop="8px";el.append(name,state,note,source);$("providers").append(el);}await loadIntegrations();}catch(e){$("keyMsg").textContent=e.message;}}
 $("unlock").onclick=async()=>{token=$("token").value.trim();try{await api("/api/providers");localStorage.setItem("agent_hub_token",token);showApp();$("loginMsg").textContent="Workspace unlocked.";await refresh();await loadJobs();}catch(e){token="";$("loginMsg").textContent=e.message;}};
 $("refresh").onclick=refresh;
 $("lock").onclick=lock;
