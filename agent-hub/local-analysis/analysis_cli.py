@@ -10,7 +10,7 @@ SUPPORTED = {".csv", ".tsv", ".txt", ".parquet", ".json", ".jsonl", ".ndjson", "
 BLOCKED_SQL = re.compile(
     r"\b(attach|detach|install|load|copy|export|import|create|drop|alter|insert|update|delete|truncate|"
     r"call|pragma|set|reset|vacuum|checkpoint|begin|commit|rollback|read_[a-z0-9_]+|write_[a-z0-9_]+|"
-    r"glob|httpfs|sqlite_scan|postgres_scan|mysql_scan|query_table|query_relation)\b",
+    r"glob|httpfs|sqlite_scan|postgres_scan|mysql_scan|query_table|query_relation|duckdb_[a-z0-9_]+|getenv)\b",
     re.IGNORECASE,
 )
 
@@ -146,7 +146,7 @@ def validate_select(sql: str) -> str:
         raise ValueError("Only a single SELECT query is allowed.")
     if BLOCKED_SQL.search(query):
         raise ValueError("The query contains a blocked command or external file function.")
-    if re.search(r"\b(JOIN|UNION|INTERSECT|EXCEPT|UNNEST)\b|\bFROM\s*\(", query, re.IGNORECASE):
+    if re.search(r"--|/\*|\b(JOIN|UNION|INTERSECT|EXCEPT|UNNEST)\b|\bFROM\s*\(|\(\s*SELECT\b", query, re.IGNORECASE):
         raise ValueError("Joins, set operations, and nested FROM sources are disabled.")
     if re.search(r"\bFROM\s+data\s*,", query, re.IGNORECASE):
         raise ValueError("Additional FROM sources are disabled.")
