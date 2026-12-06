@@ -3,7 +3,9 @@ import { browserStatus, browserOpen, browserNavigate, browserInspect, browserScr
 import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
 import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
-import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile } from "./telegram-storage.mjs";
+import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile } from "./telegram-storage.mjs";
+import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
+import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
@@ -20,6 +22,66 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {
     "x-frame-options": "DENY"
   }
 });
+
+async function handleAnalysisRunnerRequest(request, env) {
+  const url = new URL(request.url);
+  const auth = request.headers.get("authorization") || "";
+  const match = auth.match(/^Bearer\\s+(.+)$/i);
+  if (!match) return json({ error: "Runner authentication is required." }, 401);
+  let identity;
+  try { identity = await verifyGitHubRunnerToken(match[1]); }
+  catch { return json({ error: "Runner authentication failed." }, 401); }
+
+  try {
+    if (url.pathname === "/api/analysis/runner/claim" && request.method === "POST") {
+      const job = await claimNextAnalysisJob(env, identity);
+      return json({ job });
+    }
+    const route = url.pathname.match(/^\\/api\\/analysis\\/runner\\/jobs\\/([a-f0-9-]{36})\\/(dataset|result|fail)$/i);
+    if (!route) return json({ error: "Not found." }, 404);
+    const [, id, action] = route;
+    if (action === "dataset" && request.method === "GET") {
+      const job = await getAnalysisJobForRunner(env, id, identity);
+      const file = await getTelegramFileRecord(env, job.dataset.fileId);
+      if (file.filename !== job.dataset.filename || file.size !== job.dataset.size) {
+        return json({ error: "Stored dataset metadata changed after job creation." }, 409);
+      }
+      const downloaded = await downloadTelegramFile(job.dataset.fileId, env);
+      if (!downloaded.ok) return json({ error: "The private dataset could not be retrieved from Telegram." }, downloaded.status);
+      return new Response(downloaded.body, {
+        status: 200,
+        headers: {
+          "content-type": file.mimeType || "application/octet-stream",
+          "content-disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(file.filename),
+          "content-length": String(file.size),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "no-referrer"
+        }
+      });
+    }
+    if (action === "result" && request.method === "POST") {
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 1100000) return json({ error: "Analysis result request is too large." }, 413);
+      const body = await request.json().catch(() => null);
+      const result = await completeAnalysisJob(env, id, identity, body?.result);
+      return json({ job: result });
+    }
+    if (action === "fail" && request.method === "POST") {
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 4096) return json({ error: "Failure report is too large." }, 413);
+      const body = await request.json().catch(() => null);
+      const result = await failAnalysisJob(env, id, identity, body?.error);
+      return json({ job: result });
+    }
+    return json({ error: "Method not allowed." }, 405);
+  } catch (error) {
+    const message = String(error?.message || "Analysis runner request failed.").slice(0, 240);
+    const status = /not found/i.test(message) ? 404 : /not authorized|authentication|expired|not running/i.test(message) ? 403 : 400;
+    return json({ error: message }, status);
+  }
+}
+
 
 const headers = {
   "content-type": "text/html; charset=utf-8",
@@ -247,6 +309,7 @@ async function callProvider(env, id, messages) {
 async function handle(request, env) {
   const url=new URL(request.url);
   if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.4"});
+  if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const [lastTick,lastErrorRaw,jobs]=await Promise.all([
       env.VAULT.get("system:cron:last_tick"),
@@ -366,6 +429,8 @@ async function handle(request, env) {
     telegramStatus:async()=>telegramStatus(env),
     telegramListFiles:async({query,limit})=>listTelegramFiles(env,query||"",limit||50),
     telegramReadTextFile:async({id})=>readTelegramTextFile(env,id),
+    analysisSubmitJob:async(args)=>{const file=await getTelegramFileRecord(env,args.file_id);return createAnalysisJob(env,args,file);},
+    analysisGetJob:async({job_id})=>{const job=await getAnalysisJob(env,job_id);if(!job)throw new Error("Analysis job was not found or has expired.");return job;},
     browserStatus:async()=>browserStatus(env),
     browserOpen:async(args)=>browserOpen(env,args),
     browserNavigate:async(args)=>browserNavigate(env,args),
