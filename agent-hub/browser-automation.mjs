@@ -33,7 +33,7 @@ function normalizeAllowedDomains(url, values) {
     if (typeof raw !== "string") throw new Error("Allowed domains must be hostnames.");
     const pattern = raw.trim().toLowerCase();
     const host = pattern.startsWith("*.") ? pattern.slice(2) : pattern;
-    if (!/^[a-z0-9.-]+$/.test(host) || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..") || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || /^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(host)) {
+    if (!/^[a-z0-9.-]+$/.test(host) || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..") || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || isIpAddress(host) ) {
       throw new Error("Allowed domains must be public hostnames or *.subdomain patterns, without schemes, ports, or paths.");
     }
     allowed.add(pattern);
