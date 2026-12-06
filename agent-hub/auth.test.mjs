@@ -43,7 +43,7 @@ test('one-time recovery link redeems once and grants a short-lived session witho
   const code = 'A'.repeat(43);
   const env = { APP_ACCESS_TOKEN: oldToken, VAULT: makeVault() };
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)));
-  const hash = btoa(String.fromCharCode(...digest)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+  const hash = btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
   await env.VAULT.put('app:magic:' + hash, '1');
   const session = await redeemOneTimeLink(code, env);
   assert.equal(typeof session, 'string');
