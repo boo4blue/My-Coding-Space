@@ -98,6 +98,15 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
         except ImportError as exc:
             conn.close()
             raise RuntimeError("Excel support is missing. Run: python -m pip install openpyxl") from exc
+        try:
+            with zipfile.ZipFile(source) as archive:
+                expanded_size = sum(item.file_size for item in archive.infolist())
+        except zipfile.BadZipFile as exc:
+            conn.close()
+            raise ValueError("The Excel workbook is not a valid ZIP-based workbook.") from exc
+        if expanded_size > 100 * 1024 * 1024:
+            conn.close()
+            raise ValueError("The expanded Excel workbook exceeds the 100 MiB safety limit.")
         workbook = openpyxl.load_workbook(source, read_only=True, data_only=True)
         selected = sheet or workbook.sheetnames[0]
         if selected not in workbook.sheetnames:
@@ -105,31 +114,95 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
             workbook.close()
             conn.close()
             raise ValueError(f"Worksheet {selected!r} not found. Available: {available}")
-        iterator = workbook[selected].iter_rows(values_only=True)
+        worksheet = workbook[selected]
+        iterator = worksheet.iter_rows(values_only=True)
         headers = next(iterator, None)
         if not headers:
             workbook.close()
             conn.close()
             raise ValueError("Worksheet is empty.")
-        names: list[str] = []
+        if len(headers) > 256:
+            workbook.close()
+            conn.close()
+            raise ValueError("Excel worksheets are limited to 256 columns.")
+        raw_names = []
         for i, name in enumerate(headers):
             base = str(name).strip() if name is not None else f"column_{i+1}"
             base = re.sub(r"[^A-Za-z0-9_]", "_", base) or f"column_{i+1}"
             if not base[0].isalpha() and base[0] != "_":
                 base = "_" + base
-            candidate, n = base, 2
-            while candidate.lower() in {x.lower() for x in names}:
-                candidate, n = f"{base}_{n}", n + 1
-            names.append(candidate)
-        cols = ", ".join(f"{sql_identifier(n)} VARCHAR" for n in names)
+            raw_names.append(base)
+        names = unique_column_names(raw_names)
+
+        def cell_type(value: Any) -> str | None:
+            if value is None:
+                return None
+            if isinstance(value, bool):
+                return "BOOLEAN"
+            if isinstance(value, int):
+                return "BIGINT"
+            if isinstance(value, float):
+                return "DOUBLE"
+            if isinstance(value, dt.datetime):
+                return "TIMESTAMP"
+            if isinstance(value, dt.date):
+                return "DATE"
+            if isinstance(value, dt.time):
+                return "TIME"
+            return "VARCHAR"
+
+        def merge_type(current: str | None, incoming: str | None) -> str | None:
+            if incoming is None:
+                return current
+            if current is None or current == incoming:
+                return incoming
+            if {current, incoming} <= {"BIGINT", "DOUBLE"}:
+                return "DOUBLE"
+            if {current, incoming} <= {"DATE", "TIMESTAMP"}:
+                return "TIMESTAMP"
+            return "VARCHAR"
+
+        inferred: list[str | None] = [None] * len(names)
+        row_count = 0
+        for row in iterator:
+            row_count += 1
+            if row_count > 100_000:
+                workbook.close()
+                conn.close()
+                raise ValueError("Excel worksheets are limited to 100,000 data rows.")
+            for index, value in enumerate(row[:len(names)]):
+                if isinstance(value, str) and len(value) > 1_000_000:
+                    workbook.close()
+                    conn.close()
+                    raise ValueError("An Excel cell exceeds the 1 MiB safety limit.")
+                inferred[index] = merge_type(inferred[index], cell_type(value))
+            if any(value is not None for value in row[len(names):]):
+                workbook.close()
+                conn.close()
+                raise ValueError("Worksheet data extends beyond its header columns.")
+
+        types = [kind or "VARCHAR" for kind in inferred]
+        cols = ", ".join(f"{sql_identifier(name)} {kind}" for name, kind in zip(names, types))
         conn.execute(f"CREATE TABLE data ({cols})")
         placeholders = ", ".join("?" for _ in names)
         batch = []
+        iterator = worksheet.iter_rows(values_only=True)
+        next(iterator, None)
         for row in iterator:
             values = list(row[:len(names)])
             values += [None] * (len(names) - len(values))
-            batch.append(tuple(None if v is None else str(v) for v in values))
-            if len(batch) >= 1000:
+            converted = []
+            for value, kind in zip(values, types):
+                if value is None:
+                    converted.append(None)
+                elif kind == "VARCHAR":
+                    converted.append(str(value))
+                elif kind == "DOUBLE":
+                    converted.append(float(value))
+                else:
+                    converted.append(value)
+            batch.append(tuple(converted))
+            if len(batch) >= 500:
                 conn.executemany(f"INSERT INTO data VALUES ({placeholders})", batch)
                 batch.clear()
         if batch:
