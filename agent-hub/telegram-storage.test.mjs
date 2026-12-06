@@ -67,10 +67,15 @@ test('channel discovery requires the exact private channel and administrator pos
     let result;
     if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
     else if (method === 'getWebhookInfo') result = { url: '' };
-    else if (method === 'getUpdates') result = [{
-      update_id: 88,
-      channel_post: { chat: { id: -100123, type: 'channel', title: 'Blaze Cloud Vault' }, text: 'Storage channel ready' }
-    }];
+    else if (method === 'getUpdates') {
+      const requestBody = JSON.parse(arguments[1]?.body || "{}");
+      assert.equal(requestBody.timeout, 15);
+      assert.deepEqual(requestBody.allowed_updates, ["channel_post", "edited_channel_post"]);
+      result = [{
+        update_id: 88,
+        channel_post: { chat: { id: -100123, type: 'channel', title: 'Blaze Cloud Vault' }, text: 'Any recent channel post is enough' }
+      }];
+    }
     else if (method === 'getChatMember') result = { status: 'administrator', can_post_messages: true };
     else throw new Error('Unexpected Telegram method: ' + method);
     return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { 'content-type': 'application/json' } });
