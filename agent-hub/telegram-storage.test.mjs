@@ -242,3 +242,87 @@ test('analysis metadata access requires a verified channel and an indexed vault 
   assert.equal(JSON.stringify(record).includes('private-telegram-file-id'), false);
   await assert.rejects(() => getTelegramFileRecord(env, 'bad-id'), /valid Telegram vault file ID/);
 });
+
+
+test('Telegram diagnostics reports an existing webhook without polling or revealing its URL', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  const methods = [];
+  globalThis.fetch = async url => {
+    const method = String(url).split('/').pop();
+    methods.push(method);
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getWebhookInfo') result = { url: 'https://private.example/telegram/secret-path', pending_update_count: 4 };
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+  };
+  try {
+    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    methods.length = 0;
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/diagnostics'), env);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.webhookConfigured, true);
+    assert.equal(result.updatesChecked, false);
+    assert.equal(result.pendingUpdateCount, 4);
+    assert.deepEqual(methods, ['getWebhookInfo']);
+    assert.equal(JSON.stringify(result).includes(secret), false);
+    assert.equal(JSON.stringify(result).includes('private.example'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Telegram diagnostics counts pending posts and checks permissions without consuming updates', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split('/').pop();
+    const body = options.body ? JSON.parse(options.body) : {};
+    calls.push({ method, body });
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getWebhookInfo') result = { url: '', pending_update_count: 3 };
+    else if (method === 'getUpdates') result = [
+      { update_id: 20, channel_post: { message_id: 1, chat: { id: '-100123', type: 'channel', title: 'Blaze Cloud Vault' } } },
+      { update_id: 21, edited_channel_post: { message_id: 2, chat: { id: '-100123', type: 'channel', title: 'Blaze Cloud Vault' } } },
+      { update_id: 22, channel_post: { message_id: 3, chat: { id: '-100456', type: 'channel', title: 'Another Channel' } } }
+    ];
+    else if (method === 'getChatMember') result = { status: 'administrator', can_post_messages: true };
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+  };
+  try {
+    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    calls.length = 0;
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/diagnostics'), env);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.webhookConfigured, false);
+    assert.equal(result.updatesChecked, true);
+    assert.equal(result.pendingUpdateCount, 3);
+    assert.equal(result.pendingChannelPostCount, 3);
+    assert.equal(result.matchingVaultChannelPostCount, 2);
+    assert.equal(result.otherChannelPostCount, 1);
+    assert.equal(result.botAdmin, true);
+    assert.equal(result.botCanPostMessages, true);
+    assert.equal(calls.some(call => call.method === 'deleteWebhook'), false);
+    assert.equal(calls.find(call => call.method === 'getUpdates').body.timeout, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Telegram setup page exposes a private channel diagnostics action', async () => {
+  const { telegramSetupHtml } = await import('./telegram-storage.mjs');
+  assert.match(telegramSetupHtml, /id="diagnose"/);
+  assert.match(telegramSetupHtml, /\/api\/telegram\/diagnostics/);
+});
