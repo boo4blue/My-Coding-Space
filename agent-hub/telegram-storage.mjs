@@ -251,6 +251,21 @@ async function uploadTelegramFile(request, env) {
   }, 201);
 }
 
+export export async function getTelegramFileRecord(env, id) {
+  if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error("A valid Telegram vault file ID is required.");
+  const channel = await channelDetails(env);
+  if (!channel) throw new Error("Connect and verify the Telegram storage channel first.");
+  const raw = await env.VAULT.get("telegram:file:" + id);
+  if (!raw) throw new Error("The requested Telegram vault file was not found.");
+  const item = JSON.parse(raw);
+  return {
+    id: item.id,
+    filename: item.filename,
+    mimeType: item.mimeType || "application/octet-stream",
+    size: Number(item.size)
+  };
+}
+
 async function downloadTelegramFile(id, env) {
   const token = await readTelegramToken(env);
   if (!token) return json({ error: "Telegram bot is not connected." }, 409);
