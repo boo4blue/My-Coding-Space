@@ -9,7 +9,7 @@ test('Worker exposes an authenticated cron status endpoint', () => {
   assert.match(source, /url\.pathname===["']\/api\/cron\/status["']/);
   assert.match(source, /system:cron:last_tick/);
   assert.match(source, /jobs:\{total:jobs\.length,enabled:enabledJobs,max:100\}/);
-  assert.match(source, /budget:getSchedulerBudget\(jobs\)/);
+  assert.match(source, /const budget=getSchedulerBudget\(jobs\)/);
   assert.match(source, /version:"1.6.4"/);
   assert.ok(source.indexOf('url.pathname==="/api/cron/status"') < source.indexOf('if(!env.APP_ACCESS_TOKEN'), 'status route is public and read-only');
 });
