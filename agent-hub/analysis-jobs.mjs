@@ -61,6 +61,7 @@ export function validateAnalysisJobInput(input, fileRecord, now = Date.now()) {
 
 export async function createAnalysisJob(env, input, fileRecord, options = {}) {
   const now = options.now ?? Date.now();
+  if (!fileRecord || typeof fileRecord.id !== "string" || !/^[a-f0-9-]{36}$/i.test(fileRecord.id)) throw new Error("A verified Telegram vault file record is required.");
   const validated = validateAnalysisJobInput(input, fileRecord, now);
   const listed = await env.VAULT.list({ prefix: PREFIX, limit: 1000 });
   let active = 0;
@@ -101,14 +102,21 @@ export async function claimNextAnalysisJob(env, identity, options = {}) {
   const now = options.now ?? Date.now();
   const listed = await env.VAULT.list({ prefix: PREFIX, limit: 1000 });
   const jobs = [];
+  let alreadyClaimed = null;
   for (const key of listed.keys || []) {
     const raw = await env.VAULT.get(key.name);
     if (!raw) continue;
     try {
       const job = JSON.parse(raw);
-      if (job.status === "queued" && Date.parse(job.expiresAt) > now) jobs.push(job);
+      if (Date.parse(job.expiresAt) <= now) continue;
+      if (job.status === "running" && job.runner?.runId === identity.runId && job.runner?.runAttempt === identity.runAttempt) {
+        alreadyClaimed = job;
+      } else if (job.status === "queued") {
+        jobs.push(job);
+      }
     } catch {}
   }
+  if (alreadyClaimed) return publicJob(alreadyClaimed);
   jobs.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const job = jobs[0];
   if (!job) return null;
