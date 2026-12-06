@@ -44,11 +44,11 @@ export function validateAnalysisJobInput(input, fileRecord, now = Date.now()) {
   let sql;
   if (mode === "query") {
     sql = typeof input.sql === "string" ? input.sql.trim() : "";
-    if (!sql || sql.length > 4000 || !/^SELECT\\b/i.test(sql) || sql.includes(";") ||
-        /--|\\/\\*|\\b(ATTACH|DETACH|COPY|EXPORT|IMPORT|INSTALL|LOAD|PRAGMA|CALL|CREATE|DROP|INSERT|UPDATE|DELETE|ALTER|SET|RESET|READ_CSV|READ_PARQUET|READ_JSON|HTTPFS|GLOB|GETENV|JOIN|UNION|INTERSECT|EXCEPT|UNNEST)\\b/i.test(sql)) {
+    if (!sql || sql.length > 4000 || !/^SELECT\b/i.test(sql) || sql.includes(";") ||
+        /--|\/\*|\b(ATTACH|DETACH|COPY|EXPORT|IMPORT|INSTALL|LOAD|PRAGMA|CALL|CREATE|DROP|INSERT|UPDATE|DELETE|ALTER|SET|RESET|READ_CSV|READ_PARQUET|READ_JSON|HTTPFS|GLOB|GETENV|JOIN|UNION|INTERSECT|EXCEPT|UNNEST)\b/i.test(sql)) {
       throw new Error("Only a single, restricted SELECT query against the uploaded dataset is allowed.");
     }
-    if (!/\\bFROM\\s+data\\b/i.test(sql)) throw new Error("Query must read from the provided data table.");
+    if (!/\bFROM\s+data\b/i.test(sql)) throw new Error("Query must read from the provided data table.");
   } else if (input.sql !== undefined) {
     throw new Error("SQL is accepted only in query mode.");
   }
@@ -156,7 +156,7 @@ export async function failAnalysisJob(env, id, identity, message, options = {}) 
   const now = options.now ?? Date.now();
   const job = await getAnalysisJobForRunner(env, id, identity, { now });
   job.status = "failed";
-  job.error = String(message || "Analysis failed.").replace(/[\\r\\n\\0]/g, " ").slice(0, 300);
+  job.error = String(message || "Analysis failed.").replace(/[\r\n\0]/g, " ").slice(0, 300);
   job.completedAt = nowIso(now);
   job.updatedAt = job.completedAt;
   await env.VAULT.put(PREFIX + id, JSON.stringify(job), {
@@ -167,7 +167,7 @@ export async function failAnalysisJob(env, id, identity, message, options = {}) 
 
 export async function authenticateAnalysisRunner(request, options = {}) {
   const authorization = request.headers.get("authorization") || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) throw new Error("Runner authentication is required.");
   return verifyGitHubRunnerToken(match[1], options);
 }
