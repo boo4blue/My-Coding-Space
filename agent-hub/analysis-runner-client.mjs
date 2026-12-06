@@ -9,6 +9,10 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(ROOT, "local-analysis", "analysis_cli.py");
 const MAX_RESULT_BYTES = 1024 * 1024;
 
+class RunnerHttpError extends Error {
+  constructor(status) { super(`HTTP ${status}`); this.status = status; }
+}
+
 async function oidcToken() {
   const requestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
   const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
@@ -30,7 +34,7 @@ async function runnerRequest(pathname, options = {}) {
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: AbortSignal.timeout(90000)
   });
-  if (!response.ok) throw new Error("Private analysis service rejected the runner request (HTTP " + response.status + ").");
+  if (!response.ok) throw new RunnerHttpError(response.status);
   return response;
 }
 
