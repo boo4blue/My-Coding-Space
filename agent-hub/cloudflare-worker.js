@@ -249,7 +249,7 @@ async function handle(request, env) {
     const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
     let totalJobs=0,enabledJobs=0;
     for(const item of listed.keys){const raw=await env.VAULT.get(item.name);if(!raw)continue;totalJobs++;try{if(JSON.parse(raw).enabled)enabledJobs++;}catch{}}
-    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",jobs:{total:totalJobs,enabled:enabledJobs,max:100},note:"Cloudflare Cron Triggers use UTC. Scheduled jobs run AI inference only; they cannot browse or invoke external connectors."});
+    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",jobs:{total:totalJobs,enabled:enabledJobs,max:100},note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
   }
   if(request.method==="GET"&&url.pathname==="/access"){
     const code=url.searchParams.get("code")||"";const next=url.searchParams.get("next")==="/telegram-setup"?"/telegram-setup":"/";
