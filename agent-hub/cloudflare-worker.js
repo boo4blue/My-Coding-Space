@@ -7,7 +7,8 @@ import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramF
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
-import { parseCron, cronMatches, cronNext } from "./cron-utils.mjs";
+import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
+const WORKFLOW_DAILY_STEP_BUDGET = 2700;
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: {
@@ -245,11 +246,14 @@ async function handle(request, env) {
   const url=new URL(request.url);
   if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.4"});
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
-    const lastTick=await env.VAULT.get("system:cron:last_tick");
-    const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
-    let totalJobs=0,enabledJobs=0;
-    for(const item of listed.keys){const raw=await env.VAULT.get(item.name);if(!raw)continue;totalJobs++;try{if(JSON.parse(raw).enabled)enabledJobs++;}catch{}}
-    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",jobs:{total:totalJobs,enabled:enabledJobs,max:100},note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
+    const [lastTick,lastErrorRaw,jobs]=await Promise.all([
+      env.VAULT.get("system:cron:last_tick"),
+      env.VAULT.get("system:cron:last_error"),
+      getCronJobs(env)
+    ]);
+    const enabledJobs=jobs.filter(job=>job.enabled).length;
+    const budget=getWorkflowStepBudget(jobs);
+    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,lastError:lastErrorRaw?JSON.parse(lastErrorRaw):null,timezone:"UTC",jobs:{total:jobs.length,enabled:enabledJobs,max:100},workflowBudget:budget,note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
   }
   if(request.method==="GET"&&url.pathname==="/access"){
     const code=url.searchParams.get("code")||"";const next=url.searchParams.get("next")==="/telegram-setup"?"/telegram-setup":"/";
@@ -264,11 +268,10 @@ async function handle(request, env) {
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   if(!supplied||!await authorizeToken(supplied,env))return json({error:"Unauthorized."},401);
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
-    const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
-    const jobs=[];
-    for(const key of listed.keys){const raw=await env.VAULT.get(key.name);if(!raw)continue;const job=JSON.parse(raw);jobs.push({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null});}
+    const storedJobs=await getCronJobs(env);
+    const jobs=storedJobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null}));
     jobs.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
-    return json({jobs,timezone:"UTC",maxJobs:100});
+    return json({jobs,timezone:"UTC",maxJobs:100,workflowBudget:getWorkflowStepBudget(storedJobs)});
   }
   if(url.pathname==="/api/cron/jobs"&&request.method==="POST"){
     const body=await request.json().catch(()=>null);
@@ -276,13 +279,14 @@ async function handle(request, env) {
     if(!name||name.length>80||!prompt||prompt.length>12000)return json({error:"Provide a name (1–80 characters) and prompt (1–12,000 characters)."},400);
     if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
     try{parseCron(cron);}catch(e){return json({error:e.message},400);}
-    const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
-    let count=0;for(const key of listed.keys){if(await env.VAULT.get(key.name))count++;}
-    if(count>=100)return json({error:"The scheduler supports up to 100 jobs."},409);
+    const currentJobs=await getCronJobs(env);
+    if(currentJobs.length>=100)return json({error:"The scheduler supports up to 100 jobs."},409);
     const id=crypto.randomUUID(),now=new Date().toISOString();
     const job={id,name,prompt,cron,provider,useIntegrations:body?.useIntegrations===true,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
+    const budget=getWorkflowStepBudget([...currentJobs,job]);
+    if(budget.exceeded)return json({error:workflowBudgetError(budget),workflowBudget:budget},409);
     await env.VAULT.put("cron:job:"+id,JSON.stringify(job));
-    return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC"},201);
+    return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC",workflowBudget:budget},201);
   }
   const cronJobMatch=url.pathname.match(/^\/api\/cron\/jobs\/([a-f0-9-]+)(?:\/(history|run))?$/i);
   if(cronJobMatch){
@@ -302,9 +306,13 @@ async function handle(request, env) {
     if(!action&&request.method==="PATCH"){
       const body=await request.json().catch(()=>null);
       if(typeof body?.enabled!=="boolean")return json({error:"Set enabled to true or false."},400);
+      const currentJobs=await getCronJobs(env);
+      const candidate=currentJobs.map(item=>item.id===job.id?{...item,enabled:body.enabled}:item);
+      const budget=getWorkflowStepBudget(candidate);
+      if(body.enabled&&!job.enabled&&budget.exceeded)return json({error:workflowBudgetError(budget),workflowBudget:budget},409);
       job.enabled=body.enabled;job.updatedAt=new Date().toISOString();
       await env.VAULT.put(key,JSON.stringify(job));
-      return json({job:{...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}});
+      return json({job:{...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null},workflowBudget:budget});
     }
     if(!action&&request.method==="DELETE"){await env.VAULT.delete(key);return json({deleted:true,id});}
     return json({error:"Method not allowed."},405);
@@ -499,17 +507,47 @@ export class ScheduledJobWorkflow extends WorkflowEntrypoint {
     });
   }
 }
+async function getCronJobs(env){
+  const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
+  const jobs=[];
+  for(const item of listed.keys){
+    const raw=await env.VAULT.get(item.name);if(!raw)continue;
+    try{jobs.push(JSON.parse(raw));}catch{}
+  }
+  return jobs;
+}
+function getWorkflowStepBudget(jobs){
+  const validEnabled=jobs.filter(job=>{
+    if(!job?.enabled)return false;
+    try{parseCron(job.cron);return true;}catch{return false;}
+  });
+  const estimatedDailySteps=estimateWorkflowStepsPerDay(validEnabled);
+  return {
+    limit:WORKFLOW_DAILY_STEP_BUDGET,
+    estimatedDailySteps,
+    remaining:Math.max(0,WORKFLOW_DAILY_STEP_BUDGET-estimatedDailySteps),
+    exceeded:estimatedDailySteps>WORKFLOW_DAILY_STEP_BUDGET
+  };
+}
+function workflowBudgetError(budget){
+  return "These schedules could use up to "+budget.estimatedDailySteps+" Workflow steps per day, exceeding the Hub safety budget of "+budget.limit+". Reduce job frequency or pause another job. Cloudflare Workers Free includes 3,000 Workflow steps per day.";
+}
 async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   const workflow=ctx?.exports?.ScheduledJobWorkflow;
   if(!workflow)throw new Error("ScheduledJobWorkflow is not registered in Worker exports. Deploy the Workflow export before enabling scheduled jobs.");
+  const jobs=await getCronJobs(env);
+  const budget=getWorkflowStepBudget(jobs);
+  if(budget.exceeded){
+    const message=workflowBudgetError(budget);
+    await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});
+    throw new Error(message);
+  }
   const nowMs=Number(controller.scheduledTime||Date.now());
   const currentMinute=Math.floor(nowMs/60000)*60000;
   const previous=Number(previousScheduledTime||0);
   const firstMinute=previous?Math.max(previous+60000,currentMinute-4*60000):currentMinute;
-  const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
-  for(const item of listed.keys){
-    const raw=await env.VAULT.get(item.name);if(!raw)continue;
-    let job;try{job=JSON.parse(raw);if(!job.enabled)continue;parseCron(job.cron);}catch{continue;}
+  for(const job of jobs){
+    try{if(!job.enabled)continue;parseCron(job.cron);}catch{continue;}
     for(let slot=firstMinute;slot<=currentMinute;slot+=60000){
       const scheduledAt=new Date(slot);
       if(!cronMatches(job.cron,scheduledAt))continue;
@@ -525,6 +563,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
 async function recordCronTick(controller,env){
   const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.4"};
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
+  await env.VAULT.delete("system:cron:last_error");
 }
 export default {
   async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}},
