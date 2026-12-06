@@ -9,11 +9,10 @@ from typing import Any
 SUPPORTED = {".csv", ".tsv", ".txt", ".parquet", ".json", ".jsonl", ".ndjson", ".xlsx", ".xlsm"}
 BLOCKED_SQL = re.compile(
     r"\b(attach|detach|install|load|copy|export|import|create|drop|alter|insert|update|delete|truncate|"
-    r"call|pragma|set|reset|vacuum|checkpoint|begin|commit|rollback|read_csv|read_csv_auto|read_json|"
-    r"read_json_auto|read_parquet|read_text|read_blob|glob|httpfs|sqlite_scan|postgres_scan|mysql_scan)\b",
+    r"call|pragma|set|reset|vacuum|checkpoint|begin|commit|rollback|read_[a-z0-9_]+|write_[a-z0-9_]+|"
+    r"glob|httpfs|sqlite_scan|postgres_scan|mysql_scan|query_table|query_relation)\b",
     re.IGNORECASE,
 )
-IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def emit(value: Any) -> None:
@@ -41,11 +40,15 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
     if ext not in SUPPORTED:
         raise ValueError(f"Unsupported file type {ext!r}. Supported: {', '.join(sorted(SUPPORTED))}")
 
+    temp_dir = Path.home() / ".local-analysis" / "tmp"
+    temp_dir.mkdir(parents=True, exist_ok=True)
     conn = duckdb.connect(database=":memory:")
     conn.execute("SET threads = 2")
     conn.execute(f"SET memory_limit = {sql_string(memory_limit)}")
     conn.execute("SET preserve_insertion_order = false")
+    conn.execute(f"SET temp_directory = {sql_string(str(temp_dir))}")
     conn.execute(f"SET allowed_paths = [{sql_string(str(source))}]")
+    conn.execute(f"SET allowed_directories = [{sql_string(str(temp_dir))}]")
 
     p = sql_string(str(source))
     if ext in {".csv", ".tsv", ".txt"}:
@@ -67,17 +70,17 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
         workbook = openpyxl.load_workbook(source, read_only=True, data_only=True)
         selected = sheet or workbook.sheetnames[0]
         if selected not in workbook.sheetnames:
+            available = workbook.sheetnames
             workbook.close()
             conn.close()
-            raise ValueError(f"Worksheet {selected!r} not found. Available: {workbook.sheetnames}")
-        ws = workbook[selected]
-        iterator = ws.iter_rows(values_only=True)
+            raise ValueError(f"Worksheet {selected!r} not found. Available: {available}")
+        iterator = workbook[selected].iter_rows(values_only=True)
         headers = next(iterator, None)
         if not headers:
             workbook.close()
             conn.close()
             raise ValueError("Worksheet is empty.")
-        names = []
+        names: list[str] = []
         for i, name in enumerate(headers):
             base = str(name).strip() if name is not None else f"column_{i+1}"
             base = re.sub(r"[^A-Za-z0-9_]", "_", base) or f"column_{i+1}"
@@ -101,6 +104,8 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
         if batch:
             conn.executemany(f"INSERT INTO data VALUES ({placeholders})", batch)
         workbook.close()
+
+    # Queries can access only the selected source file and this private spill directory.
     conn.execute("SET enable_external_access = false")
     conn.execute("SET lock_configuration = true")
     return conn, source
@@ -112,11 +117,10 @@ def inspect_dataset(conn, source: Path, sample_rows: int = 10) -> dict[str, Any]
     columns = []
     for name, dtype, *_ in schema:
         ident = sql_identifier(name)
-        stats = conn.execute(
-            f"SELECT COUNT(*) FILTER (WHERE {ident} IS NULL) AS nulls, "
-            f"approx_count_distinct({ident}) AS approx_distinct FROM data"
+        nulls, distinct = conn.execute(
+            f"SELECT COUNT(*) FILTER (WHERE {ident} IS NULL), approx_count_distinct({ident}) FROM data"
         ).fetchone()
-        item = {"name": name, "type": dtype, "null_count": stats[0], "approx_distinct": stats[1]}
+        item = {"name": name, "type": dtype, "null_count": nulls, "approx_distinct": distinct}
         if any(t in dtype.upper() for t in ("INT", "DECIMAL", "DOUBLE", "FLOAT", "REAL", "HUGEINT")):
             lo, hi, avg = conn.execute(
                 f"SELECT MIN({ident}), MAX({ident}), AVG(TRY_CAST({ident} AS DOUBLE)) FROM data"
@@ -124,16 +128,11 @@ def inspect_dataset(conn, source: Path, sample_rows: int = 10) -> dict[str, Any]
             item.update({"min": lo, "max": hi, "average": avg})
         columns.append(item)
     sample_result = conn.execute(f"SELECT * FROM data LIMIT {max(0, min(sample_rows, 100))}")
-    sample_names = [d[0] for d in sample_result.description]
-    sample = [dict(zip(sample_names, row)) for row in sample_result.fetchall()]
+    names = [d[0] for d in sample_result.description]
+    sample = [dict(zip(names, row)) for row in sample_result.fetchall()]
     return {
-        "ok": True,
-        "file": str(source),
-        "format": source.suffix.lower(),
-        "row_count": row_count,
-        "column_count": len(columns),
-        "columns": columns,
-        "sample": sample,
+        "ok": True, "file": str(source), "format": source.suffix.lower(),
+        "row_count": row_count, "column_count": len(columns), "columns": columns, "sample": sample,
     }
 
 
@@ -143,10 +142,14 @@ def validate_select(sql: str) -> str:
         query = query[:-1].rstrip()
     if not query or ";" in query:
         raise ValueError("Provide exactly one SELECT statement; multiple statements are not allowed.")
-    if not re.match(r"^(SELECT|WITH)\b", query, re.IGNORECASE):
-        raise ValueError("Only SELECT or WITH ... SELECT queries are allowed.")
+    if not re.match(r"^SELECT\b", query, re.IGNORECASE):
+        raise ValueError("Only a single SELECT query is allowed.")
     if BLOCKED_SQL.search(query):
         raise ValueError("The query contains a blocked command or external file function.")
+    if re.search(r"\b(JOIN|UNION|INTERSECT|EXCEPT|UNNEST)\b|\bFROM\s*\(", query, re.IGNORECASE):
+        raise ValueError("Joins, set operations, and nested FROM sources are disabled.")
+    if re.search(r"\bFROM\s+data\s*,", query, re.IGNORECASE):
+        raise ValueError("Additional FROM sources are disabled.")
     if not re.search(r"\bFROM\s+data\b", query, re.IGNORECASE):
         raise ValueError("Queries must read from the supplied dataset using FROM data.")
     return query
@@ -158,7 +161,8 @@ def run_query(conn, sql: str, limit: int = 1000) -> dict[str, Any]:
     result = conn.execute(f"SELECT * FROM ({query}) AS analysis_result LIMIT {cap}")
     names = [d[0] for d in result.description]
     rows = result.fetchall()
-    return {"ok": True, "columns": names, "rows": [dict(zip(names, row)) for row in rows], "returned": len(rows), "limit": cap}
+    return {"ok": True, "columns": names, "rows": [dict(zip(names, row)) for row in rows],
+            "returned": len(rows), "limit": cap}
 
 
 def main(argv: list[str] | None = None) -> int:
