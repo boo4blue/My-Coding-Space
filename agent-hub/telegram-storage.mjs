@@ -173,11 +173,16 @@ export async function discoverTelegramChannel(env) {
 export function normalizeTelegramChatId(input) {
   const value = String(input || "").trim();
   if (!value || value.length > 300) throw new Error("Enter the private channel ID or a message link from that channel.");
-  const privateLink = value.match(/^(?:https?:\\/\\/)?(?:www\\.)?t\\.me\\/c\\/(\\d+)(?:\\/\\d+)?(?:[?#].*)?$/i);
-  if (privateLink) return "-100" + privateLink[1];
-  const publicLink = value.match(/^(?:https?:\\/\\/)?(?:www\\.)?t\\.me\\/([A-Za-z0-9_]{5,32})(?:\\/\\d+)?(?:[?#].*)?$/i);
-  if (publicLink) return "@" + publicLink[1];
-  if (/^-100\\d{6,20}$/.test(value)) return value;
+  let url = null;
+  try {
+    url = new URL(/^https?:\/\//i.test(value) ? value : "https://" + value);
+  } catch {}
+  if (url && (url.hostname === "t.me" || url.hostname === "www.t.me")) {
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (parts[0] === "c" && /^\d{6,20}$/.test(parts[1] || "")) return "-100" + parts[1];
+    if (parts[0] && /^[A-Za-z0-9_]{5,32}$/.test(parts[0])) return "@" + parts[0];
+  }
+  if (/^-100\d{6,20}$/.test(value)) return value;
   if (/^@[A-Za-z0-9_]{5,32}$/.test(value)) return value;
   throw new Error("That does not look like a Telegram channel ID or message link. Use a -100… ID or a t.me/c/… message link.");
 }
