@@ -148,7 +148,7 @@ export async function handleMcp(request, deps) {
     return response({ jsonrpc: '2.0', id, result: {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
-      serverInfo: { name: 'free-ai-agent-hub', version: '1.6.3' },
+      serverInfo: { name: 'free-ai-agent-hub', version: '1.6.4' },
       instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Browser tools use a private Cloudflare Browser Run session; Live View URLs are credentials. browser_fill never submits forms and browser_click_link only clicks links. Provider secrets are never exposed through this server.'
     } });
   }
