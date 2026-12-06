@@ -1,0 +1,15 @@
+[project]
+name = "blaze-local-analysis"
+version = "0.1.0"
+description = "Local quota-free data analysis CLI using DuckDB"
+requires-python = ">=3.11"
+dependencies = [
+  "duckdb>=1.4,<2",
+  "openpyxl>=3.1,<4",
+]
+
+[project.scripts]
+local-analysis = "analysis_cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
