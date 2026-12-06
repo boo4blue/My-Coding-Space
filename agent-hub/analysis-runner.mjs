@@ -34,6 +34,8 @@ export function validateGitHubRunnerClaims(claims, expected = {}, nowSeconds = M
     throw new Error("Only scheduled or manually dispatched runs from the trusted default branch are authorized.");
   }
   if (claims.workflow_ref !== workflowRef) throw new Error("Runner workflow identity is not authorized.");
+  const expectedSubject = "repo:" + repository + ":ref:" + branchRef;
+  if (claims.sub !== expectedSubject) throw new Error("Runner subject is not authorized.");
   if (!Number.isFinite(Number(claims.exp)) || Number(claims.exp) <= nowSeconds) {
     throw new Error("Runner token is expired.");
   }
