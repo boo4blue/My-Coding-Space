@@ -122,8 +122,8 @@ test('KV usage guard keeps the free-tier scheduler below daily write and list li
   assert.match(source, /function getKvRunBudget\(jobs\)/);
   assert.match(source, /function getSchedulerBudget\(jobs\)/);
   assert.match(source, /async function getCronIndex\(env\)/);
-  assert.match(source, /expirationTtl:600/);
+  assert.match(source, /expirationTtl:900/);
   assert.match(source, /getCronIndex\(env\)/);
-  assert.match(source, /getUTCMinutes\(\)%5!==0/);
+  assert.match(source, /getUTCMinutes\(\)%10!==0/);
   assert.match(source, /await writeCronIndex\(env,candidate\)/);
 });
