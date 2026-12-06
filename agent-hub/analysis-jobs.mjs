@@ -61,7 +61,7 @@ export function validateAnalysisJobInput(input, fileRecord, now = Date.now()) {
 
 export async function createAnalysisJob(env, input, fileRecord, options = {}) {
   const now = options.now ?? Date.now();
-  if (!fileRecord || typeof fileRecord.id !== "string" || !/^[a-f0-9-]{36}$/i.test(fileRecord.id)) throw new Error("A verified Telegram vault file record is required.");
+  if (!fileRecord || typeof fileRecord.id !== "string" || !/^[a-f0-9-]{36}$/i.test(fileRecord.id)) throw new Error("A verified Onion Core storage file record is required.");
   const validated = validateAnalysisJobInput(input, fileRecord, now);
   const listed = await env.VAULT.list({ prefix: PREFIX, limit: 1000 });
   if (listed.list_complete === false) throw new Error("Analysis queue index is incomplete; retry later.");
