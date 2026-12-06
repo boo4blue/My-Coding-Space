@@ -27,7 +27,8 @@ test('cron status never returns secrets or provider credentials', () => {
   const route = source.match(/if\(request\.method===["']GET["']&&url\.pathname===["']\/api\/cron\/status["']\)\{([\s\S]*?)\n  \}/);
   assert.ok(route, 'cron status route exists');
   assert.doesNotMatch(route[1], /apiKey|MASTER_KEY|APP_ACCESS_TOKEN|provider:/);
-  assert.match(route[1], /Scheduled jobs run AI inference only/);
+  assert.match(route[1], /up to four allowlisted read-only GitHub\/Notion API calls/);
+  assert.doesNotMatch(route[1], /cannot browse or invoke external connectors/);
 });
 
 import { parseCron, cronMatches, cronNext } from './cron-utils.mjs';
