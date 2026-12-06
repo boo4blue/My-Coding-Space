@@ -50,7 +50,7 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
 <label for="modelProvider">AI provider</label><select id="modelProvider"></select><div class="muted small">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
 <label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
-<section class="panel"><h2>Scheduled AI jobs</h2><p class="muted small">Create private prompt-based jobs. Schedules use five-field cron syntax in UTC; runs use the selected AI provider only. No browser, external connectors or account actions.</p><label for="jobName">Job name</label><input id="jobName" maxlength="80" placeholder="e.g. Weekly idea review"><label for="jobCron">Cron expression (UTC)</label><input id="jobCron" maxlength="100" value="0 9 * * 1" placeholder="minute hour day month weekday"><div class="muted small">Examples: 0 9 * * 1 = Mondays at 09:00 UTC · */30 * * * * = every 30 minutes</div><label for="jobProvider">AI provider</label><select id="jobProvider"></select><label for="jobPrompt">Task prompt</label><textarea id="jobPrompt" maxlength="4000" placeholder="Describe the recurring analysis or output you want..."></textarea><div class="row"><button id="createJob">Create scheduled job</button><button id="reloadJobs" class="secondary">Refresh jobs</button></div><div id="jobMsg" class="message"></div><div id="jobs"></div></section><div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
+<section class="panel"><h2>Scheduled AI jobs</h2><p class="muted small">Create private prompt-based jobs. Schedules use five-field cron syntax in UTC; runs use the selected AI provider only. No browser, external connectors or account actions.</p><label for="jobName">Job name</label><input id="jobName" maxlength="80" placeholder="e.g. Weekly idea review"><label for="jobCron">Cron expression (UTC)</label><input id="jobCron" maxlength="100" value="0 9 * * 1" placeholder="minute hour day month weekday"><div class="muted small">Examples: 0 9 * * 1 = Mondays at 09:00 UTC · */30 * * * * = every 30 minutes</div><label for="jobProvider">AI provider</label><select id="jobProvider"></select><label for="jobPrompt">Task prompt</label><textarea id="jobPrompt" maxlength="12000" placeholder="Describe the recurring analysis or output you want..."></textarea><div class="row"><button id="createJob">Create scheduled job</button><button id="reloadJobs" class="secondary">Refresh jobs</button></div><div id="jobMsg" class="message"></div><div id="jobs"></div></section><div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
 </div></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -208,7 +208,7 @@ async function handle(request, env) {
     const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
     let totalJobs=0,enabledJobs=0;
     for(const item of listed.keys){const raw=await env.VAULT.get(item.name);if(!raw)continue;totalJobs++;try{if(JSON.parse(raw).enabled)enabledJobs++;}catch{}}
-    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",jobs:{total:totalJobs,enabled:enabledJobs,max:25},note:"Cloudflare Cron Triggers use UTC. Scheduled jobs run AI inference only; they cannot browse or invoke external connectors."});
+    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",jobs:{total:totalJobs,enabled:enabledJobs,max:100},note:"Cloudflare Cron Triggers use UTC. Scheduled jobs run AI inference only; they cannot browse or invoke external connectors."});
   }
   if(request.method==="GET"&&url.pathname==="/access"){
     const code=url.searchParams.get("code")||"";const next=url.searchParams.get("next")==="/telegram-setup"?"/telegram-setup":"/";
@@ -227,17 +227,17 @@ async function handle(request, env) {
     const jobs=[];
     for(const key of listed.keys){const raw=await env.VAULT.get(key.name);if(!raw)continue;const job=JSON.parse(raw);jobs.push({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null});}
     jobs.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
-    return json({jobs,timezone:"UTC",maxJobs:25});
+    return json({jobs,timezone:"UTC",maxJobs:100});
   }
   if(url.pathname==="/api/cron/jobs"&&request.method==="POST"){
     const body=await request.json().catch(()=>null);
     const name=String(body?.name||"").trim(),prompt=String(body?.prompt||"").trim(),cron=String(body?.cron||"").trim(),provider=String(body?.provider||"workers-ai");
-    if(!name||name.length>80||!prompt||prompt.length>4000)return json({error:"Provide a name (1–80 characters) and prompt (1–4,000 characters)."},400);
+    if(!name||name.length>80||!prompt||prompt.length>12000)return json({error:"Provide a name (1–80 characters) and prompt (1–12,000 characters)."},400);
     if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
     try{parseCron(cron);}catch(e){return json({error:e.message},400);}
     const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
     let count=0;for(const key of listed.keys){if(await env.VAULT.get(key.name))count++;}
-    if(count>=25)return json({error:"The scheduler supports up to 25 jobs."},409);
+    if(count>=100)return json({error:"The scheduler supports up to 100 jobs."},409);
     const id=crypto.randomUUID(),now=new Date().toISOString();
     const job={id,name,prompt,cron,provider,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
     await env.VAULT.put("cron:job:"+id,JSON.stringify(job));
