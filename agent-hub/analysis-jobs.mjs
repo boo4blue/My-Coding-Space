@@ -4,10 +4,35 @@ import {
 } from "./analysis-runner.mjs";
 
 const PREFIX = "analysis:job:";
+const RUN_PREFIX = "analysis:run:";
 const MAX_ACTIVE_JOBS = 10;
 const MAX_RESULT_BYTES = ANALYSIS_RUNNER_DEFAULTS.maxResultBytes;
 
 function nowIso(now) { return new Date(now).toISOString(); }
+
+async function listAllJobKeys(env) {
+  const keys = [];
+  let cursor;
+  for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
+    const options = { prefix: PREFIX, limit: 1000 };
+    if (cursor) options.cursor = cursor;
+    const page = await env.VAULT.list(options);
+    keys.push(...(page.keys || []));
+    if (page.list_complete !== false) return keys;
+    if (!page.cursor) throw new Error("Analysis queue index is incomplete; retry later.");
+    cursor = page.cursor;
+  }
+  throw new Error("Analysis queue index is too large to scan safely.");
+}
+
+function runnerClaimKey(identity) {
+  if (!/^\d+$/.test(String(identity?.runId || "")) ||
+      !Number.isSafeInteger(Number(identity?.runAttempt)) || Number(identity.runAttempt) < 1) {
+    throw new Error("A valid GitHub workflow run identity is required.");
+  }
+  return RUN_PREFIX + String(identity.runId) + ":" + String(identity.runAttempt);
+}
+
 function safeJobId(value) {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
@@ -63,10 +88,9 @@ export async function createAnalysisJob(env, input, fileRecord, options = {}) {
   const now = options.now ?? Date.now();
   if (!fileRecord || typeof fileRecord.id !== "string" || !/^[a-f0-9-]{36}$/i.test(fileRecord.id)) throw new Error("A verified Onion Core storage file record is required.");
   const validated = validateAnalysisJobInput(input, fileRecord, now);
-  const listed = await env.VAULT.list({ prefix: PREFIX, limit: 1000 });
-  if (listed.list_complete === false) throw new Error("Analysis queue index is incomplete; retry later.");
+  const keys = await listAllJobKeys(env);
   let active = 0;
-  for (const key of listed.keys || []) {
+  for (const key of keys) {
     const raw = await env.VAULT.get(key.name);
     if (!raw) continue;
     try {
@@ -101,11 +125,32 @@ export async function getAnalysisJob(env, id, options = {}) {
 
 export async function claimNextAnalysisJob(env, identity, options = {}) {
   const now = options.now ?? Date.now();
-  const listed = await env.VAULT.list({ prefix: PREFIX, limit: 1000 });
-  if (listed.list_complete === false) throw new Error("Analysis queue index is incomplete; retry later.");
+  const claimKey = runnerClaimKey(identity);
+  const priorClaimRaw = await env.VAULT.get(claimKey);
+  if (priorClaimRaw) {
+    try {
+      const priorClaim = JSON.parse(priorClaimRaw);
+      const priorRaw = await env.VAULT.get(PREFIX + priorClaim.jobId);
+      if (!priorRaw) return null;
+      const priorJob = JSON.parse(priorRaw);
+      if (priorJob.status === "running" &&
+          priorJob.runner?.runId === identity.runId &&
+          priorJob.runner?.runAttempt === identity.runAttempt &&
+          Date.parse(priorJob.expiresAt) > now &&
+          Date.parse(priorJob.leaseExpiresAt || 0) > now) {
+        return publicJob(priorJob);
+      }
+      // A workflow run may claim at most one job, even after that job is terminal.
+      return null;
+    } catch {
+      throw new Error("The runner claim record is invalid.");
+    }
+  }
+
+  const keys = await listAllJobKeys(env);
   const jobs = [];
   let alreadyClaimed = null;
-  for (const key of listed.keys || []) {
+  for (const key of keys) {
     const raw = await env.VAULT.get(key.name);
     if (!raw) continue;
     try {
@@ -118,7 +163,12 @@ export async function claimNextAnalysisJob(env, identity, options = {}) {
       }
     } catch {}
   }
-  if (alreadyClaimed) return publicJob(alreadyClaimed);
+  if (alreadyClaimed) {
+    await env.VAULT.put(claimKey, JSON.stringify({ jobId: alreadyClaimed.id }), {
+      expirationTtl: Math.max(60, Math.floor((Date.parse(alreadyClaimed.expiresAt) - now) / 1000))
+    });
+    return publicJob(alreadyClaimed);
+  }
   jobs.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const job = jobs[0];
   if (!job) return null;
@@ -127,9 +177,9 @@ export async function claimNextAnalysisJob(env, identity, options = {}) {
   job.startedAt = nowIso(now);
   job.leaseExpiresAt = nowIso(now + 16 * 60 * 1000);
   job.updatedAt = nowIso(now);
-  await env.VAULT.put(PREFIX + job.id, JSON.stringify(job), {
-    expirationTtl: Math.max(60, Math.floor((Date.parse(job.expiresAt) - now) / 1000))
-  });
+  const ttl = Math.max(60, Math.floor((Date.parse(job.expiresAt) - now) / 1000));
+  await env.VAULT.put(PREFIX + job.id, JSON.stringify(job), { expirationTtl: ttl });
+  await env.VAULT.put(claimKey, JSON.stringify({ jobId: job.id }), { expirationTtl: ttl });
   return publicJob(job);
 }
 

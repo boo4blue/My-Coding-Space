@@ -1,0 +1,23 @@
+name: Analysis Worker tests
+
+on:
+  push:
+    paths:
+      - "agent-hub/**"
+      - ".github/workflows/analysis-worker-tests.yml"
+  pull_request:
+    paths:
+      - "agent-hub/**"
+      - ".github/workflows/analysis-worker-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run Agent Hub tests
+        run: npm --prefix agent-hub test

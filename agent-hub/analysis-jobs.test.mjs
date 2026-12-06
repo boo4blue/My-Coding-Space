@@ -78,9 +78,12 @@ test("stores bounded results and makes them visible only through the app-side jo
   const env = { VAULT: memoryVault() };
   const created = await createAnalysisJob(env, { mode: "inspect" }, file, { now: fixedNow, id: "123e4567-e89b-42d3-a456-426614174002" });
   await claimNextAnalysisJob(env, runner, { now: fixedNow + 1000 });
+  const nextJob = await createAnalysisJob(env, { mode: "inspect" }, file, { now: fixedNow + 1500, id: "123e4567-e89b-42d3-a456-426614174004" });
   const done = await completeAnalysisJob(env, created.id, runner, { ok: true, rows: 3 }, { now: fixedNow + 2000 });
   assert.equal(done.status, "succeeded");
   assert.deepEqual((await getAnalysisJob(env, created.id, { now: fixedNow + 2000 })).result, { ok: true, rows: 3 });
+  assert.equal(await claimNextAnalysisJob(env, runner, { now: fixedNow + 3000 }), null);
+  assert.equal((await getAnalysisJob(env, nextJob.id, { now: fixedNow + 3000 })).status, "queued");
   await assert.rejects(() => completeAnalysisJob(env, created.id, { ...runner, runId: "wrong" }, { ok: true }));
   await assert.rejects(() => completeAnalysisJob(env, created.id, runner, { ok: true, data: "x".repeat(ANALYSIS_JOB_LIMITS.maxResultBytes) }));
 });
