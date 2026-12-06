@@ -64,3 +64,12 @@ test('Worker exposes authenticated job CRUD, history and manual execution routes
   assert.match(source, /maxJobs:100/);
   assert.match(source, /prompt\.length>12000/);
 });
+
+test('scheduled jobs can opt into bounded read-only GitHub and Notion lookups', () => {
+  assert.match(source, /job\.useIntegrations/);
+  assert.match(source, /runToolEnabledJob\(env,job\)/);
+  assert.match(source, /useIntegrations:body\?\.useIntegrations===true/);
+  assert.match(source, /Allow read-only GitHub and Notion lookups for this job/);
+  assert.match(source, /at most four tool calls/);
+  assert.match(source, /never create, update, delete, merge, deploy/);
+});
