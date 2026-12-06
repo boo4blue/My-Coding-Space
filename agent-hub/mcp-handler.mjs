@@ -73,7 +73,7 @@ const tools = [
     description: 'Open an HTTP or HTTPS page in the private Browser Run session and return a short-lived Live View URL. Treat that URL as a credential. The free Browser Run allowance is limited.',
     inputSchema: {
       type: 'object',
-      properties: { url: { type: 'string', minLength: 8, maxLength: 2048 } },
+      properties: { url: { type: 'string', minLength: 8, maxLength: 2048 }, allow_domains: { type: 'array', items: { type: 'string', maxLength: 253 }, maxItems: 20 } },
       required: ['url'],
       additionalProperties: false
     }
@@ -210,7 +210,9 @@ export async function handleMcp(request, deps) {
       }
       if (name === 'browser_open') {
         const url = validateBrowserUrl(typeof args.url === 'string' ? args.url.trim() : '');
-        const result = await deps.browserOpen({ url });
+        const allowDomains = args.allow_domains === undefined ? undefined : args.allow_domains;
+        if (allowDomains !== undefined && (!Array.isArray(allowDomains) || allowDomains.length > 20 || allowDomains.some(item => typeof item !== 'string' || item.length > 253))) throw new Error('allow_domains must contain at most 20 hostnames.');
+        const result = await deps.browserOpen({ url, allow_domains: allowDomains });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'browser_navigate') {
