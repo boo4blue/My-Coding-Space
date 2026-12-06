@@ -1,7 +1,6 @@
 import {
   ANALYSIS_RUNNER_DEFAULTS,
-  validateAnalysisDatasetMetadata,
-  verifyGitHubRunnerToken
+  validateAnalysisDatasetMetadata
 } from "./analysis-runner.mjs";
 
 const PREFIX = "analysis:job:";
