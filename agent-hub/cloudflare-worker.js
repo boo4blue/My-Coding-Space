@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { browserStatus, browserOpen, browserNavigate, browserInspect, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
-import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, githubListRepositories, githubGetRepository, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
+import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
 import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile } from "./telegram-storage.mjs";
@@ -354,6 +354,8 @@ async function handle(request, env) {
     githubStatus:async()=>(await integrationStatus(env)).github,
     githubListRepositories:async(args)=>githubListRepositories(env,args),
     githubGetRepository:async(args)=>githubGetRepository(env,args),
+    githubListRepositoryContents:async(args)=>githubListRepositoryContents(env,args),
+    githubGetFileContents:async(args)=>githubGetFileContents(env,args),
     githubListPullRequests:async(args)=>githubListPullRequests(env,args),
     githubListIssues:async(args)=>githubListIssues(env,args),
     notionStatus:async()=>(await integrationStatus(env)).notion,
@@ -438,6 +440,8 @@ async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
     case "github_list_repositories":return githubListRepositories(env,args);
     case "github_get_repository":return githubGetRepository(env,args);
+    case "github_list_repository_contents":return githubListRepositoryContents(env,args);
+    case "github_get_file_contents":return githubGetFileContents(env,args);
     case "github_list_pull_requests":return githubListPullRequests(env,args);
     case "github_list_issues":return githubListIssues(env,args);
     case "notion_search_pages":return notionSearchPages(env,args);
@@ -448,7 +452,7 @@ async function executeReadOnlyIntegrationTool(env,name,args){
 async function runToolEnabledJob(env,job){
   const status=await integrationStatus(env);
   const available=[];
-  if(status.github.configured)available.push("github_list_repositories(limit?)","github_get_repository(owner,repo)","github_list_pull_requests(owner,repo,state?,limit?)","github_list_issues(owner,repo,state?,limit?)");
+  if(status.github.configured)available.push("github_list_repositories(limit?)","github_get_repository(owner,repo)","github_list_repository_contents(owner,repo,path?,ref?)","github_get_file_contents(owner,repo,path,ref?)","github_list_pull_requests(owner,repo,state?,limit?)","github_list_issues(owner,repo,state?,limit?)");
   if(status.notion.configured)available.push("notion_search_pages(query?,limit?)","notion_read_page(page_id)");
   return runReadOnlyIntegrationAgent({
     job,
