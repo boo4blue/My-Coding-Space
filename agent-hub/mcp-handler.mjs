@@ -96,6 +96,12 @@ const tools = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
+    name: 'browser_screenshot',
+    title: 'Capture a screenshot of the active browser page',
+    description: 'Return a compressed JPEG screenshot of the current viewport for visual inspection. Does not interact with the page.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
     name: 'browser_click_link',
     title: 'Follow a link in the active browser',
     description: 'Click a visible link by its accessible name. This only targets links, not buttons or form submissions.',
@@ -325,6 +331,13 @@ export async function handleMcp(request, deps) {
       if (name === 'browser_inspect') {
         const result = await deps.browserInspect();
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'browser_screenshot') {
+        const result = await deps.browserScreenshot();
+        return response({ jsonrpc: '2.0', id, result: { content: [
+          { type: 'image', data: result.data, mimeType: result.mimeType },
+          { type: 'text', text: JSON.stringify({ title: result.title, url: result.url, bytes: result.bytes }) }
+        ] } });
       }
       if (name === 'browser_click_link') {
         const name = typeof args.name === 'string' ? args.name.trim() : '';
