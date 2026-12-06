@@ -102,7 +102,7 @@ Node.js 20+ is required. Run `npm test` for the registry, routing, MCP and acces
 4. Paste each token directly into its password field in the Hub. The Worker encrypts it with AES-GCM using the existing `MASTER_KEY` before storing it in the private KV vault. The API never returns token values.
 5. Test each connection. Scheduled jobs can use the integrations only when their **Allow read-only GitHub and Notion lookups** option is checked.
 
-The scheduled agent can call at most four read-only tools per run. Available operations are GitHub repository/issue/PR reads and Notion page search/read. Tool output is treated as untrusted data. It cannot create, update, delete, merge, deploy, submit forms, or change permissions. This is separate authorization from ChatGPT's own GitHub and Notion connections; those ChatGPT credentials are not exported to Cloudflare.
+The scheduled agent can call at most four read-only tools per run. Available operations are GitHub repository metadata, directory browsing, bounded text-file reads, issue/PR reads, and Notion page search/read. GitHub file reads are limited to 100 KiB and 12,000 returned characters; secret-like filenames and binary files are blocked, and common credential patterns are redacted. Tool output is treated as untrusted data. It cannot create, update, delete, merge, deploy, submit forms, or change permissions. This is separate authorization from ChatGPT's own GitHub and Notion connections; those ChatGPT credentials are not exported to Cloudflare.
 
 
 ## Browser Run
