@@ -7,7 +7,6 @@ A private-first AI API and control panel with a provider registry, encrypted key
 - App: https://free-ai-agent-hub.blueblazer82.workers.dev/
 - Health: https://free-ai-agent-hub.blueblazer82.workers.dev/api/health
 - Worker source: [cloudflare-worker.js](./cloudflare-worker.js)
-- Deployment configuration: [wrangler.jsonc](./wrangler.jsonc), including the scheduled Workflow export, AI/KV bindings, and existing one-minute Cron Trigger.
 - Worker name: free-ai-agent-hub
 - Bindings: Workers AI (AI) and dedicated KV namespace (VAULT)
 
@@ -30,7 +29,7 @@ The provider registry includes free model IDs, key-creation links, source links 
 ## Scheduled execution
 
 - The Worker exports a Cloudflare `scheduled()` handler and stores a seven-day scheduler heartbeat in the private KV vault.
-- The deployed Cron Trigger runs every minute (UTC). It checks enabled jobs and starts a deterministic Cloudflare Workflow instance for each matching job/minute. Workflow instance IDs prevent duplicate starts for the same slot, and the scheduler catches up a bounded five-minute window after a missed tick. Each inference step retries up to three times with exponential backoff. The Workflow export is declared in `wrangler.jsonc` as `ScheduledJobWorkflow` / `agent-hub-scheduled-job`. Deploy with Wrangler 4.139.0 or newer so the Workflow export is provisioned.
+- The deployed Cron Trigger runs every minute (UTC). It checks enabled jobs and starts a deterministic Cloudflare Workflow instance for each matching job/minute. Workflow instance IDs prevent duplicate starts for the same slot, and the scheduler catches up a bounded five-minute window after a missed tick. Each inference step retries up to three times with exponential backoff. The Workflow must be registered in the Cloudflare Worker upload metadata under `exports.ScheduledJobWorkflow` with `type: "workflow"`, `name: "agent-hub-scheduled-job"`, and a concurrency limit of 100. Keep the existing AI and KV bindings and Cron Trigger unchanged when applying this metadata.
 - The authenticated dashboard includes Scheduled AI jobs. The API supports `GET/POST /api/cron/jobs`, `PATCH/DELETE /api/cron/jobs/:id`, `POST /api/cron/jobs/:id/run`, and `GET /api/cron/jobs/:id/history`. Jobs are private, limited to 100, and prompts are limited to 12,000 characters. Execution history expires after 30 days.
 - Cron expressions use five fields and UTC. Supported syntax includes `*`, lists, ranges, and `/step`. Day-of-month and day-of-week use standard cron OR semantics when both are restricted.
 - Workflows are available on Cloudflare Workers Free with a published 3,000-step daily allowance and 100 concurrent instances; frequent schedules can exhaust the free allowance, so this is not unlimited execution. Each job currently uses one durable step per attempt. Job runs are model inference only. The Worker cannot browse the web, use ChatGPT connectors, access a user's browser, modify external accounts, or perform arbitrary code execution. Use ChatGPT Automations for tasks requiring those capabilities.
