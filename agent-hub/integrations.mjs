@@ -213,7 +213,7 @@ function redactGitHubSecrets(value) {
   for (const pattern of patterns) {
     output = output.replace(pattern, () => { redacted = true; return "[REDACTED_SECRET]"; });
   }
-  output = output.replace(/(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|token)\\b\\s*[:=]\\s*["'])([^"'\\r\\n]{8,})(["'])/gi, (_match, prefix, _secret, suffix) => {
+  output = output.replace(/(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|token)\b\s*[:=]\s*["'])([^"'\r\n]{8,})(["'])/gi, (_match, prefix, _secret, suffix) => {
     redacted = true;
     return prefix + "[REDACTED_SECRET]" + suffix;
   });
