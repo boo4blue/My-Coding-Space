@@ -18,7 +18,7 @@ test('initialize returns the supported MCP protocol and tools capability', async
   const body = await response.json();
   assert.equal(body.result.protocolVersion, '2025-06-18');
   assert.deepEqual(body.result.capabilities, { tools: {} });
-  assert.equal(body.result.serverInfo.version, '1.6.2');
+  assert.equal(body.result.serverInfo.version, '1.6.3');
 });
 test('tools/list exposes only the documented safe Hub operations', async () => {
   const response = await handleMcp(request({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), deps);
