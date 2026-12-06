@@ -257,6 +257,9 @@ def validate_select(sql: str) -> str:
         raise ValueError("Subqueries and common table expressions are disabled.")
     if tree.find(exp.Join):
         raise ValueError("Joins are disabled.")
+    from_clause = tree.args.get("from_")
+    if from_clause is None or from_clause.expressions:
+        raise ValueError("Queries must read only the supplied dataset table.")
     tables = list(tree.find_all(exp.Table))
     if len(tables) != 1:
         raise ValueError("Queries must read only the supplied dataset table.")
