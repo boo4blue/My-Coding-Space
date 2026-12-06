@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration,
-  githubListRepositories, githubGetRepository, githubListPullRequests, githubListIssues,
+  githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues,
   notionSearchPages, notionReadPage
 } from './integrations.mjs';
 
@@ -125,4 +125,54 @@ test('integration token deletion removes only the selected integration', async (
   await deleteIntegrationToken(env, 'github');
   assert.equal(values.has('integration:github'), false);
   assert.equal(values.has('integration:notion'), true);
+});
+
+test('GitHub directory browsing hides secret-like paths and file reads redact common credentials', async () => {
+  const { env } = mockEnv();
+  await saveIntegrationToken(env, 'github', 'ghp_example_private_token_123456789');
+  const secret = 'ghp_' + 'A'.repeat(36);
+  const source = 'export const title = "Café";\\nexport const token = "' + secret + '";\\n';
+  const bytes = new TextEncoder().encode(source);
+  const encoded = btoa(String.fromCharCode(...bytes));
+  const restore = mockFetch(async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname === '/repos/owner/repo/contents/src') return Response.json([
+      { name: 'index.js', path: 'src/index.js', type: 'file', size: 100, html_url: 'https://github.com/owner/repo/blob/main/src/index.js' },
+      { name: '.env', path: 'src/.env', type: 'file', size: 40 },
+      { name: 'credentials.json', path: 'src/credentials.json', type: 'file', size: 50 },
+      { name: 'utils', path: 'src/utils', type: 'dir', size: 0 }
+    ]);
+    if (parsed.pathname === '/repos/owner/repo/contents/src/index.js') return Response.json({
+      name: 'index.js', path: 'src/index.js', type: 'file', size: bytes.length, encoding: 'base64', content: encoded,
+      sha: 'abc123', html_url: 'https://github.com/owner/repo/blob/main/src/index.js'
+    });
+    throw new Error('Unexpected URL ' + url);
+  });
+  try {
+    const directory = await githubListRepositoryContents(env, { owner: 'owner', repo: 'repo', path: 'src', ref: 'main' });
+    assert.equal(directory.entries.length, 2);
+    assert.equal(directory.hiddenSensitiveEntries, 2);
+    const file = await githubGetFileContents(env, { owner: 'owner', repo: 'repo', path: 'src/index.js', ref: 'main' });
+    assert.match(file.content, /Café/);
+    assert.equal(file.redacted, true);
+    assert.equal(file.content.includes(secret), false);
+    assert.equal(file.truncated, false);
+  } finally { restore(); }
+});
+
+test('GitHub file reads block secret-like filenames, traversal, binary files, and oversized files', async () => {
+  const { env } = mockEnv();
+  await saveIntegrationToken(env, 'github', 'ghp_example_private_token_123456789');
+  await assert.rejects(() => githubGetFileContents(env, { owner: 'owner', repo: 'repo', path: '../.env' }), /invalid segment/);
+  await assert.rejects(() => githubGetFileContents(env, { owner: 'owner', repo: 'repo', path: 'config/.env.production' }), /secret-like/);
+  const restore = mockFetch(async url => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/binary.bin')) return Response.json({ type: 'file', size: 2, encoding: 'base64', content: btoa('a\\0') });
+    if (path.endsWith('/large.txt')) return Response.json({ type: 'file', size: 102401, encoding: 'base64', content: '' });
+    throw new Error('Unexpected URL ' + url);
+  });
+  try {
+    await assert.rejects(() => githubGetFileContents(env, { owner: 'owner', repo: 'repo', path: 'binary.bin' }), /Binary repository files/);
+    await assert.rejects(() => githubGetFileContents(env, { owner: 'owner', repo: 'repo', path: 'large.txt' }), /100 KiB/);
+  } finally { restore(); }
 });
