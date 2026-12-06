@@ -82,8 +82,8 @@ test("records sanitized runner failures and prevents a different run from failin
   const env = { VAULT: memoryVault() };
   const created = await createAnalysisJob(env, { mode: "inspect" }, file, { now: fixedNow, id: "123e4567-e89b-42d3-a456-426614174003" });
   await claimNextAnalysisJob(env, runner, { now: fixedNow + 1000 });
-  const failed = await failAnalysisJob(env, created.id, runner, "bad input\\nstack trace", { now: fixedNow + 2000 });
+  const failed = await failAnalysisJob(env, created.id, runner, "bad input\nstack trace", { now: fixedNow + 2000 });
   assert.equal(failed.status, "failed");
-  assert.equal(failed.error.includes("\\n"), false);
+  assert.equal(failed.error.includes("\n"), false);
   await assert.rejects(() => failAnalysisJob(env, created.id, { ...runner, runId: "other" }, "no"));
 });
