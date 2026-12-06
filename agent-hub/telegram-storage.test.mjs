@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleTelegramRequest, telegramStatus } from './telegram-storage.mjs';
+import { handleTelegramRequest, telegramStatus, getTelegramFileRecord } from './telegram-storage.mjs';
 
 function makeEnv() {
   const values = new Map();
@@ -226,4 +226,19 @@ test('channel discovery never removes or replaces a pre-existing webhook', async
     assert.match((await response.json()).error, /already has a webhook configured/);
     assert.deepEqual(methods, ['getMe', 'getWebhookInfo']);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test('analysis metadata access requires a verified channel and an indexed vault file', async () => {
+  const env = makeEnv();
+  const id = '123e4567-e89b-42d3-a456-426614174099';
+  await assert.rejects(() => getTelegramFileRecord(env, id), /verify the Telegram storage channel/);
+  await env.VAULT.put('telegram:channel', JSON.stringify({ id: '-100123', title: 'Blaze Cloud Vault', verifiedAt: '2026-12-06T00:00:00.000Z' }));
+  await assert.rejects(() => getTelegramFileRecord(env, id), /not found/);
+  await env.VAULT.put('telegram:file:' + id, JSON.stringify({
+    id, filename: 'sales.csv', mimeType: 'text/csv', size: 1200, telegramFileId: 'private-telegram-file-id'
+  }));
+  const record = await getTelegramFileRecord(env, id);
+  assert.deepEqual(record, { id, filename: 'sales.csv', mimeType: 'text/csv', size: 1200 });
+  assert.equal(JSON.stringify(record).includes('private-telegram-file-id'), false);
+  await assert.rejects(() => getTelegramFileRecord(env, 'bad-id'), /valid Telegram vault file ID/);
 });

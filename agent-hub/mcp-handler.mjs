@@ -2,13 +2,13 @@ const PROTOCOL_VERSION = '2025-06-18';
 const tools = [
   {
     name: 'telegram_storage_status',
-    title: 'Get Telegram Cloud Vault status',
+    title: 'Get Onion Core Telegram Cloud Storage status',
     description: 'Check whether the private Telegram bot and storage channel are connected. Never returns the bot token.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
     name: 'telegram_read_text_file',
-    title: 'Read a text file from Telegram Cloud Vault',
+    title: 'Read a text file from Onion Core Telegram Cloud Storage',
     description: 'Read supported text and source-code files up to 20 MB from the private vault. Returns at most 50,000 characters. Files with secret-like names and binary files are blocked.',
     inputSchema: {
       type: 'object',
@@ -19,7 +19,7 @@ const tools = [
   },
   {
     name: 'telegram_search_files',
-    title: 'Search Telegram Cloud Vault files',
+    title: 'Search Onion Core Telegram Cloud Storage files',
     description: 'Search indexed private-channel file metadata by filename or note. Returns metadata only, never bot credentials or file contents.',
     inputSchema: {
       type: 'object',
@@ -27,6 +27,33 @@ const tools = [
         query: { type: 'string', maxLength: 200 },
         limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 }
       },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'analysis_submit_job',
+    title: 'Submit a private dataset analysis job',
+    description: 'Queue an inspect, sample, or restricted read-only SQL analysis of a file already stored in your private Onion Core Telegram Cloud Storage. The dataset is streamed directly to a temporary GitHub-hosted runner; it is not uploaded to the public repository or saved as a workflow artifact. Jobs and results expire after 24 hours.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        file_id: { type: 'string', minLength: 36, maxLength: 36 },
+        mode: { type: 'string', enum: ['inspect', 'sample', 'query'], default: 'inspect' },
+        sql: { type: 'string', maxLength: 4000 },
+        limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 }
+      },
+      required: ['file_id'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'analysis_get_job',
+    title: 'Get private dataset analysis result',
+    description: 'Read the status and, when finished, private result for one analysis job created by this Agent Hub. Job IDs are private to your authenticated workspace.',
+    inputSchema: {
+      type: 'object',
+      properties: { job_id: { type: 'string', minLength: 36, maxLength: 36 } },
+      required: ['job_id'],
       additionalProperties: false
     }
   },
@@ -267,7 +294,7 @@ export async function handleMcp(request, deps) {
     return response({ jsonrpc: '2.0', id, result: {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
-      serverInfo: { name: 'free-ai-agent-hub', version: '1.6.4' },
+      serverInfo: { name: 'free-ai-agent-hub', version: '1.7.0' },
       instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Browser tools use a private Cloudflare Browser Run session; Live View URLs are credentials. browser_fill never submits forms and browser_click_link only clicks links. GitHub and Notion tools are read-only and require separately configured encrypted integration tokens. Provider and integration secrets are never exposed through this server.'
     } });
   }
@@ -292,6 +319,20 @@ export async function handleMcp(request, deps) {
         if (query.length > 200) throw new Error('Search query is too long.');
         const limit = Math.max(1, Math.min(50, Number(args.limit) || 20));
         const result = await deps.telegramListFiles({ query, limit });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'analysis_submit_job') {
+        const fileId = typeof args.file_id === 'string' ? args.file_id.trim() : '';
+        if (!/^[a-f0-9-]{36}$/i.test(fileId)) throw new Error('A valid Onion Core storage file ID is required.');
+        const mode = args.mode || 'inspect';
+        if (!['inspect', 'sample', 'query'].includes(mode)) throw new Error('Unsupported analysis mode.');
+        const result = await deps.analysisSubmitJob({ file_id: fileId, mode, sql: args.sql, limit: args.limit });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'analysis_get_job') {
+        const jobId = typeof args.job_id === 'string' ? args.job_id.trim() : '';
+        if (!/^[a-f0-9-]{36}$/i.test(jobId)) throw new Error('A valid analysis job ID is required.');
+        const result = await deps.analysisGetJob({ job_id: jobId });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'get_hub_status') {
