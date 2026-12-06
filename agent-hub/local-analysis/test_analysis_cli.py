@@ -65,7 +65,7 @@ class AnalysisCliTests(unittest.TestCase):
             try:
                 schema = {row[0]: row[1] for row in conn.execute("DESCRIBE data").fetchall()}
                 self.assertIn("INT", schema["amount"].upper())
-                self.assertIn("DATE", schema["day"].upper())
+                self.assertIn("TIMESTAMP", schema["day"].upper())
                 self.assertEqual(conn.execute("SELECT SUM(amount) FROM data").fetchone()[0], 32)
             finally:
                 conn.close()
