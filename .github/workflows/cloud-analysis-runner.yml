@@ -73,13 +73,21 @@ jobs:
 
       - name: Record runner capacity (no secrets or dataset contents)
         run: |
-          {
-            echo "## Cloud runner verification"
-            echo "- Runner image: $ImageOS / $ImageVersion"
-            echo "- Python: $(python --version)"
-            echo "- Logical CPUs: $(nproc)"
-            echo "- RAM (reported by Linux): $(awk '/MemTotal/ {printf \"%.1f GiB\", $2/1024/1024}' /proc/meminfo)"
-            echo "- Workspace free disk: $(df -h . | awk 'NR==2 {print $4}')"
-            echo "- Tests and generated-sample smoke test passed."
-            echo "- No user dataset, query result, secret, or analysis artifact was uploaded."
-          } >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import os
+          import platform
+          import shutil
+          import sys
+
+          with open("/proc/meminfo", encoding="utf-8") as source:
+              mem_kib = int(next(line.split()[1] for line in source if line.startswith("MemTotal:")))
+          disk = shutil.disk_usage(".")
+          print("## Cloud runner verification")
+          print(f"- Runner OS: {platform.platform()}")
+          print(f"- Python: {sys.version.split()[0]}")
+          print(f"- Logical CPUs: {os.cpu_count()}")
+          print(f"- RAM reported by Linux: {mem_kib / 1024 / 1024:.1f} GiB")
+          print(f"- Workspace free disk: {disk.free / 1024**3:.1f} GiB")
+          print("- Tests and generated-sample smoke test passed.")
+          print("- No user dataset, query result, secret, or analysis artifact was uploaded.")
+          PY
