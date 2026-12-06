@@ -46,7 +46,7 @@ test("rejects unsupported or oversized datasets and invalid job settings", () =>
   assert.throws(() => validateAnalysisJobInput({ mode: "query", sql: "SELECT * FROM data", limit: 1001 }, file, fixedNow));
 });
 
-test("creates a private queued job and returns no Telegram storage identifiers", async () => {
+test("creates a private queued job and returns no Onion Core storage identifiers", async () => {
   const env = { VAULT: memoryVault() };
   const created = await createAnalysisJob(env, { mode: "inspect" }, file, { now: fixedNow, id: "123e4567-e89b-42d3-a456-426614174000" });
   assert.equal(created.status, "queued");
