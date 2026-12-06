@@ -23,6 +23,40 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {
   }
 });
 
+async function readLimitedAnalysisJson(request, maxBytes) {
+  const declared = Number(request.headers.get("content-length") || 0);
+  if (declared > maxBytes) {
+    const error = new Error("Analysis runner request body is too large.");
+    error.status = 413;
+    throw error;
+  }
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      const error = new Error("Analysis runner request body is too large.");
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch {
+    const error = new Error("Analysis runner request body must be valid JSON.");
+    error.status = 400;
+    throw error;
+  }
+}
+
 async function handleAnalysisRunnerRequest(request, env) {
   const url = new URL(request.url);
   const auth = request.headers.get("authorization") || "";
@@ -61,23 +95,19 @@ async function handleAnalysisRunnerRequest(request, env) {
       });
     }
     if (action === "result" && request.method === "POST") {
-      const length = Number(request.headers.get("content-length") || 0);
-      if (length > 1100000) return json({ error: "Analysis result request is too large." }, 413);
-      const body = await request.json().catch(() => null);
+      const body = await readLimitedAnalysisJson(request, 1100000);
       const result = await completeAnalysisJob(env, id, identity, body?.result);
       return json({ job: result });
     }
     if (action === "fail" && request.method === "POST") {
-      const length = Number(request.headers.get("content-length") || 0);
-      if (length > 4096) return json({ error: "Failure report is too large." }, 413);
-      const body = await request.json().catch(() => null);
+      const body = await readLimitedAnalysisJson(request, 4096);
       const result = await failAnalysisJob(env, id, identity, body?.error);
       return json({ job: result });
     }
     return json({ error: "Method not allowed." }, 405);
   } catch (error) {
     const message = String(error?.message || "Analysis runner request failed.").slice(0, 240);
-    const status = /not found/i.test(message) ? 404 : /not authorized|authentication|expired|not running/i.test(message) ? 403 : 400;
+    const status = error?.status || (/not found/i.test(message) ? 404 : /not authorized|authentication|expired|not running/i.test(message) ? 403 : 400);
     return json({ error: message }, status);
   }
 }
