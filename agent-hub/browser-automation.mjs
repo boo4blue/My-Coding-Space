@@ -252,7 +252,7 @@ export async function browserFill(env, input) {
     await page.locator(${JSON.stringify(selector)}).first().fill(${JSON.stringify(value)}, { timeout: 10000 });
     return { filled: true };
   }`);
-  return { filled: true, submitted: false, note: "The field was filled but not submitted. Use the live browser view to review and submit it yourself." };
+  return { filled: true, submitCalled: false, note: "This tool did not call form submit or click a submit control. A page may still react to input/change events; review the result in Live View before continuing." };
 }
 
 export async function browserClose(env) {
