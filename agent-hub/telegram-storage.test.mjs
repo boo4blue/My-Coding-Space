@@ -141,3 +141,89 @@ test('setup page gives clear feedback when no workspace token is available and s
   assert.match(telegramSetupHtml, /if\(token\)\{\$\("workspaceToken"\)\.value=token;unlockWorkspace\(\);\}/);
   assert.match(telegramSetupHtml, /addEventListener\("keydown"/);
 });
+
+test('channel discovery long-polls and accepts an edited channel post without requiring exact test text', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split('/').pop();
+    const body = options.body ? JSON.parse(options.body) : {};
+    calls.push({ method, body });
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getWebhookInfo') result = { url: '' };
+    else if (method === 'getUpdates') result = [
+      { update_id: 10, channel_post: { message_id: 1, chat: { id: -100123, type: 'channel', title: 'Blaze Cloud Vault' }, text: 'Earlier post' } },
+      { update_id: 11, edited_channel_post: { message_id: 2, chat: { id: -100123, type: 'channel', title: 'Blaze Cloud Vault' }, text: 'A different post' } }
+    ];
+    else if (method === 'getChatMember') result = { status: 'administrator', can_post_messages: true };
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const configured = await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    assert.equal(configured.status, 200);
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/discover', { method: 'POST' }), env);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.connected, true);
+    const updates = calls.find(call => call.method === 'getUpdates');
+    assert.equal(updates.body.timeout, 15);
+    assert.deepEqual(updates.body.allowed_updates, ['channel_post', 'edited_channel_post']);
+    assert.equal(calls.some(call => call.method === 'deleteWebhook'), false);
+    assert.equal(JSON.parse(env.values.get('telegram:channel')).id, '-100123');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('channel discovery explains when Telegram returned posts from another channel', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const method = String(url).split('/').pop();
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getWebhookInfo') result = { url: '' };
+    else if (method === 'getUpdates') result = [{ update_id: 12, channel_post: { chat: { id: -100456, type: 'channel', title: 'Another Channel' }, text: 'Hello' } }];
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+  };
+  try {
+    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/discover', { method: 'POST' }), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /Channel titles received: Another Channel/);
+    assert.equal(env.values.has('telegram:channel'), false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('channel discovery never removes or replaces a pre-existing webhook', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  const methods = [];
+  globalThis.fetch = async url => {
+    const method = String(url).split('/').pop();
+    methods.push(method);
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getWebhookInfo') result = { url: 'https://example.com/telegram-webhook' };
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+  };
+  try {
+    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/discover', { method: 'POST' }), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /already has a webhook configured/);
+    assert.deepEqual(methods, ['getMe', 'getWebhookInfo']);
+  } finally { globalThis.fetch = originalFetch; }
+});
