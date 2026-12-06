@@ -137,6 +137,7 @@ export async function browserOpen(env, input) {
   const acquired = await env.BROWSER.acquire({
     targets: true,
     keepAlive: 300000,
+    liveViewUrlExpiresInMs: 300000,
     guardrails: { allowedDomains }
   });
   const sessionId = acquired?.sessionId;
