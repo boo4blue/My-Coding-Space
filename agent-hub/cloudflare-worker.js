@@ -1,4 +1,5 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
+import { browserStatus, browserOpen, browserNavigate, browserInspect, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile } from "./telegram-storage.mjs";
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
@@ -285,6 +286,13 @@ async function handle(request, env) {
     telegramStatus:async()=>telegramStatus(env),
     telegramListFiles:async({query,limit})=>listTelegramFiles(env,query||"",limit||50),
     telegramReadTextFile:async({id})=>readTelegramTextFile(env,id),
+    browserStatus:async()=>browserStatus(env),
+    browserOpen:async(args)=>browserOpen(env,args),
+    browserNavigate:async(args)=>browserNavigate(env,args),
+    browserInspect:async()=>browserInspect(env),
+    browserClickLink:async(args)=>browserClickLink(env,args),
+    browserFill:async(args)=>browserFill(env,args),
+    browserClose:async()=>browserClose(env),
     testProvider:async({provider})=>{
       const r=await handle(new Request(new URL("/api/providers/test",request.url),{method:"POST",headers:{authorization:"Bearer "+supplied,"content-type":"application/json"},body:JSON.stringify({provider})}),env);
       const result=await r.json();
