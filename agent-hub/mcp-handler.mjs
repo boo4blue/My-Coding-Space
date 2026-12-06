@@ -127,6 +127,17 @@ const tools = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ];
+function validateBrowserUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048) throw new Error('Provide a valid URL.');
+  let url;
+  try { url = new URL(value); } catch { throw new Error('Provide a valid absolute URL.'); }
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only HTTP and HTTPS pages are allowed.');
+  if (url.username || url.password) throw new Error('URLs containing embedded credentials are blocked.');
+  const host = url.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.test')) throw new Error('Local and internal hostnames are blocked.');
+  if (/^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(host) || host.includes(':')) throw new Error('Direct IP-address navigation is blocked.');
+  return url.toString();
+}
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
@@ -198,14 +209,12 @@ export async function handleMcp(request, deps) {
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'browser_open') {
-        const url = typeof args.url === 'string' ? args.url.trim() : '';
-        if (!url || url.length > 2048) throw new Error('A valid URL is required.');
+        const url = validateBrowserUrl(typeof args.url === 'string' ? args.url.trim() : '');
         const result = await deps.browserOpen({ url });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'browser_navigate') {
-        const url = typeof args.url === 'string' ? args.url.trim() : '';
-        if (!url || url.length > 2048) throw new Error('A valid URL is required.');
+        const url = validateBrowserUrl(typeof args.url === 'string' ? args.url.trim() : '');
         const result = await deps.browserNavigate({ url });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
