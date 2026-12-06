@@ -213,6 +213,10 @@ function redactGitHubSecrets(value) {
   for (const pattern of patterns) {
     output = output.replace(pattern, () => { redacted = true; return "[REDACTED_SECRET]"; });
   }
+  output = output.replace(/(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|token)\\b\\s*[:=]\\s*["'])([^"'\\r\\n]{8,})(["'])/gi, (_match, prefix, _secret, suffix) => {
+    redacted = true;
+    return prefix + "[REDACTED_SECRET]" + suffix;
+  });
   return { content: output, redacted };
 }
 
@@ -226,6 +230,7 @@ export async function githubGetFileContents(env, input = {}) {
   if (data.encoding !== "base64" || typeof data.content !== "string") throw new Error("GitHub did not return supported text-file content.");
   const binary = atob(data.content.replace(/\s/g, ""));
   const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  if (bytes.length > 100 * 1024) throw new Error("Repository file reads are limited to 100 KiB.");
   if (bytes.some(byte => byte === 0)) throw new Error("Binary repository files are not returned.");
   let decoded;
   try { decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
