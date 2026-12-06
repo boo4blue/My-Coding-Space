@@ -30,8 +30,8 @@ export function validateGitHubRunnerClaims(claims, expected = {}, nowSeconds = M
   if (claims.repository !== repository || String(claims.repository_id) !== repositoryId) {
     throw new Error("Runner token repository is not authorized.");
   }
-  if (claims.event_name !== "workflow_dispatch" || claims.ref !== branchRef || claims.ref_type !== "branch") {
-    throw new Error("Only manually dispatched jobs from the trusted default branch are authorized.");
+  if (!["workflow_dispatch", "schedule"].includes(claims.event_name) || claims.ref !== branchRef || claims.ref_type !== "branch") {
+    throw new Error("Only scheduled or manually dispatched runs from the trusted default branch are authorized.");
   }
   if (claims.workflow_ref !== workflowRef) throw new Error("Runner workflow identity is not authorized.");
   if (!Number.isFinite(Number(claims.exp)) || Number(claims.exp) <= nowSeconds) {
