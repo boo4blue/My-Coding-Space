@@ -1,0 +1,31 @@
+name: Private Analysis Runner
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: private-analysis-runner
+  cancel-in-progress: false
+
+jobs:
+  run-one-private-job:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out trusted default-branch code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Install pinned analysis dependencies
+        run: python -m pip install --disable-pip-version-check --no-input -r agent-hub/local-analysis/requirements.txt
+      - name: Process at most one private job
+        run: node agent-hub/analysis-runner-client.mjs
