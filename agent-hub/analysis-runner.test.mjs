@@ -81,7 +81,9 @@ test("verifies an RSA-signed GitHub OIDC token and rejects tampering", async () 
     fetchImpl: async () => new Response(JSON.stringify(signed.jwks), { status: 200, headers: { "content-type": "application/json" } })
   });
   assert.equal(verified.runId, "12345");
-  const tampered = signed.token.replace("boo4blue", "attacker");
+  const parts = signed.token.split(".");
+  parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
+  const tampered = parts.join(".");
   await assert.rejects(() => verifyGitHubRunnerToken(tampered, {
     crypto: webcrypto,
     nowSeconds: now,
