@@ -1,6 +1,13 @@
 const SESSION_KEY = "browser:active_session";
 const MAX_PAGE_TEXT = 6000;
 
+function isIpAddress(host) {
+  if (host.includes(":")) return true;
+  const parts = host.split(".");
+  if (parts.length === 4 && parts.every(part => part.length > 0 && [...part].every(char => char >= "0" && char <= "9") && Number(part) <= 255)) return true;
+  try { return new URL("http://" + host).hostname !== host; } catch { return false; }
+}
+
 function safeUrl(value) {
   if (typeof value !== "string" || value.length > 2048) throw new Error("Provide a valid URL.");
   let url;
