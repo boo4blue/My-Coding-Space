@@ -125,6 +125,69 @@ const tools = [
     title: 'Close the private cloud browser session',
     description: 'Close the active Browser Run session and release its free browser-time allowance.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'github_status',
+    title: 'Check GitHub integration status',
+    description: 'Return whether a GitHub token is configured. Never returns the token.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'github_list_repositories',
+    title: 'List accessible GitHub repositories',
+    description: 'Read-only. List repositories visible to the connected GitHub token.',
+    inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } }, additionalProperties: false }
+  },
+  {
+    name: 'github_get_repository',
+    title: 'Read GitHub repository details',
+    description: 'Read-only. Return metadata for one repository.',
+    inputSchema: {
+      type: 'object',
+      properties: { owner: { type: 'string', minLength: 1, maxLength: 100 }, repo: { type: 'string', minLength: 1, maxLength: 100 } },
+      required: ['owner', 'repo'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'github_list_pull_requests',
+    title: 'List GitHub pull requests',
+    description: 'Read-only. List pull request metadata for a repository.',
+    inputSchema: {
+      type: 'object',
+      properties: { owner: { type: 'string', minLength: 1, maxLength: 100 }, repo: { type: 'string', minLength: 1, maxLength: 100 }, state: { type: 'string', enum: ['open', 'closed', 'all'] }, limit: { type: 'integer', minimum: 1, maximum: 30 } },
+      required: ['owner', 'repo'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'github_list_issues',
+    title: 'List GitHub issues',
+    description: 'Read-only. List issue metadata for a repository; pull requests are excluded.',
+    inputSchema: {
+      type: 'object',
+      properties: { owner: { type: 'string', minLength: 1, maxLength: 100 }, repo: { type: 'string', minLength: 1, maxLength: 100 }, state: { type: 'string', enum: ['open', 'closed', 'all'] }, limit: { type: 'integer', minimum: 1, maximum: 30 } },
+      required: ['owner', 'repo'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'notion_status',
+    title: 'Check Notion integration status',
+    description: 'Return whether a Notion integration token is configured. Never returns the token.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'notion_search_pages',
+    title: 'Search accessible Notion pages',
+    description: 'Read-only. Search pages shared with the connected Notion integration.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, additionalProperties: false }
+  },
+  {
+    name: 'notion_read_page',
+    title: 'Read a Notion page',
+    description: 'Read-only. Return a page title, URL, and a bounded set of text blocks for a page shared with the integration.',
+    inputSchema: { type: 'object', properties: { page_id: { type: 'string', minLength: 32, maxLength: 36 } }, required: ['page_id'], additionalProperties: false }
   }
 ];
 function isIpAddress(host) {
@@ -167,7 +230,7 @@ export async function handleMcp(request, deps) {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
       serverInfo: { name: 'free-ai-agent-hub', version: '1.6.4' },
-      instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Browser tools use a private Cloudflare Browser Run session; Live View URLs are credentials. browser_fill never submits forms and browser_click_link only clicks links. Provider secrets are never exposed through this server.'
+      instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Browser tools use a private Cloudflare Browser Run session; Live View URLs are credentials. browser_fill never submits forms and browser_click_link only clicks links. GitHub and Notion tools are read-only and require separately configured encrypted integration tokens. Provider and integration secrets are never exposed through this server.'
     } });
   }
   if (message.method === 'ping') return response({ jsonrpc: '2.0', id, result: {} });
@@ -246,6 +309,48 @@ export async function handleMcp(request, deps) {
       }
       if (name === 'browser_close') {
         const result = await deps.browserClose();
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'github_status') {
+        const result = await deps.githubStatus();
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'github_list_repositories') {
+        const result = await deps.githubListRepositories({ limit: Math.max(1, Math.min(50, Number(args.limit) || 20)) });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'github_get_repository') {
+        const owner = typeof args.owner === 'string' ? args.owner.trim() : '';
+        const repo = typeof args.repo === 'string' ? args.repo.trim() : '';
+        if (!owner || !repo || owner.length > 100 || repo.length > 100) throw new Error('A valid GitHub owner and repository are required.');
+        const result = await deps.githubGetRepository({ owner, repo });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'github_list_pull_requests' || name === 'github_list_issues') {
+        const owner = typeof args.owner === 'string' ? args.owner.trim() : '';
+        const repo = typeof args.repo === 'string' ? args.repo.trim() : '';
+        const state = args.state || 'open';
+        const limit = Math.max(1, Math.min(30, Number(args.limit) || 20));
+        if (!owner || !repo || owner.length > 100 || repo.length > 100 || !['open', 'closed', 'all'].includes(state)) throw new Error('Provide a valid owner, repository, and state.');
+        const result = name === 'github_list_pull_requests'
+          ? await deps.githubListPullRequests({ owner, repo, state, limit })
+          : await deps.githubListIssues({ owner, repo, state, limit });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'notion_status') {
+        const result = await deps.notionStatus();
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'notion_search_pages') {
+        const query = typeof args.query === 'string' ? args.query.trim() : '';
+        if (query.length > 200) throw new Error('Notion search query is limited to 200 characters.');
+        const result = await deps.notionSearchPages({ query, limit: Math.max(1, Math.min(20, Number(args.limit) || 10)) });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'notion_read_page') {
+        const pageId = typeof args.page_id === 'string' ? args.page_id.trim() : '';
+        if (!pageId || pageId.length < 32 || pageId.length > 36) throw new Error('A valid Notion page ID is required.');
+        const result = await deps.notionReadPage({ page_id: pageId });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       return response({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Unknown tool.' } });
