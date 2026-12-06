@@ -74,11 +74,15 @@ The authenticated Telegram integration uses a BotFather bot and a private channe
 - POST /api/credentials — authenticated encrypted credential storage.
 - DELETE /api/credentials?provider=... — authenticated credential removal.
 - POST /api/agents/run — authenticated specialist workflow with provider or auto selection.
+- GET /api/integrations — authenticated GitHub/Notion connection status.
+- POST /api/integrations — save an encrypted GitHub or Notion token.
+- POST /api/integrations/test — test a configured GitHub or Notion connection.
+- DELETE /api/integrations?integration=... — remove a stored integration token.
 - GET/POST /api/cron/jobs — list or create private scheduled jobs.
 - PATCH/DELETE /api/cron/jobs/:id — pause/resume or delete a job.
 - POST /api/cron/jobs/:id/run — run a job immediately.
 - GET /api/cron/jobs/:id/history — inspect recent execution records.
-- POST /mcp — authenticated Streamable HTTP MCP endpoint.
+- POST /mcp — authenticated Streamable HTTP MCP endpoint. It exposes Telegram Vault, specialist-team, Browser Run, and read-only GitHub/Notion tools.
 
 ### Example
 
@@ -89,29 +93,6 @@ The authenticated Telegram integration uses a BotFather bot and a private channe
 ## Local development
 
 Node.js 20+ is required. Run `npm test` for the registry, routing, MCP and access-token tests. Never commit .env or real API keys.
-
-
-## Browser Run (MCP)
-- The MCP endpoint exposes `browser_status`, `browser_open`, `browser_navigate`, `browser_inspect`, `browser_click_link`, `browser_fill`, and `browser_close`.
-- Add a Browser Run binding to the existing Worker upload metadata: `{"type":"browser_rendering","name":"BROWSER"}`. This is an additive binding; retain existing AI, KV, and secret bindings.
-- Add `compatibility_flags: ["enable_ctx_exports", "nodejs_compat"]` to the existing Worker metadata. `enable_ctx_exports` is required for `ctx.exports`; `nodejs_compat` is required by the Browser Run binding. Register the Workflow in the same upload metadata under `exports`:
-```json
-{
-  "ScheduledJobWorkflow": {
-    "type": "workflow",
-    "name": "agent-hub-scheduled-job",
-    "concurrency": { "limit": 100 },
-    "default_retention": {
-      "success_retention": "3 days",
-      "error_retention": "3 days"
-    }
-  }
-}
-```
-
-- Browser tools use a single private session stored in the existing KV vault. Sessions enforce a hostname allowlist: the initial host and its subdomains are allowed by default; pass up to 20 additional hostnames (for example, `accounts.google.com` and `*.google.com`) when opening a site that needs an external sign-in provider. The Live View URL is short-lived and acts as a credential; do not post or log it.
-- The tool can inspect pages, follow links, and fill fields. It deliberately does not submit forms or click buttons, so the user must review and submit actions in Live View.
-- Workers Free Browser Run includes 10 minutes of browser time per day, 3 concurrent browsers, and one new session every 20 seconds. It is a small interactive browser allowance, not an always-on browser.
 
 
 ## GitHub and Notion read-only integrations
