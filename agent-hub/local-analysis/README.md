@@ -14,12 +14,15 @@ This is a phone-accessible, cloud-hosted analysis pipeline under development. It
 - The Python process receives no GitHub OIDC environment variables, uses a temporary home/spill directory, and the runner deletes its temporary dataset workspace when finished.
 - The workflow creates no public artifacts and prints no dataset contents, filenames, query results, OIDC tokens or Telegram identifiers to Actions logs.
 
-## Not yet live
+## Rollout status
 
-The implementation is currently in draft pull request [#3](https://github.com/boo4blue/My-Coding-Space/pull/3), based on the Agent Hub source branch. It has not been merged or deployed. The scheduled workflow also must be placed on the repository's default branch before GitHub will run schedule events. Therefore **private remote analysis is not active yet**.
+- PR [#3](https://github.com/boo4blue/My-Coding-Space/pull/3) is merged into the Agent Hub source branch.
+- The Agent Hub Worker `free-ai-agent-hub` is deployed as version 23, with 100% traffic routed to the new version. Its existing AI, Browser, VAULT and secret bindings were preserved.
+- PR [#4](https://github.com/boo4blue/My-Coding-Space/pull/4) is merged into the repository default branch. The scheduled five-minute runner workflow is active.
+- A follow-up hardening PR is addressing findings in the runner and CLI before any real dataset is processed.
+- The synthetic end-to-end test against the existing Telegram storage channel is still outstanding. No real dataset has been submitted through this pipeline.
 
-A second default-branch change is needed for the workflow/client/CLI, followed by review, merge, and a content-only Worker deployment. No private data should be submitted until a synthetic end-to-end test succeeds.
-
+The runner is intended to use only the existing Onion Core Telegram Cloud Storage. Do not create a second bot, channel, vault or file index. Keep the runner idle until the hardening changes are merged and the existing storage channel is verified.
 ## Free-only policy
 
 - Standard GitHub-hosted runners only, on this public repository.

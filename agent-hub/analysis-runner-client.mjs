@@ -9,6 +9,10 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(ROOT, "local-analysis", "analysis_cli.py");
 const MAX_RESULT_BYTES = 1024 * 1024;
 
+class RunnerHttpError extends Error {
+  constructor(status) { super(`HTTP ${status}`); this.status = status; }
+}
+
 async function oidcToken() {
   const requestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
   const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
@@ -30,7 +34,7 @@ async function runnerRequest(pathname, options = {}) {
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: AbortSignal.timeout(90000)
   });
-  if (!response.ok) throw new Error("Private analysis service rejected the runner request (HTTP " + response.status + ").");
+  if (!response.ok) throw new RunnerHttpError(response.status);
   return response;
 }
 
@@ -56,6 +60,8 @@ async function readLimitedResponse(response, maxBytes) {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return bytes;
 }
+
+class PermanentJobError extends Error {}
 
 async function reportFailure(jobId, message) {
   try {
@@ -84,7 +90,7 @@ async function main() {
     const datasetResponse = await runnerRequest("/api/analysis/runner/jobs/" + encodeURIComponent(job.id) + "/dataset");
     const bytes = await readLimitedResponse(datasetResponse, 20 * 1024 * 1024);
     if (bytes.byteLength !== job.size) {
-      throw new Error("The downloaded dataset size did not match the queued file metadata.");
+      throw new PermanentJobError("The downloaded dataset size did not match the queued file metadata.");
     }
     await writeFile(datasetPath, bytes, { mode: 0o600 });
 
@@ -105,10 +111,10 @@ async function main() {
       windowsHide: true,
       env: { PATH: process.env.PATH, HOME: tempDirectory, TMPDIR: tempDirectory, TEMP: tempDirectory, TMP: tempDirectory, PYTHONUNBUFFERED: "1", PYTHONDONTWRITEBYTECODE: "1" }
     });
-    if (execution.error) throw new Error("The analysis process could not complete within its resource limits.");
+    if (execution.error) throw new PermanentJobError("The analysis process could not complete within its resource limits.");
     let result;
     try { result = JSON.parse(execution.stdout || ""); }
-    catch { throw new Error("The analysis engine returned an invalid result."); }
+    catch { throw new PermanentJobError("The analysis engine returned an invalid result."); }
     if (execution.status !== 0 || result?.ok !== true) {
       await reportFailure(job.id, result?.error || "Dataset analysis failed.");
       process.stdout.write("Analysis job failed; details were stored privately.\n");
@@ -117,21 +123,27 @@ async function main() {
     result.file = job.filename;
     const serialized = JSON.stringify(result);
     if (Buffer.byteLength(serialized, "utf8") > MAX_RESULT_BYTES) {
-      throw new Error("The result is larger than the private result limit; submit a smaller row limit.");
+      throw new PermanentJobError("The result is larger than the private result limit; submit a smaller row limit.");
     }
     await runnerRequest("/api/analysis/runner/jobs/" + encodeURIComponent(job.id) + "/result", {
       method: "POST", body: { result }
     });
     process.stdout.write("One private analysis job completed.\n");
   } catch (error) {
-    await reportFailure(job.id, error?.message || "Analysis runner failed.");
-    process.stdout.write("Analysis job failed; details were stored privately.\n");
+    if (error instanceof PermanentJobError) {
+      await reportFailure(job.id, error.message);
+      process.stdout.write("Analysis job failed; details were stored privately.\n");
+    } else {
+      // Network and service failures stay retryable; the server lease expires naturally.
+      process.stdout.write("Runner infrastructure error; the job will be eligible for retry after its lease expires.\n");
+    }
   } finally {
     if (tempDirectory) await rm(tempDirectory, { recursive: true, force: true });
   }
 }
 
-main().catch(() => {
-  process.stderr.write("Private analysis runner could not contact the authenticated job service.\n");
+main().catch(error => {
+  const category = error instanceof RunnerHttpError ? "HTTP " + error.status : "network_or_oidc";
+  process.stderr.write("Private analysis runner could not contact the authenticated job service (" + category + ").\\n");
   process.exitCode = 1;
 });
