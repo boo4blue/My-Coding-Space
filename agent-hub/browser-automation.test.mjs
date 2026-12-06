@@ -36,7 +36,7 @@ function mockEnv() {
 
 test('browser URL validation rejects non-web schemes, local hosts, IP literals, and embedded credentials', async () => {
   const { env } = mockEnv();
-  for (const url of ['javascript:alert(1)', 'http://localhost', 'https://127.0.0.1', 'https://user:pass@example.com', 'http://router.local']) {
+  for (const url of ['javascript:alert(1)', 'http://localhost', 'https://127.0.0.1', 'https://user:pass@example.com', 'http://router.local', 'http://intranet']) {
     await assert.rejects(() => browserOpen(env, { url }));
   }
 });
