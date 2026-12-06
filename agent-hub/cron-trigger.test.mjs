@@ -16,6 +16,7 @@ test('Worker exports a scheduled handler and records trigger metadata', () => {
   assert.match(source, /async scheduled\(controller,env,ctx\)/);
   assert.match(source, /controller\.cron/);
   assert.match(source, /controller\.scheduledTime/);
+  assert.match(source, /version:"1\.6\.3"/);
   assert.match(source, /system:cron:last_tick/);
 });
 
@@ -52,4 +53,6 @@ test('Worker exposes authenticated job CRUD, history and manual execution routes
   assert.match(source, /cronJobMatch=url\.pathname\.match/);
   assert.match(source, /async function runDueCronJobs/);
   assert.match(source, /async function executeCronJob/);
+  assert.match(source, /maxJobs:100/);
+  assert.match(source, /prompt\.length>12000/);
 });
