@@ -8,6 +8,7 @@ import {
 function mockEnv() {
   const store = new Map();
   const calls = [];
+  const acquisitions = [];
   const env = {
     VAULT: {
       get: async key => store.get(key) ?? null,
@@ -15,6 +16,7 @@ function mockEnv() {
       delete: async key => { store.delete(key); }
     },
     BROWSER: {
+      acquire: async options => { acquisitions.push(options); return { sessionId: 'session-123', targets: [{ id: 'target-456', type: 'page' }] }; },
       script: async (code, options) => {
         calls.push({ code, options });
         const headers = options.sessionId ? {} : {
@@ -29,7 +31,7 @@ function mockEnv() {
       closeSession: async () => 'closed'
     }
   };
-  return { env, store, calls };
+  return { env, store, calls, acquisitions };
 }
 
 test('browser URL validation rejects non-web schemes, local hosts, IP literals, and embedded credentials', async () => {
@@ -40,19 +42,20 @@ test('browser URL validation rejects non-web schemes, local hosts, IP literals, 
 });
 
 test('browserOpen creates a private reusable session and returns a short-lived Live View URL', async () => {
-  const { env, store, calls } = mockEnv();
+  const { env, store, calls, acquisitions } = mockEnv();
   const result = await browserOpen(env, { url: 'https://example.com' });
   assert.equal(result.title, 'Example Domain');
   assert.equal(result.reusedSession, false);
   assert.match(result.liveViewUrl, /live\.browser\.run/);
   assert.ok(store.has('browser:active_session'));
-  assert.equal(calls[0].options.keepAlive, 300000);
+  assert.equal(acquisitions[0].keepAlive, 300000);
+  assert.deepEqual(acquisitions[0].guardrails.allowedDomains, ['example.com', '*.example.com']);
   assert.equal(JSON.parse(store.get('browser:active_session')).sessionId, 'session-123');
 });
 
 test('browser actions reuse the same session and do not expose typed field values', async () => {
   const { env, calls } = mockEnv();
-  await browserOpen(env, { url: 'https://example.com' });
+  await browserOpen(env, { url: 'https://example.com', allow_domains: ['example.org'] });
   const inspect = await browserInspect(env);
   assert.equal(inspect.title, 'Example Domain');
   await browserNavigate(env, { url: 'https://example.org' });
@@ -81,4 +84,17 @@ test('browserClose releases the session and removes its private reference', asyn
   const result = await browserClose(env);
   assert.equal(result.closed, true);
   assert.equal(store.has('browser:active_session'), false);
+});
+
+test('browser sessions enforce the configured hostname allowlist', async () => {
+  const { env } = mockEnv();
+  await browserOpen(env, { url: 'https://example.com' });
+  await assert.rejects(() => browserNavigate(env, { url: 'https://outside.example.net' }), /outside the active browser session allowlist/);
+});
+
+test('browser_open accepts only bounded public hostname patterns in allow_domains', async () => {
+  const { env } = mockEnv();
+  await assert.rejects(() => browserOpen(env, { url: 'https://example.com', allow_domains: ['https://evil.example'] }));
+  await assert.rejects(() => browserOpen(env, { url: 'https://example.com', allow_domains: ['127.0.0.1'] }));
+  await assert.rejects(() => browserOpen(env, { url: 'https://example.com', allow_domains: Array(21).fill('example.org') }));
 });
