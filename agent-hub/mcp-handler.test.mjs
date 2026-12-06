@@ -15,7 +15,7 @@ const deps = {
   browserInspect: async () => ({ url: 'https://example.com', title: 'Example Domain', text: 'Example' }),
   browserScreenshot: async () => ({ data: 'aGVsbG8=', mimeType: 'image/jpeg', title: 'Example Domain', url: 'https://example.com', bytes: 5 }),
   browserClickLink: async ({ name }) => ({ clicked: name }),
-  browserFill: async ({ selector }) => ({ filled: true, selector, submitted: false }),
+  browserFill: async ({ selector }) => ({ filled: true, selector, submitCalled: false }),
   browserClose: async () => ({ closed: true }),
   githubStatus: async () => ({ configured: true }),
   githubListRepositories: async () => ({ repositories: [{ fullName: 'owner/repo' }] }),
