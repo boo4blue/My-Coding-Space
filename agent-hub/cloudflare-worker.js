@@ -416,13 +416,10 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const previousRaw=await env.VAULT.get("system:cron:last_tick");
-  const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;
   const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.3"};
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
-  return previous;
 }
 export default {
   async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}},
-  async scheduled(controller,env,ctx){const previous=await recordCronTick(controller,env);await runDueCronJobs(controller,env,ctx,previous);}
+  async scheduled(controller,env,ctx){const previousRaw=await env.VAULT.get("system:cron:last_tick");const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;await runDueCronJobs(controller,env,ctx,previous);await recordCronTick(controller,env);}
 };
