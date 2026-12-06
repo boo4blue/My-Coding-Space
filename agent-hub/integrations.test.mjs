@@ -131,7 +131,7 @@ test('GitHub directory browsing hides secret-like paths and file reads redact co
   const { env } = mockEnv();
   await saveIntegrationToken(env, 'github', 'ghp_example_private_token_123456789');
   const secret = 'ghp_' + 'A'.repeat(36);
-  const source = 'export const title = "Café";\\nexport const token = "' + secret + '";\\n';
+  const source = 'export const title = "Café";\\nexport const token = "' + secret + '";\\nconst API_KEY = "example_secret_value_123456789";\\n';
   const bytes = new TextEncoder().encode(source);
   const encoded = btoa(String.fromCharCode(...bytes));
   const restore = mockFetch(async url => {
@@ -156,6 +156,7 @@ test('GitHub directory browsing hides secret-like paths and file reads redact co
     assert.match(file.content, /Café/);
     assert.equal(file.redacted, true);
     assert.equal(file.content.includes(secret), false);
+    assert.equal(file.content.includes('example_secret_value_123456789'), false);
     assert.equal(file.truncated, false);
   } finally { restore(); }
 });
