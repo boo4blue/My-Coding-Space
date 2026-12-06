@@ -8,10 +8,8 @@ from analysis_cli import inspect_dataset, open_dataset, run_query, validate_sele
 
 class SafeQueryTests(unittest.TestCase):
     def test_accepts_select_from_data(self):
-        self.assertEqual(
-            validate_select("SELECT category, COUNT(*) AS n FROM data GROUP BY category"),
-            "SELECT category, COUNT(*) AS n FROM data GROUP BY category",
-        )
+        sql = "SELECT category, COUNT(*) AS n FROM data GROUP BY category"
+        self.assertEqual(validate_select(sql), sql)
 
     def test_rejects_mutation(self):
         with self.assertRaises(ValueError):
@@ -25,11 +23,18 @@ class SafeQueryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_select("SELECT * FROM data; DROP TABLE data")
 
-    def test_rejects_join_and_extra_sources(self):
+    def test_rejects_join_extra_source_and_subquery(self):
+        for sql in (
+            "SELECT * FROM data JOIN range(5) r ON true",
+            "SELECT * FROM data, range(5)",
+            "SELECT * FROM data WHERE x IN (SELECT * FROM range(5))",
+        ):
+            with self.subTest(sql=sql), self.assertRaises(ValueError):
+                validate_select(sql)
+
+    def test_rejects_sql_comments(self):
         with self.assertRaises(ValueError):
-            validate_select("SELECT * FROM data JOIN range(5) r ON true")
-        with self.assertRaises(ValueError):
-            validate_select("SELECT * FROM data, range(5)")
+            validate_select("SELECT * FROM data -- comment")
 
 
 class DuckDBIntegrationTests(unittest.TestCase):
