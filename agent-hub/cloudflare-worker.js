@@ -202,10 +202,13 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.2"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.3"});
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const lastTick=await env.VAULT.get("system:cron:last_tick");
-    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",note:"Cloudflare Cron Triggers use UTC. This endpoint reports scheduler heartbeat only; no recurring user task is enabled."});
+    const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
+    let totalJobs=0,enabledJobs=0;
+    for(const item of listed.keys){const raw=await env.VAULT.get(item.name);if(!raw)continue;totalJobs++;try{if(JSON.parse(raw).enabled)enabledJobs++;}catch{}}
+    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",jobs:{total:totalJobs,enabled:enabledJobs,max:25},note:"Cloudflare Cron Triggers use UTC. Scheduled jobs run AI inference only; they cannot browse or invoke external connectors."});
   }
   if(request.method==="GET"&&url.pathname==="/access"){
     const code=url.searchParams.get("code")||"";const next=url.searchParams.get("next")==="/telegram-setup"?"/telegram-setup":"/";
