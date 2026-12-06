@@ -27,7 +27,4 @@ jobs:
       - name: Install pinned analysis dependencies
         run: python -m pip install --disable-pip-version-check --no-input -r agent-hub/local-analysis/requirements.txt
       - name: Process at most one private job
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
         run: node agent-hub/analysis-runner-client.mjs
