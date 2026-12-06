@@ -87,14 +87,16 @@ test("verifies an RSA-signed GitHub OIDC token and rejects tampering", async () 
   const verified = await verifyGitHubRunnerToken(signed.token, {
     crypto: webcrypto,
     nowSeconds: now,
-    fetchImpl: async () => new Response(JSON.stringify(signed.jwks), { status: 200, headers: { "content-type": "application/json" } }),\n    jwksCache: new Map()
+    fetchImpl: async () => new Response(JSON.stringify(signed.jwks), { status: 200, headers: { "content-type": "application/json" } }),
+    jwksCache: new Map()
   });
   assert.equal(verified.runId, "12345");
   const jwksWithoutOptionalUse = { keys: signed.jwks.keys.map(({ use, ...key }) => key) };
   const verifiedWithoutUse = await verifyGitHubRunnerToken(signed.token, {
     crypto: webcrypto,
     nowSeconds: now,
-    fetchImpl: async () => new Response(JSON.stringify(jwksWithoutOptionalUse), { status: 200 }),\n    jwksCache: new Map()
+    fetchImpl: async () => new Response(JSON.stringify(jwksWithoutOptionalUse), { status: 200 }),
+    jwksCache: new Map()
   });
   assert.equal(verifiedWithoutUse.runId, "12345");
   const parts = signed.token.split(".");
