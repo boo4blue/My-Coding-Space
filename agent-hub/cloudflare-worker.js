@@ -6,12 +6,14 @@ import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile } from "./telegram-storage.mjs";
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
+import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
 const WORKFLOW_DAILY_STEP_BUDGET = 2700;
 const KV_SAFE_DAILY_SCHEDULED_RUNS = 40;
+const analysisStorage = createAnalysisStorageAdapter({ getFileRecord: getTelegramFileRecord, downloadFile: downloadTelegramFile });
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: {
@@ -76,12 +78,12 @@ async function handleAnalysisRunnerRequest(request, env) {
     const [, id, action] = route;
     if (action === "dataset" && request.method === "GET") {
       const job = await getAnalysisJobForRunner(env, id, identity);
-      const file = await getTelegramFileRecord(env, job.dataset.fileId);
+      const file = await analysisStorage.getDataset(env, job.dataset.fileId);
       if (file.filename !== job.dataset.filename || file.size !== job.dataset.size) {
         return json({ error: "Stored dataset metadata changed after job creation." }, 409);
       }
-      const downloaded = await downloadTelegramFile(job.dataset.fileId, env);
-      if (!downloaded.ok) return json({ error: "The private dataset could not be retrieved from Telegram." }, downloaded.status);
+      const downloaded = await analysisStorage.downloadDataset(env, job.dataset.fileId);
+      if (!downloaded.ok) return json({ error: "The private dataset could not be retrieved from Onion Core storage." }, downloaded.status);
       return new Response(downloaded.body, {
         status: 200,
         headers: {
@@ -459,7 +461,7 @@ async function handle(request, env) {
     telegramStatus:async()=>telegramStatus(env),
     telegramListFiles:async({query,limit})=>listTelegramFiles(env,query||"",limit||50),
     telegramReadTextFile:async({id})=>readTelegramTextFile(env,id),
-    analysisSubmitJob:async(args)=>{const file=await getTelegramFileRecord(env,args.file_id);return createAnalysisJob(env,args,file);},
+    analysisSubmitJob:async(args)=>{const file=await analysisStorage.getDataset(env,args.file_id);return createAnalysisJob(env,args,file);},
     analysisGetJob:async({job_id})=>{const job=await getAnalysisJob(env,job_id);if(!job)throw new Error("Analysis job was not found or has expired.");return job;},
     browserStatus:async()=>browserStatus(env),
     browserOpen:async(args)=>browserOpen(env,args),
