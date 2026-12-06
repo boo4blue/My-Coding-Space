@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  browserOpen, browserStatus, browserNavigate, browserInspect,
+  browserOpen, browserStatus, browserNavigate, browserInspect, browserScreenshot,
   browserClickLink, browserFill, browserClose
 } from './browser-automation.mjs';
 
@@ -23,7 +23,8 @@ function mockEnv() {
           'cf-browser-session-id': 'session-123',
           'cf-browser-target-id': 'target-456'
         };
-        return new Response(JSON.stringify({ success: true, result: { title: 'Example Domain', url: 'https://example.com/' } }), { status: 200, headers });
+        const result = code.includes('page.screenshot') ? { data: 'aGVsbG8=', mimeType: 'image/jpeg', title: 'Example Domain', url: 'https://example.com/', bytes: 5 } : { title: 'Example Domain', url: 'https://example.com/' };
+        return new Response(JSON.stringify({ success: true, result }), { status: 200, headers });
       },
       getLiveView: async () => ({ devtoolsFrontendUrl: 'https://live.browser.run/inspector?token=private' }),
       getSession: async () => ({ sessionId: 'session-123' }),
@@ -98,4 +99,14 @@ test('browser_open accepts only bounded public hostname patterns in allow_domain
   await assert.rejects(() => browserOpen(env, { url: 'https://example.com', allow_domains: ['https://evil.example'] }));
   await assert.rejects(() => browserOpen(env, { url: 'https://example.com', allow_domains: ['127.0.0.1'] }));
   await assert.rejects(() => browserOpen(env, { url: 'https://example.com', allow_domains: Array(21).fill('example.org') }));
+});
+
+test('browserScreenshot captures a bounded image from the active session', async () => {
+  const { env, calls } = mockEnv();
+  await browserOpen(env, { url: 'https://example.com' });
+  const screenshot = await browserScreenshot(env);
+  assert.equal(screenshot.data, 'aGVsbG8=');
+  assert.equal(screenshot.mimeType, 'image/jpeg');
+  assert.equal(screenshot.title, 'Example Domain');
+  assert.ok(calls.at(-1).code.includes('page.screenshot'));
 });
