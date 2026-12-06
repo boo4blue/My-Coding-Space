@@ -1,0 +1,85 @@
+name: Cloud Analysis Runner Check
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/local-data-analysis-toolkit
+    paths:
+      - "agent-hub/local-analysis/**"
+      - ".github/workflows/cloud-analysis-runner.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-analysis-runner-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runner-check:
+    # Public-repository standard GitHub-hosted runners do not consume paid minutes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agent-hub/local-analysis
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install analysis dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Run automated tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Verify CLI against generated, non-sensitive sample data
+        run: |
+          python - <<'PY'
+          import csv
+          import json
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          with tempfile.TemporaryDirectory() as folder:
+              source = Path(folder) / "runner-smoke.csv"
+              with source.open("w", newline="", encoding="utf-8") as stream:
+                  writer = csv.DictWriter(stream, fieldnames=["region", "sales"])
+                  writer.writeheader()
+                  writer.writerows([
+                      {"region": "north", "sales": 12},
+                      {"region": "south", "sales": 18},
+                      {"region": "north", "sales": 20},
+                  ])
+              result = subprocess.run(
+                  [sys.executable, "analysis_cli.py", "inspect", str(source), "--rows", "2"],
+                  check=True, capture_output=True, text=True,
+              )
+              report = json.loads(result.stdout)
+              assert report["ok"] is True
+              assert report["row_count"] == 3
+              assert report["column_count"] == 2
+              print("Generated sample dataset inspection: PASS")
+          PY
+
+      - name: Record runner capacity (no secrets or dataset contents)
+        run: |
+          {
+            echo "## Cloud runner verification"
+            echo "- Runner image: $ImageOS / $ImageVersion"
+            echo "- Python: $(python --version)"
+            echo "- Logical CPUs: $(nproc)"
+            echo "- RAM (reported by Linux): $(awk '/MemTotal/ {printf \"%.1f GiB\", $2/1024/1024}' /proc/meminfo)"
+            echo "- Workspace free disk: $(df -h . | awk 'NR==2 {print $4}')"
+            echo "- Tests and generated-sample smoke test passed."
+            echo "- No user dataset, query result, secret, or analysis artifact was uploaded."
+          } >> "$GITHUB_STEP_SUMMARY"
