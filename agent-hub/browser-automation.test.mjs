@@ -63,7 +63,7 @@ test('browser actions reuse the same session and do not expose typed field value
   await browserNavigate(env, { url: 'https://example.org' });
   await browserClickLink(env, { name: 'Documentation' });
   const fill = await browserFill(env, { selector: 'input[name="q"]', value: 'private input value' });
-  assert.equal(fill.submitted, false);
+  assert.equal(fill.submitCalled, false);
   assert.equal(fill.filled, true);
   assert.ok(calls.slice(1).every(call => call.options.sessionId === 'session-123'));
   assert.equal(fill.note.includes('private input value'), false);
