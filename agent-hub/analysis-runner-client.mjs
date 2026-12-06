@@ -80,7 +80,7 @@ async function main() {
       timeout: 10 * 60 * 1000,
       maxBuffer: 2 * 1024 * 1024,
       windowsHide: true,
-      env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONDONTWRITEBYTECODE: "1" }
+      env: { PATH: process.env.PATH, HOME: tempDirectory, TMPDIR: tempDirectory, TEMP: tempDirectory, TMP: tempDirectory, PYTHONUNBUFFERED: "1", PYTHONDONTWRITEBYTECODE: "1" }
     });
     if (execution.error) throw new Error("The analysis process could not complete within its resource limits.");
     let result;
