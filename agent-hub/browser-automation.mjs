@@ -206,6 +206,30 @@ export async function browserInspect(env) {
   })`);
 }
 
+export async function browserScreenshot(env) {
+  const session = await activeSession(env);
+  if (!session) throw new Error("No active browser session. Open a page first.");
+  const result = await runInSession(env, session, `async ({ page }) => {
+    const bytes = await page.screenshot({ type: "jpeg", quality: 50, fullPage: false });
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    return {
+      data: btoa(binary),
+      mimeType: "image/jpeg",
+      title: await page.title(),
+      url: page.url(),
+      bytes: bytes.length
+    };
+  }`);
+  if (!result || typeof result.data !== "string" || result.data.length > 700000) {
+    throw new Error("The screenshot was empty or exceeded the 500 KiB image limit.");
+  }
+  return { data: result.data, mimeType: "image/jpeg", title: result.title || "", url: result.url || session.url, bytes: result.bytes || 0 };
+}
+
+
 export async function browserClickLink(env, input) {
   const session = await activeSession(env);
   if (!session) throw new Error("No active browser session. Open a page first.");
