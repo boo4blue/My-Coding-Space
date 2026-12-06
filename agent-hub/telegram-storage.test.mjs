@@ -62,13 +62,13 @@ test('channel discovery requires the exact private channel and administrator pos
   const env = makeEnv();
   const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async url => {
+  globalThis.fetch = async (url, options = {}) => {
     const method = String(url).split('/').pop();
     let result;
     if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
     else if (method === 'getWebhookInfo') result = { url: '' };
     else if (method === 'getUpdates') {
-      const requestBody = JSON.parse(arguments[1]?.body || "{}");
+      const requestBody = JSON.parse(options.body || "{}");
       assert.equal(requestBody.timeout, 15);
       assert.deepEqual(requestBody.allowed_updates, ["channel_post", "edited_channel_post"]);
       result = [{
