@@ -127,6 +127,13 @@ const tools = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ];
+function isIpAddress(host) {
+  if (host.includes(':')) return true;
+  const parts = host.split('.');
+  if (parts.length === 4 && parts.every(part => part.length > 0 && [...part].every(char => char >= '0' && char <= '9') && Number(part) <= 255)) return true;
+  try { return new URL('http://' + host).hostname !== host; } catch { return false; }
+}
+
 function validateBrowserUrl(value) {
   if (typeof value !== 'string' || value.length > 2048) throw new Error('Provide a valid URL.');
   let url;
@@ -135,7 +142,7 @@ function validateBrowserUrl(value) {
   if (url.username || url.password) throw new Error('URLs containing embedded credentials are blocked.');
   const host = url.hostname.toLowerCase();
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.test')) throw new Error('Local and internal hostnames are blocked.');
-  if (/^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(host) || host.includes(':')) throw new Error('Direct IP-address navigation is blocked.');
+  if (isIpAddress(host)) throw new Error('Direct IP-address navigation is blocked.');
   return url.toString();
 }
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
