@@ -26,7 +26,7 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {
 async function handleAnalysisRunnerRequest(request, env) {
   const url = new URL(request.url);
   const auth = request.headers.get("authorization") || "";
-  const match = auth.match(/^Bearer\\s+(.+)$/i);
+  const match = auth.match(/^Bearer\s+(.+)$/i);
   if (!match) return json({ error: "Runner authentication is required." }, 401);
   let identity;
   try { identity = await verifyGitHubRunnerToken(match[1]); }
@@ -37,7 +37,7 @@ async function handleAnalysisRunnerRequest(request, env) {
       const job = await claimNextAnalysisJob(env, identity);
       return json({ job });
     }
-    const route = url.pathname.match(/^\\/api\\/analysis\\/runner\\/jobs\\/([a-f0-9-]{36})\\/(dataset|result|fail)$/i);
+    const route = url.pathname.match(/^\/api\/analysis\/runner\/jobs\/([a-f0-9-]{36})\/(dataset|result|fail)$/i);
     if (!route) return json({ error: "Not found." }, 404);
     const [, id, action] = route;
     if (action === "dataset" && request.method === "GET") {
