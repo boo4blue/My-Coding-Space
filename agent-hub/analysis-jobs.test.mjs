@@ -67,6 +67,11 @@ test("claims oldest queued job and binds it to a single runner attempt", async (
   assert.equal(duplicateClaim.id, first.id);
   assert.equal((await getAnalysisJob(env, second.id, { now: fixedNow + 2000 })).status, "queued");
   await assert.rejects(() => getAnalysisJobForRunner(env, first.id, { ...runner, runId: "other" }, { now: fixedNow + 3000 }));
+  const retryRunner = { runId: "991123", runAttempt: 1, actor: "boo4blue" };
+  const reclaimed = await claimNextAnalysisJob(env, retryRunner, { now: fixedNow + 20 * 60 * 1000 });
+  assert.equal(reclaimed.id, first.id);
+  assert.equal(reclaimed.runner.runId, retryRunner.runId);
+  await assert.rejects(() => getAnalysisJobForRunner(env, first.id, runner, { now: fixedNow + 20 * 60 * 1000 }));
 });
 
 test("stores bounded results and makes them visible only through the app-side job lookup", async () => {
