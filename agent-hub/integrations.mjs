@@ -200,14 +200,14 @@ export async function githubListRepositoryContents(env, input = {}) {
 function redactGitHubSecrets(value) {
   let redacted = false;
   const patterns = [
-    /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
-    /\\bgithub_pat_[A-Za-z0-9_]{20,}\\b/g,
-    /\\bgh[pousr]_[A-Za-z0-9_]{20,}\\b/g,
-    /\\bAIza[0-9A-Za-z_-]{20,}\\b/g,
-    /\\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\\b/g,
-    /\\bntn_[A-Za-z0-9_-]{20,}\\b/g,
-    /\\b\\d{5,}:[A-Za-z0-9_-]{20,}\\b/g,
-    /\\bAKIA[0-9A-Z]{16}\\b/g
+    /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
+    /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+    /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g,
+    /\bAIza[0-9A-Za-z_-]{20,}\b/g,
+    /\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b/g,
+    /\bntn_[A-Za-z0-9_-]{20,}\b/g,
+    /\b\d{5,}:[A-Za-z0-9_-]{20,}\b/g,
+    /\bAKIA[0-9A-Z]{16}\b/g
   ];
   let output = value;
   for (const pattern of patterns) {
@@ -224,7 +224,7 @@ export async function githubGetFileContents(env, input = {}) {
   const size = Number(data.size || 0);
   if (size > 100 * 1024) throw new Error("Repository file reads are limited to 100 KiB.");
   if (data.encoding !== "base64" || typeof data.content !== "string") throw new Error("GitHub did not return supported text-file content.");
-  const binary = atob(data.content.replace(/\\s/g, ""));
+  const binary = atob(data.content.replace(/\s/g, ""));
   const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
   if (bytes.some(byte => byte === 0)) throw new Error("Binary repository files are not returned.");
   let decoded;
