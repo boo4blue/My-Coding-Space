@@ -266,7 +266,7 @@ export export async function getTelegramFileRecord(env, id) {
   };
 }
 
-async function downloadTelegramFile(id, env) {
+export async function downloadTelegramFile(id, env) {
   const token = await readTelegramToken(env);
   if (!token) return json({ error: "Telegram bot is not connected." }, 409);
   const raw = await env.VAULT.get("telegram:file:" + id);
