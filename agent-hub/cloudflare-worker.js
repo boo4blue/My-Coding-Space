@@ -534,10 +534,10 @@ function cronIndexEntries(jobs){
   return jobs.map(job=>({id:job.id,cron:job.cron,enabled:job.enabled===true}));
 }
 async function markCronIndexDirty(env){
-  await env.VAULT.put("cron:jobs:index_dirty","1",{expirationTtl:900});
+  await env.VAULT.put("cron:jobs:index_dirty","1",{expirationTtl:1800});
 }
 async function writeCronIndex(env,jobs){
-  await env.VAULT.put("cron:jobs:index",JSON.stringify({updatedAt:Date.now(),jobs:cronIndexEntries(jobs)}),{expirationTtl:600});
+  await env.VAULT.put("cron:jobs:index",JSON.stringify({updatedAt:Date.now(),jobs:cronIndexEntries(jobs)}),{expirationTtl:900});
   const dirty=await env.VAULT.get("cron:jobs:index_dirty");
   if(dirty)await env.VAULT.delete("cron:jobs:index_dirty");
 }
@@ -624,7 +624,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
 }
 async function recordCronTick(controller,env){
   const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.4"};
-  if(new Date(tick.scheduledTime).getUTCMinutes()%5!==0)return;
+  if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");
   if(lastError)await env.VAULT.delete("system:cron:last_error");
