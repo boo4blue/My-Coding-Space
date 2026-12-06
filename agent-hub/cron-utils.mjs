@@ -43,3 +43,18 @@ export function cronNext(expression,from=new Date()){
   for(let i=0;i<527040;i++){const candidate=new Date(start.getTime()+i*60000);if(cronMatches(expression,candidate))return candidate;}
   return null;
 }
+
+export function cronMaxDailyRuns(expression) {
+  const fields = parseCron(expression);
+  // Conservative upper bound on an active day: day/month restrictions can
+  // reduce the number of active days, but never increase this per-day count.
+  return fields[0].size * fields[1].size;
+}
+
+export function estimateWorkflowStepsPerDay(jobs) {
+  if (!Array.isArray(jobs)) throw new Error("Jobs must be an array.");
+  return jobs.reduce((total, job) => {
+    if (!job?.enabled) return total;
+    return total + cronMaxDailyRuns(job.cron);
+  }, 0);
+}
