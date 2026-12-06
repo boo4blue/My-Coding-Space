@@ -342,7 +342,7 @@ main{max-width:820px;margin:auto;padding:28px 16px 60px}.top{display:flex;justif
 </main>
 <script>
 const $=id=>document.getElementById(id);
-let token=localStorage.getItem("agent_hub_token")||"";
+const recoveryMatch=location.hash.match(/^#access=([A-Za-z0-9_-]+)$/);if(recoveryMatch){localStorage.setItem("agent_hub_token",recoveryMatch[1]);history.replaceState(null,"",location.pathname+location.search);}\nlet token=localStorage.getItem("agent_hub_token")||"";
 function auth(){return {"Authorization":"Bearer "+token};}
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const type=r.headers.get("content-type")||"";const d=type.includes("application/json")?await r.json().catch(()=>({error:"Invalid response"})):null;if(!r.ok)throw new Error(d?.error||"Request failed ("+r.status+").");return d;}
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
