@@ -31,6 +31,33 @@ const tools = [
     }
   },
   {
+    name: 'analysis_submit_job',
+    title: 'Submit a private dataset analysis job',
+    description: 'Queue an inspect, sample, or restricted read-only SQL analysis of a file already stored in your private Telegram Cloud Vault. The dataset is streamed directly to a temporary GitHub-hosted runner; it is not uploaded to the public repository or saved as a workflow artifact. Jobs and results expire after 24 hours.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        file_id: { type: 'string', minLength: 36, maxLength: 36 },
+        mode: { type: 'string', enum: ['inspect', 'sample', 'query'], default: 'inspect' },
+        sql: { type: 'string', maxLength: 4000 },
+        limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 }
+      },
+      required: ['file_id'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'analysis_get_job',
+    title: 'Get private dataset analysis result',
+    description: 'Read the status and, when finished, private result for one analysis job created by this Agent Hub. Job IDs are private to your authenticated workspace.',
+    inputSchema: {
+      type: 'object',
+      properties: { job_id: { type: 'string', minLength: 36, maxLength: 36 } },
+      required: ['job_id'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'get_hub_status',
     title: 'Get AI Agent Hub status',
     description: 'List available providers and whether optional provider credentials are configured. Never returns credential values.',
@@ -292,6 +319,20 @@ export async function handleMcp(request, deps) {
         if (query.length > 200) throw new Error('Search query is too long.');
         const limit = Math.max(1, Math.min(50, Number(args.limit) || 20));
         const result = await deps.telegramListFiles({ query, limit });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'analysis_submit_job') {
+        const fileId = typeof args.file_id === 'string' ? args.file_id.trim() : '';
+        if (!/^[a-f0-9-]{36}$/i.test(fileId)) throw new Error('A valid Telegram Cloud Vault file ID is required.');
+        const mode = args.mode || 'inspect';
+        if (!['inspect', 'sample', 'query'].includes(mode)) throw new Error('Unsupported analysis mode.');
+        const result = await deps.analysisSubmitJob({ file_id: fileId, mode, sql: args.sql, limit: args.limit });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'analysis_get_job') {
+        const jobId = typeof args.job_id === 'string' ? args.job_id.trim() : '';
+        if (!/^[a-f0-9-]{36}$/i.test(jobId)) throw new Error('A valid analysis job ID is required.');
+        const result = await deps.analysisGetJob({ job_id: jobId });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'get_hub_status') {
