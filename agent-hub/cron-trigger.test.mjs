@@ -31,7 +31,7 @@ test('cron status never returns secrets or provider credentials', () => {
   assert.doesNotMatch(route[1], /cannot browse or invoke external connectors/);
 });
 
-import { parseCron, cronMatches, cronNext } from './cron-utils.mjs';
+import { parseCron, cronMatches, cronNext, cronMaxDailyRuns, estimateWorkflowStepsPerDay } from './cron-utils.mjs';
 
 test('cron parser accepts wildcards, lists, ranges and steps', () => {
   assert.equal(parseCron('*/15 9-17 * * 1-5').length, 5);
@@ -92,4 +92,26 @@ test('Wrangler metadata registers the Workflow and Browser Run bindings safely',
     concurrency: { limit: 10 },
     default_retention: { success_retention: '3 days', error_retention: '3 days' }
   });
+});
+
+test('daily Workflow step estimate is a conservative upper bound and ignores disabled jobs', () => {
+  assert.equal(cronMaxDailyRuns('* * * * *'), 1440);
+  assert.equal(cronMaxDailyRuns('0 * * * *'), 24);
+  assert.equal(cronMaxDailyRuns('0 9 * * 1'), 1);
+  assert.equal(cronMaxDailyRuns('*/5 * * * 1'), 288);
+  assert.equal(estimateWorkflowStepsPerDay([
+    { enabled: true, cron: '0 9 * * 1' },
+    { enabled: true, cron: '0 * * * *' },
+    { enabled: false, cron: '* * * * *' }
+  ]), 25);
+});
+
+test('Worker enforces a daily Workflow budget before dispatching or enabling jobs', () => {
+  assert.match(source, /WORKFLOW_DAILY_STEP_BUDGET = 2700/);
+  assert.match(source, /function getWorkflowStepBudget\(jobs\)/);
+  assert.match(source, /if\(budget\.exceeded\)return json\(\{error:workflowBudgetError\(budget\),workflowBudget:budget\},409\)/);
+  assert.match(source, /if\(body\.enabled&&!job\.enabled&&budget\.exceeded\)/);
+  assert.ok(source.indexOf('if(budget.exceeded){') < source.indexOf('await workflow.create('));
+  assert.match(source, /system:cron:last_error/);
+  assert.match(source, /workflowBudget:getWorkflowStepBudget\(storedJobs\)/);
 });
