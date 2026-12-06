@@ -33,7 +33,7 @@ The provider registry includes free model IDs, key-creation links, source links 
 - The authenticated dashboard includes Scheduled AI jobs. The API supports `GET/POST /api/cron/jobs`, `PATCH/DELETE /api/cron/jobs/:id`, `POST /api/cron/jobs/:id/run`, and `GET /api/cron/jobs/:id/history`. Jobs are private, limited to 25, and prompts are limited to 4,000 characters. Execution history expires after 30 days.
 - Cron expressions use five fields and UTC. Supported syntax includes `*`, lists, ranges, and `/step`. Day-of-month and day-of-week use standard cron OR semantics when both are restricted.
 - Job runs are model inference only. The Worker cannot browse the web, use ChatGPT connectors, access a user's browser, modify external accounts, or perform arbitrary code execution. Use ChatGPT Automations for tasks requiring those capabilities.
-- The public `GET /api/cron/status` endpoint reports scheduler heartbeat only; it does not expose job definitions or execution history. Three recurring review jobs are currently configured in the private vault; their prompts run through AI inference only. Confirm current enabled state in the authenticated dashboard before relying on any run.
+- The public read-only `GET /api/cron/status` endpoint reports scheduler heartbeat plus aggregate job counts (total, enabled, and maximum); it does not expose job definitions, prompts, credentials, or execution history. Scheduled jobs run AI inference only and cannot browse or invoke external connectors. The scheduler currently enforces a 25-job cap and 4,000-character prompt cap.
 
 ## Credential import
 
