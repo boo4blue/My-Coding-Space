@@ -13,6 +13,7 @@ test("private runner client parses and uses a temporary isolated workspace", asy
   const source = await readFile(clientPath, "utf8");
   assert.match(source, /ACTIONS_ID_TOKEN_REQUEST_URL/);
   assert.match(source, /mkdtemp/);
+  assert.match(source, /readLimitedResponse/);
   assert.match(source, /finally/);
   assert.match(source, /rm\(tempDirectory/);
   assert.doesNotMatch(source, /upload-artifact|actions\/upload-artifact/);
