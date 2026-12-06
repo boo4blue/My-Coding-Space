@@ -103,7 +103,7 @@ Node.js 20+ is required. Run `npm test` for the registry, routing, MCP and acces
     "concurrency": { "limit": 100 },
     "default_retention": {
       "success_retention": "3 days",
-      "error_retention": "7 days"
+      "error_retention": "3 days"
     }
   }
 }
