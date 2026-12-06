@@ -1,61 +1,53 @@
-# Local Data Analysis Toolkit
+# Cloud-Runner Data Analysis Toolkit
 
-A local Python + DuckDB analysis utility intended to run on Blaze's Windows PC through the connected Desktop Commander tools. It avoids ChatGPT Advanced Data Analysis session quotas and per-analysis API charges. It is not unlimited hardware: CPU, RAM, disk, and computer availability remain natural limits.
+This toolkit is being adapted to run on temporary GitHub-hosted Actions runners, so it can be operated from a phone without a personal computer.
 
-## Features in this first build
+## Current verified scope
 
-- Profile CSV, TSV, TXT, Parquet, JSON, JSONL/NDJSON, XLSX and XLSM files.
-- Report row/column counts, inferred types, null counts, approximate distinct counts, numeric min/max/average, and a sample.
-- Run read-only SQL against the selected file under the table name data.
-- Save JSON results to a new file instead of flooding the tool response.
-- DuckDB uses two threads, a configurable 1 GB memory cap by default, and a dedicated local spill directory. CI checks Python 3.12 and 3.14.
-- Excel files are streamed from the workbook in batches; their values are loaded into the in-memory DuckDB table as text.
-- SQL safety mode limits DuckDB file access to the selected source file and its dedicated temporary spill directory. Mutating statements, external file functions, joins and additional FROM sources are rejected.
+- DuckDB-based profiling and read-only SQL for CSV, TSV, TXT, Parquet, JSON, JSONL/NDJSON, XLSX and XLSM.
+- Memory-capped query execution and restricted source-file access in the CLI.
+- Automated tests on Python 3.12 and 3.14.
+- A manual/push-triggered **runner check** that tests the CLI on a temporary Ubuntu GitHub-hosted runner and reports CPU, RAM and free disk capacity.
+- The runner check creates its own synthetic CSV in a temporary directory. It does not process user files, upload data, or publish analysis results.
 
-## Install (Windows PowerShell)
+## Important: this is not yet a private remote analysis service
 
-Clone only this folder from the feature branch:
+The repository is public. GitHub Actions logs, workflow metadata and artifacts in a public repository must be treated as public. **Do not commit private datasets, put private data in workflow inputs, or publish confidential query results here.** This workflow intentionally does not accept user data or upload result artifacts.
 
-    git clone --depth 1 --filter=blob:none --sparse -b feature/local-data-analysis-toolkit https://github.com/boo4blue/My-Coding-Space.git
-    cd My-Coding-Space
-    git sparse-checkout set agent-hub/local-analysis
-    cd agent-hub/local-analysis
-    .\\install.ps1
+A safe private-data workflow still needs a private upload/dispatch channel and a protected result-delivery path. That integration is not implemented yet. Do not treat a successful runner check as proof that private uploads or ChatGPT-to-runner job dispatch work.
 
-Or run the commands manually from this folder:
+## Free-only policy
 
-    py -3 -m venv .venv
-    .\.venv\Scripts\python.exe -m pip install --upgrade pip
-    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-    .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+- Use only standard GitHub-hosted runners for this public repository.
+- No self-hosted runner that requires a computer to remain online.
+- No paid APIs, paid hosting, paid runner labels, or billing changes.
+- Jobs have a 15-minute hard timeout and cancel superseded runs.
+- If GitHub changes the free allowance or a workflow would require paid compute, stop rather than enabling billing.
 
-## Usage
+GitHub's free allowance and runner policy can change. A public repository currently uses standard GitHub-hosted runner minutes without consuming the private-repository monthly minute allowance, but this does not mean compute is unlimited. Concurrency, runtime, platform policy and abuse controls still apply.
 
-    .\.venv\Scripts\python.exe analysis_cli.py inspect "C:\Data\large.csv" --rows 12
-    .\.venv\Scripts\python.exe analysis_cli.py sample "C:\Data\large.parquet" --rows 50
-    .\.venv\Scripts\python.exe analysis_cli.py query "C:\Data\sales.csv" --sql "SELECT region, SUM(amount) AS total FROM data GROUP BY region ORDER BY total DESC" --limit 1000
+## CLI usage
 
-Save results to a new file (the command refuses to overwrite an existing file):
-
-    .\.venv\Scripts\python.exe analysis_cli.py inspect "C:\Data\large.csv" --output "C:\Data\large-profile.json"
+```bash
+python analysis_cli.py inspect sample.csv --rows 12
+python analysis_cli.py sample sample.parquet --rows 50
+python analysis_cli.py query sales.csv --sql "SELECT region, SUM(amount) AS total FROM data GROUP BY region ORDER BY total DESC"
+```
 
 Excel worksheet selection:
 
-    .\.venv\Scripts\python.exe analysis_cli.py inspect "C:\Data\report.xlsx" --sheet "January"
+```bash
+python analysis_cli.py inspect report.xlsx --sheet "January"
+```
 
-Set a lower or higher memory budget when appropriate:
+## Security boundaries
 
-    .\.venv\Scripts\python.exe analysis_cli.py --memory-limit 2GB inspect "C:\Data\large.parquet"
+- SQL mode permits one SELECT statement against the supplied `data` view.
+- Joins, nested sources, external file functions and mutating statements are blocked.
+- DuckDB external access is disabled after the source view is created.
+- The CLI is not an arbitrary Python execution sandbox.
+- Only analyze files you are authorized to use.
 
-## Current boundaries
+## Next engineering milestone
 
-- No arbitrary Python code execution or AI API calls.
-- No automatic network access from DuckDB queries.
-- Result rows are capped at 5,000 per query response; use --output to keep the response compact. The analysis itself runs locally.
-- Excel cells are currently coerced to text; type inference and formula recalculation are not implemented.
-- No persistent database, background daemon, MCP server or ChatGPT connector is included yet. The initial execution path is the local CLI invoked by Desktop Commander once the PC is connected.
-- No automatic installation is performed. The PC is currently not connected to Desktop Commander, so installation and real local execution remain pending.
-
-## Security
-
-Only point the tool at files you intend to analyze. The CLI does not upload source files. Query mode is read-only and restricts DuckDB's allowed paths. Do not put passwords, API keys or private tokens in dataset files intended for analysis.
+Implement authenticated private job intake and private result retrieval, then expose it to ChatGPT through a private connector. That requires an explicit, protected credential handoff and a test with a non-sensitive sample before real private datasets are enabled.
