@@ -26,7 +26,7 @@ async function listAllJobKeys(env) {
 }
 
 function runnerClaimKey(identity) {
-  if (!/^\\d+$/.test(String(identity?.runId || "")) ||
+  if (!/^\d+$/.test(String(identity?.runId || "")) ||
       !Number.isSafeInteger(Number(identity?.runAttempt)) || Number(identity.runAttempt) < 1) {
     throw new Error("A valid GitHub workflow run identity is required.");
   }
