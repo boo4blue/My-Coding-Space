@@ -251,7 +251,7 @@ async function uploadTelegramFile(request, env) {
   }, 201);
 }
 
-export export async function getTelegramFileRecord(env, id) {
+export async function getTelegramFileRecord(env, id) {
   if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error("A valid Telegram vault file ID is required.");
   const channel = await channelDetails(env);
   if (!channel) throw new Error("Connect and verify the Telegram storage channel first.");
