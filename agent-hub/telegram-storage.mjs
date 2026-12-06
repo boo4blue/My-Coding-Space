@@ -384,11 +384,37 @@ async function downloadFile(file){
   const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=file.filename;document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
  }catch(e){$("uploadMsg").textContent=e.message;}
 }
-$("unlock").onclick=async()=>{
- token=$("workspaceToken").value.trim();
- try{await api("/api/telegram/status");localStorage.setItem("agent_hub_token",token);showApp();await refreshStatus();}
- catch(e){$("loginMsg").textContent=e.message;}
-};
+async function unlockWorkspace(){
+ const entered=$("workspaceToken").value.trim();
+ if(!entered){
+  $("loginMsg").textContent="No workspace token is available here. First unlock AI Agent Hub in this same browser, then reopen this page. Or paste your existing workspace token.";
+  $("workspaceToken").focus();
+  return;
+ }
+ token=entered;
+ const button=$("unlock");
+ button.disabled=true;
+ button.textContent="Checking…";
+ $("loginMsg").textContent="Checking workspace access…";
+ try{
+  await api("/api/telegram/status");
+  localStorage.setItem("agent_hub_token",token);
+  showApp();
+  await refreshStatus();
+ }catch(e){
+  $("loginMsg").textContent=e.message+" If you opened this page in a different browser or an in-app browser, open AI Agent Hub in this same browser first.";
+  if(e.message==="Unauthorized."){
+   token="";
+   localStorage.removeItem("agent_hub_token");
+  }
+ }finally{
+  button.disabled=false;
+  button.textContent="Unlock";
+ }
+}
+$("unlock").type="button";
+$("unlock").onclick=unlockWorkspace;
+$("workspaceToken").addEventListener("keydown",event=>{if(event.key==="Enter")unlockWorkspace();});
 $("connect").onclick=async()=>{
  const botToken=$("botToken").value.trim();if(!botToken){$("connectMsg").textContent="Enter the BotFather token.";return;}
  $("connect").disabled=true;
@@ -412,5 +438,5 @@ $("upload").onclick=async()=>{
  catch(e){$("uploadMsg").textContent=e.message;}
  finally{$("upload").disabled=false;}
 };
-if(token){$("workspaceToken").value=token;$("unlock").click();}
+if(token){$("workspaceToken").value=token;unlockWorkspace();}
 </script></body></html>`;
