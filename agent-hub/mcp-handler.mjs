@@ -60,6 +60,71 @@ const tools = [
       required: ['task'],
       additionalProperties: false
     }
+  },
+  {
+    name: 'browser_status',
+    title: 'Check Browser Run session status',
+    description: 'Report whether the private Browser Run session is active and return aggregate usage limits. Never returns browser session IDs.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'browser_open',
+    title: 'Open a page in the private cloud browser',
+    description: 'Open an HTTP or HTTPS page in the private Browser Run session and return a short-lived Live View URL. Treat that URL as a credential. The free Browser Run allowance is limited.',
+    inputSchema: {
+      type: 'object',
+      properties: { url: { type: 'string', minLength: 8, maxLength: 2048 } },
+      required: ['url'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'browser_navigate',
+    title: 'Navigate the active cloud browser',
+    description: 'Navigate the active private browser session to an HTTP or HTTPS URL.',
+    inputSchema: {
+      type: 'object',
+      properties: { url: { type: 'string', minLength: 8, maxLength: 2048 } },
+      required: ['url'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'browser_inspect',
+    title: 'Read the active browser page',
+    description: 'Return the active page title, URL, and visible text. Does not click or submit forms.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'browser_click_link',
+    title: 'Follow a link in the active browser',
+    description: 'Click a visible link by its accessible name. This only targets links, not buttons or form submissions.',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { type: 'string', minLength: 1, maxLength: 200 } },
+      required: ['name'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'browser_fill',
+    title: 'Fill a browser form field without submitting',
+    description: 'Fill one field using a CSS selector. The value is not echoed in the result and the form is never submitted by this tool.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selector: { type: 'string', minLength: 1, maxLength: 300 },
+        value: { type: 'string', maxLength: 4000 }
+      },
+      required: ['selector', 'value'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'browser_close',
+    title: 'Close the private cloud browser session',
+    description: 'Close the active Browser Run session and release its free browser-time allowance.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ];
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -84,7 +149,7 @@ export async function handleMcp(request, deps) {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
       serverInfo: { name: 'free-ai-agent-hub', version: '1.6.3' },
-      instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Provider secrets are never exposed through this server.'
+      instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Browser tools use a private Cloudflare Browser Run session; Live View URLs are credentials. browser_fill never submits forms and browser_click_link only clicks links. Provider secrets are never exposed through this server.'
     } });
   }
   if (message.method === 'ping') return response({ jsonrpc: '2.0', id, result: {} });
@@ -126,6 +191,43 @@ export async function handleMcp(request, deps) {
         if (!task || task.length > 12000) throw new Error('Task must contain between 1 and 12,000 characters.');
         if (!['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'sambanova', 'nvidia', 'openrouter'].includes(provider)) throw new Error('Unsupported provider.');
         const result = await deps.runAgents({ task, provider });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'browser_status') {
+        const result = await deps.browserStatus();
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'browser_open') {
+        const url = typeof args.url === 'string' ? args.url.trim() : '';
+        if (!url || url.length > 2048) throw new Error('A valid URL is required.');
+        const result = await deps.browserOpen({ url });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'browser_navigate') {
+        const url = typeof args.url === 'string' ? args.url.trim() : '';
+        if (!url || url.length > 2048) throw new Error('A valid URL is required.');
+        const result = await deps.browserNavigate({ url });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'browser_inspect') {
+        const result = await deps.browserInspect();
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'browser_click_link') {
+        const name = typeof args.name === 'string' ? args.name.trim() : '';
+        if (!name || name.length > 200) throw new Error('A link name between 1 and 200 characters is required.');
+        const result = await deps.browserClickLink({ name });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'browser_fill') {
+        const selector = typeof args.selector === 'string' ? args.selector.trim() : '';
+        const value = typeof args.value === 'string' ? args.value : '';
+        if (!selector || selector.length > 300 || value.length > 4000) throw new Error('Provide a CSS selector (1–300 characters) and value (up to 4,000 characters).');
+        const result = await deps.browserFill({ selector, value });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'browser_close') {
+        const result = await deps.browserClose();
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       return response({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Unknown tool.' } });
