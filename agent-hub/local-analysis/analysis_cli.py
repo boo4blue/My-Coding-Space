@@ -54,7 +54,7 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
     if ext in {".csv", ".tsv", ".txt"}:
         delim = "\\t" if ext == ".tsv" else ("," if ext == ".csv" else None)
         if delim is None:
-            conn.execute(f"CREATE VIEW data AS SELECT * FROM read_csv_auto({p}, sample_size=-1)")
+            conn.execute(f"CREATE VIEW data AS SELECT * FROM read_csv_auto({p})")
         else:
             conn.execute(f"CREATE VIEW data AS SELECT * FROM read_csv_auto({p}, delim={sql_string(delim)}, sample_size=-1)")
     elif ext == ".parquet":
