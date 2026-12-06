@@ -294,7 +294,7 @@ export async function handleMcp(request, deps) {
     return response({ jsonrpc: '2.0', id, result: {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
-      serverInfo: { name: 'free-ai-agent-hub', version: '1.6.4' },
+      serverInfo: { name: 'free-ai-agent-hub', version: '1.7.0' },
       instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Browser tools use a private Cloudflare Browser Run session; Live View URLs are credentials. browser_fill never submits forms and browser_click_link only clicks links. GitHub and Notion tools are read-only and require separately configured encrypted integration tokens. Provider and integration secrets are never exposed through this server.'
     } });
   }
