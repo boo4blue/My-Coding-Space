@@ -1,5 +1,5 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
-import { browserStatus, browserOpen, browserNavigate, browserInspect, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
+import { browserStatus, browserOpen, browserNavigate, browserInspect, browserScreenshot, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
 import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
 import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
@@ -348,6 +348,7 @@ async function handle(request, env) {
     browserOpen:async(args)=>browserOpen(env,args),
     browserNavigate:async(args)=>browserNavigate(env,args),
     browserInspect:async()=>browserInspect(env),
+    browserScreenshot:async()=>browserScreenshot(env),
     browserClickLink:async(args)=>browserClickLink(env,args),
     browserFill:async(args)=>browserFill(env,args),
     browserClose:async()=>browserClose(env),
