@@ -9,7 +9,7 @@ test('Worker exposes an authenticated cron status endpoint', () => {
   assert.match(source, /url\.pathname===["']\/api\/cron\/status["']/);
   assert.match(source, /system:cron:last_tick/);
   assert.match(source, /jobs:\{total:jobs\.length,enabled:enabledJobs,max:100\}/);
-  assert.match(source, /workflowBudget:getWorkflowStepBudget\(jobs\)/);
+  assert.match(source, /budget:getSchedulerBudget\(jobs\)/);
   assert.match(source, /version:"1.6.4"/);
   assert.ok(source.indexOf('url.pathname==="/api/cron/status"') < source.indexOf('if(!env.APP_ACCESS_TOKEN'), 'status route is public and read-only');
 });
@@ -110,9 +110,20 @@ test('daily Workflow step estimate is a conservative upper bound and ignores dis
 test('Worker enforces a daily Workflow budget before dispatching or enabling jobs', () => {
   assert.match(source, /WORKFLOW_DAILY_STEP_BUDGET = 2700/);
   assert.match(source, /function getWorkflowStepBudget\(jobs\)/);
-  assert.match(source, /if\(budget\.exceeded\)return json\(\{error:workflowBudgetError\(budget\),workflowBudget:budget\},409\)/);
+  assert.match(source, /if\(budget\.exceeded\)return json\(\{error:schedulerBudgetError\(budget\),budget\},409\)/);
   assert.match(source, /if\(body\.enabled&&!job\.enabled&&budget\.exceeded\)/);
   assert.ok(source.indexOf('if(budget.exceeded){') < source.indexOf('await workflow.create('));
   assert.match(source, /system:cron:last_error/);
-  assert.match(source, /workflowBudget:getWorkflowStepBudget\(storedJobs\)/);
+  assert.match(source, /budget:getSchedulerBudget\(storedJobs\)/);
+});
+
+test('KV usage guard keeps the free-tier scheduler below daily write and list limits', () => {
+  assert.match(source, /KV_SAFE_DAILY_SCHEDULED_RUNS = 40/);
+  assert.match(source, /function getKvRunBudget\(jobs\)/);
+  assert.match(source, /function getSchedulerBudget\(jobs\)/);
+  assert.match(source, /async function getCronIndex\(env\)/);
+  assert.match(source, /expirationTtl:600/);
+  assert.match(source, /getCronIndex\(env\)/);
+  assert.match(source, /getUTCMinutes\(\)%5!==0/);
+  assert.match(source, /await writeCronIndex\(env,candidate\)/);
 });
