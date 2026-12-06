@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('./cloudflare-worker.js', import.meta.url), 'utf8');
+const readOnlyAgent = await readFile(new URL('./read-only-agent.mjs', import.meta.url), 'utf8');
 
 test('Worker exposes an authenticated cron status endpoint', () => {
   assert.match(source, /url\.pathname===["']\/api\/cron\/status["']/);
@@ -70,6 +71,6 @@ test('scheduled jobs can opt into bounded read-only GitHub and Notion lookups', 
   assert.match(source, /runToolEnabledJob\(env,job\)/);
   assert.match(source, /useIntegrations:body\?\.useIntegrations===true/);
   assert.match(source, /Allow read-only GitHub and Notion lookups for this job/);
-  assert.match(source, /at most four tool calls/);
-  assert.match(source, /never create, update, delete, merge, deploy/);
+  assert.match(readOnlyAgent, /at most four tool calls/);
+  assert.match(readOnlyAgent, /never create, update, delete, merge, deploy/);
 });
