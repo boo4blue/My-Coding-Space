@@ -34,6 +34,29 @@ async function runnerRequest(pathname, options = {}) {
   return response;
 }
 
+async function readLimitedResponse(response, maxBytes) {
+  const declared = Number(response.headers.get("content-length") || 0);
+  if (declared > maxBytes) throw new Error("The private dataset exceeds the runner download limit.");
+  if (!response.body) throw new Error("The private dataset response was empty.");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error("The private dataset exceeds the runner download limit.");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
 async function reportFailure(jobId, message) {
   try {
     await runnerRequest("/api/analysis/runner/jobs/" + encodeURIComponent(jobId) + "/fail", {
@@ -59,8 +82,8 @@ async function main() {
     const extension = path.extname(job.filename).toLowerCase();
     const datasetPath = path.join(tempDirectory, "dataset" + extension);
     const datasetResponse = await runnerRequest("/api/analysis/runner/jobs/" + encodeURIComponent(job.id) + "/dataset");
-    const bytes = new Uint8Array(await datasetResponse.arrayBuffer());
-    if (bytes.byteLength !== job.size || bytes.byteLength > 20 * 1024 * 1024) {
+    const bytes = await readLimitedResponse(datasetResponse, 20 * 1024 * 1024);
+    if (bytes.byteLength !== job.size) {
       throw new Error("The downloaded dataset size did not match the queued file metadata.");
     }
     await writeFile(datasetPath, bytes, { mode: 0o600 });
