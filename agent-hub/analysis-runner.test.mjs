@@ -71,6 +71,7 @@ test("rejects expired, overlong and future-issued tokens", () => {
   assert.throws(() => validateGitHubRunnerClaims({ ...claims, exp: now }, {}, now), /expired/);
   assert.throws(() => validateGitHubRunnerClaims({ ...claims, exp: now + 3600 }, {}, now), /lifetime/);
   assert.throws(() => validateGitHubRunnerClaims({ ...claims, iat: now + 120 }, {}, now), /issue time/);
+  assert.throws(() => validateGitHubRunnerClaims({ ...claims, nbf: "not-a-time" }, {}, now), /not active/);
 });
 
 test("verifies an RSA-signed GitHub OIDC token and rejects tampering", async () => {
@@ -81,6 +82,13 @@ test("verifies an RSA-signed GitHub OIDC token and rejects tampering", async () 
     fetchImpl: async () => new Response(JSON.stringify(signed.jwks), { status: 200, headers: { "content-type": "application/json" } })
   });
   assert.equal(verified.runId, "12345");
+  const jwksWithoutOptionalUse = { keys: signed.jwks.keys.map(({ use, ...key }) => key) };
+  const verifiedWithoutUse = await verifyGitHubRunnerToken(signed.token, {
+    crypto: webcrypto,
+    nowSeconds: now,
+    fetchImpl: async () => new Response(JSON.stringify(jwksWithoutOptionalUse), { status: 200 })
+  });
+  assert.equal(verifiedWithoutUse.runId, "12345");
   const parts = signed.token.split(".");
   parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
   const tampered = parts.join(".");
