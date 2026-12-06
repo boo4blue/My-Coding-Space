@@ -94,6 +94,21 @@ Node.js 20+ is required. Run `npm test` for the registry, routing, MCP and acces
 ## Browser Run (MCP)
 - The MCP endpoint exposes `browser_status`, `browser_open`, `browser_navigate`, `browser_inspect`, `browser_click_link`, `browser_fill`, and `browser_close`.
 - Add a Browser Run binding to the existing Worker upload metadata: `{"type":"browser_rendering","name":"BROWSER"}`. This is an additive binding; retain existing AI, KV, and secret bindings.
+- Register the Workflow in the same upload metadata under `exports`:
+```json
+{
+  "ScheduledJobWorkflow": {
+    "type": "workflow",
+    "name": "agent-hub-scheduled-job",
+    "concurrency": { "limit": 100 },
+    "default_retention": {
+      "success_retention": "3 days",
+      "error_retention": "7 days"
+    }
+  }
+}
+```
+
 - Browser tools use a single private session stored in the existing KV vault. The Live View URL is short-lived and acts as a credential; do not post or log it.
 - The tool can inspect pages, follow links, and fill fields. It deliberately does not submit forms or click buttons, so the user must review and submit actions in Live View.
 - Workers Free Browser Run includes 10 minutes of browser time per day, 3 concurrent browsers, and one new session every 20 seconds. It is a small interactive browser allowance, not an always-on browser.
