@@ -41,7 +41,7 @@ export function validateGitHubRunnerClaims(claims, expected = {}, nowSeconds = M
   if (!Number.isFinite(Number(claims.iat)) || Number(claims.iat) > nowSeconds + 60 || nowSeconds - Number(claims.iat) > 10 * 60) {
     throw new Error("Runner token issue time is invalid.");
   }
-  if (claims.nbf !== undefined && Number(claims.nbf) > nowSeconds + 60) {
+  if (claims.nbf !== undefined && (!Number.isFinite(Number(claims.nbf)) || Number(claims.nbf) > nowSeconds + 60)) {
     throw new Error("Runner token is not active yet.");
   }
   if (!claims.run_id || !claims.run_attempt || !claims.actor) {
@@ -74,7 +74,7 @@ export async function verifyGitHubRunnerToken(token, options = {}) {
   const response = await fetchImpl(options.jwksUrl || JWKS_URL, { headers: { accept: "application/json" } });
   if (!response.ok) throw new Error("GitHub signing keys could not be retrieved.");
   const jwks = await response.json();
-  const jwk = Array.isArray(jwks.keys) ? jwks.keys.find(key => key.kid === header.kid && key.kty === "RSA" && key.use === "sig") : null;
+  const jwk = Array.isArray(jwks.keys) ? jwks.keys.find(key => key.kid === header.kid && key.kty === "RSA" && (key.use === undefined || key.use === "sig") && (key.alg === undefined || key.alg === "RS256")) : null;
   if (!jwk) throw new Error("GitHub signing key was not found.");
 
   const cryptoApi = options.crypto || crypto;
