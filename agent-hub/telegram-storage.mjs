@@ -169,6 +169,46 @@ export async function discoverTelegramChannel(env) {
   return { connected: true, channelTitle: channel.title, botUsername: channel.botUsername, permission: "administrator with Post Messages" };
 }
 
+
+export function normalizeTelegramChatId(input) {
+  const value = String(input || "").trim();
+  if (!value || value.length > 300) throw new Error("Enter the private channel ID or a message link from that channel.");
+  const privateLink = value.match(/^(?:https?:\\/\\/)?(?:www\\.)?t\\.me\\/c\\/(\\d+)(?:\\/\\d+)?(?:[?#].*)?$/i);
+  if (privateLink) return "-100" + privateLink[1];
+  const publicLink = value.match(/^(?:https?:\\/\\/)?(?:www\\.)?t\\.me\\/([A-Za-z0-9_]{5,32})(?:\\/\\d+)?(?:[?#].*)?$/i);
+  if (publicLink) return "@" + publicLink[1];
+  if (/^-100\\d{6,20}$/.test(value)) return value;
+  if (/^@[A-Za-z0-9_]{5,32}$/.test(value)) return value;
+  throw new Error("That does not look like a Telegram channel ID or message link. Use a -100… ID or a t.me/c/… message link.");
+}
+
+export async function verifyTelegramChannel(env, input) {
+  const token = await readTelegramToken(env);
+  if (!token) throw new Error("Connect the Telegram bot first.");
+  const bot = await botDetails(env);
+  if (!bot) throw new Error("Connect the Telegram bot first.");
+  const chatId = normalizeTelegramChatId(input);
+  const chat = await telegramCall(token, "getChat", { chat_id: chatId });
+  if (chat?.type !== "channel") throw new Error("That Telegram chat is not a channel.");
+  if (chat.title !== "Blaze Cloud Vault") {
+    throw new Error("The channel title returned by Telegram does not match the existing vault name.");
+  }
+  const member = await telegramCall(token, "getChatMember", { chat_id: chat.id, user_id: bot.id });
+  const isAdmin = member?.status === "administrator" || member?.status === "creator";
+  if (!isAdmin || (member?.status !== "creator" && member?.can_post_messages !== true)) {
+    throw new Error("The bot is not verified as a channel administrator with Post Messages permission.");
+  }
+  const channel = {
+    id: String(chat.id),
+    title: chat.title,
+    verifiedAt: new Date().toISOString(),
+    botId: bot.id,
+    botUsername: bot.username || null
+  };
+  await env.VAULT.put("telegram:channel", JSON.stringify(channel));
+  return { connected: true, channelTitle: channel.title, botUsername: channel.botUsername, permission: "administrator with Post Messages" };
+}
+
 function safeFilename(value) {
   const name = String(value || "download.bin").replaceAll(String.fromCharCode(13), "").replaceAll(String.fromCharCode(10), "").replaceAll("/", "_").replaceAll(String.fromCharCode(92), "_").trim();
   return name.slice(0, 180) || "download.bin";
@@ -337,6 +377,12 @@ export async function handleTelegramRequest(request, env) {
     if (url.pathname === "/api/telegram/discover" && request.method === "POST") {
       return json(await discoverTelegramChannel(env));
     }
+    if (url.pathname === "/api/telegram/verify-channel" && request.method === "POST") {
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 4096) return json({ error: "Request too large." }, 413);
+      const body = await request.json().catch(() => null);
+      return json(await verifyTelegramChannel(env, body?.chatId));
+    }
     if (url.pathname === "/api/telegram/files" && request.method === "GET") {
       const result = await listTelegramFiles(env, url.searchParams.get("q") || "", url.searchParams.get("limit") || 100);
       return json(result);
@@ -370,6 +416,7 @@ main{max-width:820px;margin:auto;padding:28px 16px 60px}.top{display:flex;justif
 <section id="login" class="panel"><h2>Unlock your workspace</h2><p class="muted">Use the same private workspace token as the AI Agent Hub. It is stored only in this browser.</p><label for="workspaceToken">Workspace access token</label><input id="workspaceToken" type="password" autocomplete="off"><button id="unlock">Unlock</button><div id="loginMsg" class="message"></div></section>
 <div id="app" class="hidden">
 <section class="panel"><h2>Connection status</h2><div id="status" class="status">Checking connection…</div><div class="row"><button id="refresh" class="secondary">Refresh status</button><button id="discover" class="secondary hidden">Find private channel</button></div><div id="statusMsg" class="message"></div></section>
+<section id="verifyPanel" class="panel hidden"><h2>Verify the existing private channel directly</h2><p class="muted">If automatic discovery cannot see the channel post, paste its private message link or channel ID. This checks the existing bot's access without changing its webhook or sending a new test post.</p><label for="channelId">Private channel ID or message link</label><input id="channelId" inputmode="url" autocomplete="off" placeholder="-100… or https://t.me/c/…/…"><button id="verifyChannel">Verify existing channel</button><div id="verifyMsg" class="message"></div></section>
 <section id="connectPanel" class="panel"><h2>Connect your BotFather bot</h2><p class="muted">Enter the bot token here. It is sent directly to this private Hub over HTTPS, encrypted before storage, and never returned to the browser. Do not paste it into chat.</p><label for="botToken">Telegram bot token</label><input id="botToken" type="password" autocomplete="new-password" placeholder="Paste token from BotFather"><button id="connect">Connect bot securely</button><div id="connectMsg" class="message"></div></section>
 <section id="filesPanel" class="panel hidden"><h2>Files</h2><p class="muted tiny">Bot API limits: up to 50 MB per upload; downloads through the bot are limited to 20 MB.</p><label for="fileInput">Choose a file</label><input id="fileInput" type="file"><label for="caption">Optional note</label><input id="caption" maxlength="1024" placeholder="What is this file?"><button id="upload">Upload to private channel</button><div id="uploadMsg" class="message"></div><div class="row"><button id="reloadFiles" class="secondary">Refresh files</button></div><div id="files" style="margin-top:12px"></div></section>
 </div>
@@ -392,6 +439,7 @@ async function refreshStatus(){
   $("status").append(line,detail);
   $("connectPanel").classList.toggle("hidden",d.configured);
   $("discover").classList.toggle("hidden",!d.configured||d.channelConnected);
+  $("verifyPanel").classList.toggle("hidden",!d.configured||d.channelConnected);
   $("filesPanel").classList.toggle("hidden",!d.channelConnected);
   if(d.channelConnected)await loadFiles();
  }catch(e){$("statusMsg").textContent=e.message;}
@@ -462,6 +510,14 @@ $("discover").onclick=async()=>{
  try{const d=await api("/api/telegram/discover",{method:"POST"});$("statusMsg").textContent="Verified "+d.channelTitle+" · "+d.permission;await refreshStatus();}
  catch(e){$("statusMsg").textContent=e.message;}
  finally{$("discover").disabled=false;}
+};
+$("verifyChannel").onclick=async()=>{
+ const chatId=$("channelId").value.trim();
+ if(!chatId){$("verifyMsg").textContent="Paste the channel ID or a message link first.";return;}
+ $("verifyChannel").disabled=true;
+ try{const d=await api("/api/telegram/verify-channel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chatId})});$("verifyMsg").textContent="Verified "+d.channelTitle+" · "+d.permission;await refreshStatus();}
+ catch(e){$("verifyMsg").textContent=e.message;}
+ finally{$("verifyChannel").disabled=false;}
 };
 $("refresh").onclick=refreshStatus;$("reloadFiles").onclick=loadFiles;
 $("upload").onclick=async()=>{
