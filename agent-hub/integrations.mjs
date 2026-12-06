@@ -131,6 +131,118 @@ export async function githubGetRepository(env, input = {}) {
   };
 }
 
+function safeGitHubPath(value, allowEmpty = false) {
+  if (value === undefined || value === null || value === "") {
+    if (allowEmpty) return "";
+    throw new Error("Provide a repository file path.");
+  }
+  if (typeof value !== "string" || value.length > 512 || value.startsWith("/") || value.includes("\\") || value.includes("\0")) {
+    throw new Error("Repository paths must be relative and no longer than 512 characters.");
+  }
+  const parts = value.split("/");
+  if (parts.some(part => !part || part === "." || part === "..")) throw new Error("Repository path contains an invalid segment.");
+  return parts.join("/");
+}
+
+function safeGitHubRef(value) {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value !== "string" || value.length > 100 || /[\r\n\0]/.test(value)) throw new Error("Git ref must be a valid string up to 100 characters.");
+  return value;
+}
+
+function isSensitiveGitHubPath(value) {
+  const parts = String(value || "").toLowerCase().split("/");
+  const base = parts.at(-1) || "";
+  if (parts.some(part => part === ".env" || part.startsWith(".env."))) return true;
+  if ([".npmrc", ".pypirc", ".netrc", "credentials.json", "service-account.json", "secrets.json", "id_rsa", "id_ed25519"].includes(base)) return true;
+  if (/\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$/i.test(base)) return true;
+  return parts.some(part => /(^|[._-])(secrets?|credentials?|passwords?|tokens?)([._-]|$)/i.test(part));
+}
+
+function githubContentsPath(owner, repo, path, ref) {
+  const safePath = safeGitHubPath(path, true);
+  const safeRef = safeGitHubRef(ref);
+  const suffix = "/contents" + (safePath ? "/" + safePath.split("/").map(encodeURIComponent).join("/") : "");
+  return githubRepoPath(owner, repo, suffix + (safeRef ? "?ref=" + encodeURIComponent(safeRef) : ""));
+}
+
+export async function githubListRepositoryContents(env, input = {}) {
+  const path = safeGitHubPath(input.path, true);
+  const data = await githubRequest(env, githubContentsPath(input.owner, input.repo, path, input.ref));
+  if (!Array.isArray(data)) {
+    return {
+      directory: false,
+      file: {
+        name: data.name,
+        path: data.path,
+        type: data.type,
+        size: Number(data.size || 0),
+        url: data.html_url || null
+      }
+    };
+  }
+  const visible = data.filter(item => !isSensitiveGitHubPath(item.path || item.name));
+  return {
+    directory: true,
+    path,
+    entries: visible.slice(0, 100).map(item => ({
+      name: item.name,
+      path: item.path,
+      type: item.type,
+      size: Number(item.size || 0),
+      url: item.html_url || null
+    })),
+    truncated: visible.length > 100,
+    hiddenSensitiveEntries: data.length - visible.length
+  };
+}
+
+function redactGitHubSecrets(value) {
+  let redacted = false;
+  const patterns = [
+    /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
+    /\\bgithub_pat_[A-Za-z0-9_]{20,}\\b/g,
+    /\\bgh[pousr]_[A-Za-z0-9_]{20,}\\b/g,
+    /\\bAIza[0-9A-Za-z_-]{20,}\\b/g,
+    /\\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\\b/g,
+    /\\bntn_[A-Za-z0-9_-]{20,}\\b/g,
+    /\\b\\d{5,}:[A-Za-z0-9_-]{20,}\\b/g,
+    /\\bAKIA[0-9A-Z]{16}\\b/g
+  ];
+  let output = value;
+  for (const pattern of patterns) {
+    output = output.replace(pattern, () => { redacted = true; return "[REDACTED_SECRET]"; });
+  }
+  return { content: output, redacted };
+}
+
+export async function githubGetFileContents(env, input = {}) {
+  const path = safeGitHubPath(input.path);
+  if (isSensitiveGitHubPath(path)) throw new Error("Reading secret-like repository files is blocked.");
+  const data = await githubRequest(env, githubContentsPath(input.owner, input.repo, path, input.ref));
+  if (Array.isArray(data) || data?.type !== "file") throw new Error("The requested repository path is not a file. Use the directory listing tool.");
+  const size = Number(data.size || 0);
+  if (size > 100 * 1024) throw new Error("Repository file reads are limited to 100 KiB.");
+  if (data.encoding !== "base64" || typeof data.content !== "string") throw new Error("GitHub did not return supported text-file content.");
+  const binary = atob(data.content.replace(/\\s/g, ""));
+  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  if (bytes.some(byte => byte === 0)) throw new Error("Binary repository files are not returned.");
+  let decoded;
+  try { decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { throw new Error("Repository file is not valid UTF-8 text."); }
+  const safe = redactGitHubSecrets(decoded);
+  const maxChars = 12000;
+  return {
+    path: data.path || path,
+    size,
+    sha: data.sha || null,
+    url: data.html_url || null,
+    content: safe.content.slice(0, maxChars),
+    truncated: safe.content.length > maxChars,
+    redacted: safe.redacted
+  };
+}
+
 export async function githubListPullRequests(env, input = {}) {
   const state = ["open", "closed", "all"].includes(input.state) ? input.state : "open";
   const limit = Math.max(1, Math.min(30, Number(input.limit) || 20));
