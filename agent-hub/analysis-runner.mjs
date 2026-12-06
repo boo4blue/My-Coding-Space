@@ -1,6 +1,8 @@
 const ISSUER = "https://token.actions.githubusercontent.com";
 const DEFAULT_AUDIENCE = "https://free-ai-agent-hub.blueblazer82.workers.dev/analysis-runner";
 const JWKS_URL = "https://token.actions.githubusercontent.com/.well-known/jwks";
+const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
+const sharedJwksCache = new Map();
 
 function decodeBase64Url(value) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -68,14 +70,26 @@ export async function verifyGitHubRunnerToken(token, options = {}) {
   if (parts.length !== 3) throw new Error("Runner token is malformed.");
   const header = decodeJsonPart(parts[0]);
   const claims = decodeJsonPart(parts[1]);
-  if (header.alg !== "RS256" || typeof header.kid !== "string") {
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || header.kid.length > 200) {
     throw new Error("Runner token signing algorithm is not supported.");
   }
 
+  // Reject invalid repository, audience, branch and workflow claims before any outbound key lookup.
+  const identity = validateGitHubRunnerClaims(claims, options.expected || {}, options.nowSeconds);
   const fetchImpl = options.fetchImpl || fetch;
-  const response = await fetchImpl(options.jwksUrl || JWKS_URL, { headers: { accept: "application/json" } });
-  if (!response.ok) throw new Error("GitHub signing keys could not be retrieved.");
-  const jwks = await response.json();
+  const jwksUrl = options.jwksUrl || JWKS_URL;
+  const cache = options.jwksCache || sharedJwksCache;
+  const nowMs = options.nowMs ?? Date.now();
+  let cached = cache.get(jwksUrl);
+  if (!cached || cached.expiresAt <= nowMs) {
+    const response = await fetchImpl(jwksUrl, { headers: { accept: "application/json" } });
+    if (!response.ok) throw new Error("GitHub signing keys could not be retrieved.");
+    const value = await response.json();
+    if (!Array.isArray(value?.keys)) throw new Error("GitHub signing keys response is invalid.");
+    cached = { value, expiresAt: nowMs + JWKS_CACHE_TTL_MS };
+    cache.set(jwksUrl, cached);
+  }
+  const jwks = cached.value;
   const jwk = Array.isArray(jwks.keys) ? jwks.keys.find(key => key.kid === header.kid && key.kty === "RSA" && (key.use === undefined || key.use === "sig") && (key.alg === undefined || key.alg === "RS256")) : null;
   if (!jwk) throw new Error("GitHub signing key was not found.");
 
@@ -91,7 +105,6 @@ export async function verifyGitHubRunnerToken(token, options = {}) {
   );
   if (!valid) throw new Error("Runner token signature is invalid.");
 
-  const identity = validateGitHubRunnerClaims(claims, options.expected || {}, options.nowSeconds);
   return { ...identity, claims };
 }
 
