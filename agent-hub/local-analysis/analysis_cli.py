@@ -168,10 +168,10 @@ def open_dataset(path: str, sheet: str | None = None, memory_limit: str = "1GB")
         row_count = 0
         for row in iterator:
             row_count += 1
-            if row_count > 100_000:
+            if row_count > 100_000 or row_count * len(names) > 1_000_000:
                 workbook.close()
                 conn.close()
-                raise ValueError("Excel worksheets are limited to 100,000 data rows.")
+                raise ValueError("Excel worksheets are limited to 100,000 rows and 1,000,000 cells.")
             for index, value in enumerate(row[:len(names)]):
                 if isinstance(value, str) and len(value) > 1_000_000:
                     workbook.close()
