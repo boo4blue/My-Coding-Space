@@ -2,21 +2,52 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
 
+import sqlglot
+from sqlglot import exp
+
 SUPPORTED = {".csv", ".tsv", ".txt", ".parquet", ".json", ".jsonl", ".ndjson", ".xlsx", ".xlsm"}
-BLOCKED_SQL = re.compile(
-    r"\b(attach|detach|install|load|copy|export|import|create|drop|alter|insert|update|delete|truncate|"
-    r"call|pragma|set|reset|vacuum|checkpoint|begin|commit|rollback|read_[a-z0-9_]+|write_[a-z0-9_]+|"
-    r"glob|httpfs|sqlite_scan|postgres_scan|mysql_scan|query_table|query_relation|duckdb_[a-z0-9_]+|getenv)\b",
-    re.IGNORECASE,
-)
+BLOCKED_FUNCTIONS = {
+    "attach", "detach", "install", "load", "copy", "read_csv", "read_csv_auto",
+    "read_parquet", "read_json", "read_json_auto", "read_ndjson", "parquet_scan",
+    "csv_scan", "glob", "httpfs", "sqlite_scan", "postgres_scan", "mysql_scan",
+    "query_table", "query_relation", "getenv",
+}
+
+
+def json_safe(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) > 9007199254740991:
+        return str(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
 
 
 def emit(value: Any) -> None:
-    print(json.dumps(value, default=str, ensure_ascii=False))
+    print(json.dumps(json_safe(value), default=str, ensure_ascii=False, allow_nan=False))
+
+
+def unique_column_names(names: list[str]) -> list[str]:
+    result: list[str] = []
+    used: set[str] = set()
+    for index, raw in enumerate(names):
+        base = str(raw) if raw is not None else f"column_{index + 1}"
+        candidate = base
+        suffix = 2
+        while candidate.casefold() in used:
+            candidate = f"{base}_{suffix}"
+            suffix += 1
+        used.add(candidate.casefold())
+        result.append(candidate)
+    return result
 
 
 def sql_string(value: str) -> str:
@@ -128,7 +159,7 @@ def inspect_dataset(conn, source: Path, sample_rows: int = 10) -> dict[str, Any]
             item.update({"min": lo, "max": hi, "average": avg})
         columns.append(item)
     sample_result = conn.execute(f"SELECT * FROM data LIMIT {max(0, min(sample_rows, 100))}")
-    names = [d[0] for d in sample_result.description]
+    names = unique_column_names([d[0] for d in sample_result.description])
     sample = [dict(zip(names, row)) for row in sample_result.fetchall()]
     return {
         "ok": True, "file": str(source), "format": source.suffix.lower(),
@@ -138,20 +169,31 @@ def inspect_dataset(conn, source: Path, sample_rows: int = 10) -> dict[str, Any]
 
 def validate_select(sql: str) -> str:
     query = sql.strip()
-    if query.endswith(";"):
-        query = query[:-1].rstrip()
-    if not query or ";" in query:
+    if not query:
+        raise ValueError("Provide exactly one SELECT statement.")
+    try:
+        statements = sqlglot.parse(query, read="duckdb")
+    except sqlglot.errors.ParseError as exc:
+        raise ValueError("The SQL query could not be parsed.") from exc
+    if len(statements) != 1 or statements[0] is None:
         raise ValueError("Provide exactly one SELECT statement; multiple statements are not allowed.")
-    if not re.match(r"^SELECT\b", query, re.IGNORECASE):
+    tree = statements[0]
+    if not isinstance(tree, exp.Select):
         raise ValueError("Only a single SELECT query is allowed.")
-    if BLOCKED_SQL.search(query):
-        raise ValueError("The query contains a blocked command or external file function.")
-    if re.search(r"--|/\*|\b(JOIN|UNION|INTERSECT|EXCEPT|UNNEST)\b|\bFROM\s*\(|\(\s*SELECT\b", query, re.IGNORECASE):
-        raise ValueError("Joins, set operations, and nested FROM sources are disabled.")
-    if re.search(r"\bFROM\s+data\s*,", query, re.IGNORECASE):
-        raise ValueError("Additional FROM sources are disabled.")
-    if not re.search(r"\bFROM\s+data\b", query, re.IGNORECASE):
-        raise ValueError("Queries must read from the supplied dataset using FROM data.")
+    if len(list(tree.find_all(exp.Select))) != 1 or tree.find(exp.Subquery) or tree.args.get("with_"):
+        raise ValueError("Subqueries and common table expressions are disabled.")
+    if tree.find(exp.Join):
+        raise ValueError("Joins are disabled.")
+    tables = list(tree.find_all(exp.Table))
+    if len(tables) != 1:
+        raise ValueError("Queries must read only the supplied dataset table.")
+    table = tables[0]
+    if table.name.casefold() != "data" or table.db or table.catalog:
+        raise ValueError("Queries must read only FROM data.")
+    for function in tree.find_all(exp.Func):
+        names = {str(function.sql_name()).casefold(), str(function.name).casefold(), str(function.key).casefold()}
+        if names & BLOCKED_FUNCTIONS or any(name.startswith(("read_", "write_", "duckdb_")) for name in names):
+            raise ValueError("The query contains a blocked command or external file function.")
     return query
 
 
@@ -159,7 +201,7 @@ def run_query(conn, sql: str, limit: int = 1000) -> dict[str, Any]:
     query = validate_select(sql)
     cap = max(1, min(int(limit), 5000))
     result = conn.execute(f"SELECT * FROM ({query}) AS analysis_result LIMIT {cap}")
-    names = [d[0] for d in result.description]
+    names = unique_column_names([d[0] for d in result.description])
     rows = result.fetchall()
     return {"ok": True, "columns": names, "rows": [dict(zip(names, row)) for row in rows],
             "returned": len(rows), "limit": cap}
@@ -187,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
             emit(inspect_dataset(conn, source, args.rows))
         elif args.command == "sample":
             result = conn.execute(f"SELECT * FROM data LIMIT {max(1, min(args.rows, 5000))}")
-            names = [d[0] for d in result.description]
+            names = unique_column_names([d[0] for d in result.description])
             emit({"ok": True, "file": str(source), "rows": [dict(zip(names, row)) for row in result.fetchall()]})
         else:
             emit(run_query(conn, args.sql, args.limit))
