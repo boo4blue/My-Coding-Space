@@ -58,7 +58,7 @@ test('invalid bot tokens are rejected before Telegram is contacted', async () =>
   assert.match((await response.json()).error, /valid Telegram bot token/);
 });
 
-test('channel discovery requires the exact private channel and administrator post permission', async () => {
+test('channel discovery finds a recent post in the exact private channel and verifies administrator post permission', async () => {
   const env = makeEnv();
   const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
   const originalFetch = globalThis.fetch;
@@ -91,6 +91,33 @@ test('channel discovery requires the exact private channel and administrator pos
     assert.equal(result.channelTitle, 'Blaze Cloud Vault');
     const status = await telegramStatus(env);
     assert.equal(status.channelConnected, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test('channel discovery reports an empty Telegram update queue without changing the channel connection', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const method = String(url).split('/').pop();
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getWebhookInfo') result = { url: '', pending_update_count: 0 };
+    else if (method === 'getUpdates') result = [];
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/discover', { method: 'POST' }), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /no channel posts in the bot's pending update queue/i);
+    assert.equal((await telegramStatus(env)).channelConnected, false);
   } finally {
     globalThis.fetch = originalFetch;
   }
