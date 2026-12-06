@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleTelegramRequest, telegramStatus, getTelegramFileRecord } from './telegram-storage.mjs';
+import { handleTelegramRequest, telegramStatus, getTelegramFileRecord, normalizeTelegramChatId } from './telegram-storage.mjs';
 
 function makeEnv() {
   const values = new Map();
@@ -91,6 +91,76 @@ test('channel discovery requires the exact private channel and administrator pos
   }
 });
 
+test('normalizes private Telegram channel message links and rejects invite links', () => {
+  assert.equal(normalizeTelegramChatId('https://t.me/c/1234567890/55'), '-1001234567890');
+  assert.equal(normalizeTelegramChatId('-1001234567890'), '-1001234567890');
+  assert.equal(normalizeTelegramChatId('@BlazeCloudVault'), '@BlazeCloudVault');
+  assert.throws(() => normalizeTelegramChatId('https://t.me/+privateInviteCode'), /channel ID or message link/);
+});
+
+test('direct channel verification checks the existing channel without getUpdates or webhook changes', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  const methods = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split('/').pop();
+    methods.push(method);
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getChat') {
+      const body = JSON.parse(options.body);
+      assert.equal(body.chat_id, '-1001234567890');
+      result = { id: -1001234567890, type: 'channel', title: 'Blaze Cloud Vault' };
+    } else if (method === 'getChatMember') result = { status: 'administrator', can_post_messages: true };
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const configured = await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    assert.equal(configured.status, 200);
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/verify-channel', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chatId: 'https://t.me/c/1234567890/55' })
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).connected, true);
+    assert.deepEqual(methods, ['getMe', 'getChat', 'getChatMember']);
+    assert.equal(JSON.parse(env.values.get('telegram:channel')).id, '-1001234567890');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('direct channel verification refuses a different channel title or missing post permission', async () => {
+  const env = makeEnv();
+  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const method = String(url).split('/').pop();
+    let result;
+    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'BlazeCloudVaultBot' };
+    else if (method === 'getChat') result = { id: -1001234567890, type: 'channel', title: 'Another Channel' };
+    else throw new Error('Unexpected Telegram method: ' + method);
+    return new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+  };
+  try {
+    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
+    }), env);
+    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/verify-channel', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chatId: '-1001234567890' })
+    }), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /does not match the existing vault name/);
+    assert.equal(env.values.has('telegram:channel'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('file listing returns indexed metadata only', async () => {
   const env = makeEnv();
   await env.VAULT.put('telegram:channel', JSON.stringify({ id: '-100123', title: 'Blaze Cloud Vault' }));
@@ -137,6 +207,8 @@ test('agent text reader allows text files and blocks secret-like filenames', asy
 test('setup page gives clear feedback when no workspace token is available and supports saved-token auto unlock', async () => {
   const { telegramSetupHtml } = await import('./telegram-storage.mjs');
   assert.match(telegramSetupHtml, /No workspace token is available here/);
+  assert.match(telegramSetupHtml, /Verify the existing private channel directly/);
+  assert.match(telegramSetupHtml, /api\/telegram\/verify-channel/);
   assert.match(telegramSetupHtml, /function unlockWorkspace\(\)/);
   assert.match(telegramSetupHtml, /if\(token\)\{\$\("workspaceToken"\)\.value=token;unlockWorkspace\(\);\}/);
   assert.match(telegramSetupHtml, /addEventListener\("keydown"/);
