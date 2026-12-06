@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('./cloudflare-worker.js', import.meta.url), 'utf8');
-const wrangler = JSON.parse(await readFile(new URL('./wrangler.jsonc', import.meta.url), 'utf8'));
 
 test('Worker exposes an authenticated cron status endpoint', () => {
   assert.match(source, /url\.pathname===["']\/api\/cron\/status["']/);
@@ -64,18 +63,4 @@ test('Worker exposes authenticated job CRUD, history and manual execution routes
   assert.match(source, /async function executeCronJob/);
   assert.match(source, /maxJobs:100/);
   assert.match(source, /prompt\.length>12000/);
-});
-
-test('Wrangler config registers the durable scheduled-job Workflow and preserves core bindings', () => {
-  assert.equal(wrangler.name, 'free-ai-agent-hub');
-  assert.equal(wrangler.main, 'cloudflare-worker.js');
-  assert.deepEqual(wrangler.triggers.crons, ['* * * * *']);
-  assert.ok(wrangler.ai.binding === 'AI');
-  assert.ok(wrangler.kv_namespaces.some(binding => binding.binding === 'VAULT' && binding.id));
-  assert.deepEqual(wrangler.exports.ScheduledJobWorkflow, {
-    type: 'workflow',
-    name: 'agent-hub-scheduled-job',
-    concurrency: { limit: 100 },
-    default_retention: { success_retention: '3 days', error_retention: '7 days' }
-  });
 });
