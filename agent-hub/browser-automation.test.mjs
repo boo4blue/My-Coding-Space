@@ -49,6 +49,7 @@ test('browserOpen creates a private reusable session and returns a short-lived L
   assert.match(result.liveViewUrl, /live\.browser\.run/);
   assert.ok(store.has('browser:active_session'));
   assert.equal(acquisitions[0].keepAlive, 300000);
+  assert.equal(acquisitions[0].liveViewUrlExpiresInMs, 300000);
   assert.deepEqual(acquisitions[0].guardrails.allowedDomains, ['example.com', '*.example.com']);
   assert.equal(JSON.parse(store.get('browser:active_session')).sessionId, 'session-123');
 });
