@@ -10,9 +10,19 @@ const equal = (a, b) => {
 export async function authorizeToken(supplied, env) {
   if (typeof supplied !== 'string' || !supplied) return false;
   const storedHash = await env.VAULT.get('app:access_token_hash');
-  if (storedHash) return equal(await digest(supplied), decode(storedHash));
-  if (!env.APP_ACCESS_TOKEN) return false;
-  return equal(await digest(supplied), await digest(env.APP_ACCESS_TOKEN));
+  if (storedHash && equal(await digest(supplied), decode(storedHash))) return true;
+  if (!storedHash && env.APP_ACCESS_TOKEN && equal(await digest(supplied), await digest(env.APP_ACCESS_TOKEN))) return true;
+  return Boolean(await env.VAULT.get('app:session:' + encode(await digest(supplied))));
+}
+export async function redeemOneTimeLink(code, env) {
+  if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(code)) return null;
+  const magicKey = 'app:magic:' + encode(await digest(code));
+  if (!await env.VAULT.get(magicKey)) return null;
+  await env.VAULT.delete(magicKey);
+  const sessionToken = encode(crypto.getRandomValues(new Uint8Array(32)));
+  const sessionKey = 'app:session:' + encode(await digest(sessionToken));
+  await env.VAULT.put(sessionKey, '1', { expirationTtl: 1800 });
+  return sessionToken;
 }
 export async function rotateAccessToken(nextToken, currentToken, env) {
   if (typeof nextToken !== 'string' || nextToken.length < 32 || nextToken.length > 256) throw new Error('The new access token must be at least 32 characters.');
