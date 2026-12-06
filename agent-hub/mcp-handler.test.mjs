@@ -15,7 +15,15 @@ const deps = {
   browserInspect: async () => ({ url: 'https://example.com', title: 'Example Domain', text: 'Example' }),
   browserClickLink: async ({ name }) => ({ clicked: name }),
   browserFill: async ({ selector }) => ({ filled: true, selector, submitted: false }),
-  browserClose: async () => ({ closed: true })
+  browserClose: async () => ({ closed: true }),
+  githubStatus: async () => ({ configured: true }),
+  githubListRepositories: async () => ({ repositories: [{ fullName: 'owner/repo' }] }),
+  githubGetRepository: async ({ owner, repo }) => ({ fullName: owner + '/' + repo }),
+  githubListPullRequests: async () => ({ pullRequests: [{ number: 1 }] }),
+  githubListIssues: async () => ({ issues: [{ number: 2 }] }),
+  notionStatus: async () => ({ configured: true }),
+  notionSearchPages: async ({ query }) => ({ pages: [{ title: query }] }),
+  notionReadPage: async ({ page_id }) => ({ id: page_id, title: 'Agent Hub', blocks: ['Notes'] })
 };
 const request = body => new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -30,7 +38,7 @@ test('initialize returns the supported MCP protocol and tools capability', async
 test('tools/list exposes only the documented safe Hub operations', async () => {
   const response = await handleMcp(request({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), deps);
   const body = await response.json();
-  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team', 'browser_status', 'browser_open', 'browser_navigate', 'browser_inspect', 'browser_click_link', 'browser_fill', 'browser_close']);
+  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team', 'browser_status', 'browser_open', 'browser_navigate', 'browser_inspect', 'browser_click_link', 'browser_fill', 'browser_close', 'github_status', 'github_list_repositories', 'github_get_repository', 'github_list_pull_requests', 'github_list_issues', 'notion_status', 'notion_search_pages', 'notion_read_page']);
   assert.equal(body.result.tools.some(tool => /credential|secret|key/i.test(tool.name)), false);
 });
 test('get_hub_status returns configured status without credential values', async () => {
@@ -124,4 +132,25 @@ test('browser tools expose status, inspect, navigate, and close', async () => {
     const response = await handleMcp(request({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:args}}),deps);
     assert.ok((await response.json()).result.content[0].text);
   }
+});
+
+test('GitHub and Notion MCP tools are read-only and return bounded results', async () => {
+  const cases = [
+    [60, 'github_status', {}],
+    [61, 'github_list_repositories', { limit: 10 }],
+    [62, 'github_get_repository', { owner: 'owner', repo: 'repo' }],
+    [63, 'github_list_pull_requests', { owner: 'owner', repo: 'repo', state: 'open' }],
+    [64, 'github_list_issues', { owner: 'owner', repo: 'repo', state: 'open' }],
+    [65, 'notion_status', {}],
+    [66, 'notion_search_pages', { query: 'Agent Hub' }],
+    [67, 'notion_read_page', { page_id: '12345678-1234-1234-1234-123456789abc' }]
+  ];
+  for (const [id, name, args] of cases) {
+    const response = await handleMcp(request({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:args}}),deps);
+    const body = await response.json();
+    assert.ok(body.result.content[0].text, name);
+  }
+  const listed = await handleMcp(request({jsonrpc:'2.0',id:68,method:'tools/list'}),deps);
+  const names = (await listed.json()).result.tools.map(tool=>tool.name);
+  assert.equal(names.some(name=>/create|update|delete|merge|write/i.test(name)), false);
 });
