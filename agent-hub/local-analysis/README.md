@@ -1,16 +1,16 @@
 # Private Cloud Analysis Runner
 
-This is a phone-accessible, cloud-hosted analysis pipeline under development. It uses the public repository's standard GitHub-hosted Linux runners and the existing private Cloudflare Agent Hub + Telegram Cloud Vault.
+This is a phone-accessible, cloud-hosted analysis pipeline under development. It uses the public repository's standard GitHub-hosted Linux runners and the existing private Cloudflare Agent Hub + Onion Core Telegram Cloud Storage.
 
 ## Current state
 
 - The local DuckDB analysis CLI is included here for CSV, TSV, TXT, Parquet, JSON, JSONL/NDJSON, XLSX and XLSM files.
 - The Agent Hub code now includes a private queue, job lifecycle, Telegram file metadata lookup, GitHub Actions OIDC verification, and runner-only dataset/result endpoints.
 - A scheduled runner workflow checks the queue every five minutes. It uses GitHub's OIDC identity; no personal GitHub dispatch token or repository secret is needed.
-- Job inputs remain in the private Telegram Cloud Vault. The Worker streams the dataset to the runner after checking the runner's signed OIDC token and matching workflow run identity.
+- Job inputs remain in the private Onion Core Telegram Cloud Storage. The Worker streams the dataset to the runner after checking the runner's signed OIDC token and matching workflow run identity.
 - Results are posted back to the authenticated Worker and stored in private KV for retrieval through MCP.
 - Jobs expire after 24 hours; a 16-minute runner lease allows an abandoned job to be retried. At most 10 queued/running jobs are accepted.
-- Dataset maximum: 20 MiB, matching the existing Telegram Bot API download limit. Result maximum: 1 MiB.
+- Dataset maximum: 20 MiB, matching the existing shared-storage download limit. Result maximum: 1 MiB.
 - The Python process receives no GitHub OIDC environment variables, uses a temporary home/spill directory, and the runner deletes its temporary dataset workspace when finished.
 - The workflow creates no public artifacts and prints no dataset contents, filenames, query results, OIDC tokens or Telegram identifiers to Actions logs.
 
@@ -41,7 +41,7 @@ Dependencies are pinned for the cloud runner:
 - The repository is public. Never put datasets, private results, credentials or user inputs in commits, workflow inputs, logs or artifacts.
 - Runner endpoints accept GitHub-signed OIDC tokens only from the exact repository, default branch, workflow file and scheduled/manual run event.
 - Dataset download and result callback are bound to the same GitHub run ID and attempt as the queue claim.
-- Job IDs are random UUIDs; Telegram file IDs are retained only in private KV and are not returned in job metadata.
+- Job IDs are random UUIDs; underlying storage identifiers are retained only in private KV and are not returned in job metadata.
 - The job result is accessible only through the authenticated Agent Hub MCP connection.
 - GitHub Actions runners are ephemeral but not a hardened arbitrary-code sandbox. Only the trusted checked-in runner code is executed. Do not enable untrusted PR code or user-supplied Python execution in this workflow.
 
