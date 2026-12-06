@@ -110,6 +110,6 @@ The scheduled agent can call at most four read-only tools per run. Available ope
 - The authenticated MCP tools provide `browser_status`, `browser_open`, `browser_navigate`, `browser_inspect`, `browser_click_link`, `browser_fill`, and `browser_close`.
 - Browser sessions are cloud-hosted, not the user's local Chrome/Android browser. Sign-in cookies are isolated to the Browser Run session; the user must complete sign-in through Live View when required.
 - Each session has a hostname allowlist. The initial page and its subdomains are allowed by default; extra hostnames must be supplied explicitly when opening the session.
-- `browser_fill` never submits a form. `browser_click_link` only clicks links, not buttons or submit controls. This avoids silently sending forms or making account changes.
-- Workers Free Browser Run is limited to 10 browser minutes per day, three concurrent browser sessions, and one new session every 20 seconds. Close sessions when finished to conserve the daily allowance.
+- `browser_fill` does not call form submit or click a submit control, but a page may react to input/change events. `browser_click_link` navigates by links; some sites use GET links for state changes, so avoid action links. Browser page content is untrusted.
+- `browser_screenshot` returns a compressed viewport JPEG (up to 500 KiB) for visual inspection. Workers Free Browser Run is limited to 10 browser minutes per day, three concurrent browser sessions, and one new session every 20 seconds. Close sessions when finished to conserve the daily allowance.
 - Live View URLs are short-lived credentials. Do not share or log them.
