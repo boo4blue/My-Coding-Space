@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { browserStatus, browserOpen, browserNavigate, browserInspect, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
+import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, githubListRepositories, githubGetRepository, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile } from "./telegram-storage.mjs";
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
@@ -270,6 +271,25 @@ async function handle(request, env) {
     if(!action&&request.method==="DELETE"){await env.VAULT.delete(key);return json({deleted:true,id});}
     return json({error:"Method not allowed."},405);
   }
+  if(request.method==="GET"&&url.pathname==="/api/integrations")return json(await integrationStatus(env));
+  if(request.method==="POST"&&url.pathname==="/api/integrations"){
+    const body=await request.json().catch(()=>null);
+    const integration=String(body?.integration||"");
+    try{
+      const result=await saveIntegrationToken(env,integration,body?.token);
+      return json(result);
+    }catch(error){return json({error:error?.message||"Could not save integration."},400);}
+  }
+  if(request.method==="DELETE"&&url.pathname==="/api/integrations"){
+    const integration=url.searchParams.get("integration")||"";
+    try{return json(await deleteIntegrationToken(env,integration));}
+    catch(error){return json({error:error?.message||"Could not remove integration."},400);}
+  }
+  if(request.method==="POST"&&url.pathname==="/api/integrations/test"){
+    const body=await request.json().catch(()=>null);
+    try{return json(await testIntegration(env,String(body?.integration||"")));}
+    catch(error){return json({error:error?.message||"Integration test failed."},502);}
+  }
   if(url.pathname.startsWith("/api/telegram/"))return handleTelegramRequest(request,env);
   if(url.pathname==="/mcp")return handleMcp(request,{
     getStatus:async()=>{
@@ -293,6 +313,14 @@ async function handle(request, env) {
     browserClickLink:async(args)=>browserClickLink(env,args),
     browserFill:async(args)=>browserFill(env,args),
     browserClose:async()=>browserClose(env),
+    githubStatus:async()=>(await integrationStatus(env)).github,
+    githubListRepositories:async(args)=>githubListRepositories(env,args),
+    githubGetRepository:async(args)=>githubGetRepository(env,args),
+    githubListPullRequests:async(args)=>githubListPullRequests(env,args),
+    githubListIssues:async(args)=>githubListIssues(env,args),
+    notionStatus:async()=>(await integrationStatus(env)).notion,
+    notionSearchPages:async(args)=>notionSearchPages(env,args),
+    notionReadPage:async(args)=>notionReadPage(env,args),
     testProvider:async({provider})=>{
       const r=await handle(new Request(new URL("/api/providers/test",request.url),{method:"POST",headers:{authorization:"Bearer "+supplied,"content-type":"application/json"},body:JSON.stringify({provider})}),env);
       const result=await r.json();
