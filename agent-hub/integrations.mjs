@@ -180,10 +180,11 @@ export async function notionSearchPages(env, input = {}) {
 }
 
 export async function notionReadPage(env, input = {}) {
-  const pageId = typeof input.page_id === "string" ? input.page_id.replaceAll("-", "") : "";
-  if (!/^[0-9a-f]{32}$/i.test(pageId)) throw new Error("Provide a valid Notion page ID.");
-  const page = await notionRequest(env, "/pages/" + input.page_id);
-  const children = await notionRequest(env, "/blocks/" + input.page_id + "/children?page_size=50");
+  const compactId = typeof input.page_id === "string" ? input.page_id.replaceAll("-", "") : "";
+  if (!/^[0-9a-f]{32}$/i.test(compactId)) throw new Error("Provide a valid Notion page ID.");
+  const pageId = compactId.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+  const page = await notionRequest(env, "/pages/" + pageId);
+  const children = await notionRequest(env, "/blocks/" + pageId + "/children?page_size=50");
   const titleProperty = Object.values(page.properties || {}).find(property => property?.type === "title");
   const title = (titleProperty?.title || []).map(part => part.plain_text || "").join("");
   const blocks = (children.results || []).map(block => {
