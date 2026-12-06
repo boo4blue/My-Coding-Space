@@ -115,7 +115,7 @@ const tools = [
   {
     name: 'browser_fill',
     title: 'Fill a browser form field without submitting',
-    description: 'Fill one field using a CSS selector. This tool does not call form submit or click a submit control; a page may still react to input/change events. The value is not echoed in the result.',
+    description: 'Fill one ordinary field using a CSS selector. Password, file, and one-time-code fields are blocked and must be entered by the user in Live View. This tool does not call form submit or click a submit control; a page may still react to input/change events. The value is not echoed in the result.',
     inputSchema: {
       type: 'object',
       properties: {
