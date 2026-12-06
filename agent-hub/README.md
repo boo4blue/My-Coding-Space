@@ -57,7 +57,7 @@ The authenticated Telegram integration uses a BotFather bot and a private channe
 
 - Setup UI: `/telegram-setup` (open it after unlocking the Hub in the same browser).
 - Configure bot: `POST /api/telegram/configure` with the token entered directly in the private setup page.
-- Verify channel: `POST /api/telegram/discover`; it checks the exact `Blaze Cloud Vault` test post and confirms the bot is an administrator with Post Messages permission. It does not replace or remove an existing webhook.
+- Verify channel: `POST /api/telegram/discover`; it long-polls Telegram for up to 15 seconds, matches a recent channel post by the exact `Blaze Cloud Vault` title (the post text does not need to be a fixed phrase), and confirms the bot is an administrator with Post Messages permission. It does not replace or remove an existing webhook.
 - Status: `GET /api/telegram/status`.
 - Upload: `POST /api/telegram/files` as multipart form data with a `file` field and optional `caption`.
 - List/search: `GET /api/telegram/files?q=...`.
