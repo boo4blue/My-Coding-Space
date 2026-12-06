@@ -167,7 +167,7 @@ test('GitHub file reads block secret-like filenames, traversal, binary files, an
   await assert.rejects(() => githubGetFileContents(env, { owner: 'owner', repo: 'repo', path: 'config/.env.production' }), /secret-like/);
   const restore = mockFetch(async url => {
     const path = new URL(url).pathname;
-    if (path.endsWith('/binary.bin')) return Response.json({ type: 'file', size: 2, encoding: 'base64', content: btoa('a\\0') });
+    if (path.endsWith('/binary.bin')) return Response.json({ type: 'file', size: 2, encoding: 'base64', content: btoa('a\0') });
     if (path.endsWith('/large.txt')) return Response.json({ type: 'file', size: 102401, encoding: 'base64', content: '' });
     throw new Error('Unexpected URL ' + url);
   });
