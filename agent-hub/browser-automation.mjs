@@ -41,7 +41,10 @@ async function runInSession(env, session, code) {
     timeout: 30000
   });
   try {
-    return await parseBrowserResponse(response);
+    const result = await parseBrowserResponse(response);
+    session.expiresAt = new Date(Date.now() + 300000).toISOString();
+    await env.VAULT.put(SESSION_KEY, JSON.stringify(session), { expirationTtl: 600 });
+    return result;
   } catch (error) {
     if (response.status === 404 || response.status === 410) await env.VAULT.delete(SESSION_KEY);
     throw error;
