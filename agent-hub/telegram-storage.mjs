@@ -408,7 +408,10 @@ export async function handleTelegramRequest(request, env) {
     if (url.pathname === "/api/telegram/status" && request.method === "GET") {
       return json(await telegramStatus(env));
     }
-    if (url.pathname === "/api/telegram/diagnostics" && request.method === "GET") {\n      return json(await telegramDiagnostics(env));\n    }\n    if (url.pathname === "/api/telegram/configure" && request.method === "POST") {
+    if (url.pathname === "/api/telegram/diagnostics" && request.method === "GET") {
+      return json(await telegramDiagnostics(env));
+    }
+    if (url.pathname === "/api/telegram/configure" && request.method === "POST") {
       const length = Number(request.headers.get("content-length") || 0);
       if (length > 4096) return json({ error: "Request too large." }, 413);
       const body = await request.json().catch(() => null);
