@@ -202,7 +202,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.2"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.3"});
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const lastTick=await env.VAULT.get("system:cron:last_tick");
     return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",note:"Cloudflare Cron Triggers use UTC. This endpoint reports scheduler heartbeat only; no recurring user task is enabled."});
@@ -386,7 +386,7 @@ async function runDueCronJobs(controller,env){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.2"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.3"};
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
 }
 export default {
