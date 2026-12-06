@@ -12,12 +12,12 @@ function nowIso(now) { return new Date(now).toISOString(); }
 function safeJobId(value) {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
-function assertRunner(job, identity) {
+function assertRunner(job, identity, now = Date.now()) {
   if (!job || job.status !== "running") throw new Error("Analysis job is not running.");
   if (job.runner?.runId !== identity.runId || job.runner?.runAttempt !== identity.runAttempt) {
     throw new Error("This runner is not authorized for the analysis job.");
   }
-  if (Date.parse(job.expiresAt) <= Date.now()) throw new Error("Analysis job has expired.");
+  if (Date.parse(job.expiresAt) <= now) throw new Error("Analysis job has expired.");
 }
 function publicJob(job, includeResult = false) {
   if (!job) return null;
@@ -45,7 +45,7 @@ export function validateAnalysisJobInput(input, fileRecord, now = Date.now()) {
   if (mode === "query") {
     sql = typeof input.sql === "string" ? input.sql.trim() : "";
     if (!sql || sql.length > 4000 || !/^SELECT\\b/i.test(sql) || sql.includes(";") ||
-        /--|\\/\\*|\\b(ATTACH|DETACH|COPY|EXPORT|IMPORT|INSTALL|LOAD|PRAGMA|CALL|CREATE|DROP|INSERT|UPDATE|DELETE|ALTER|SET|RESET|EXPORT|IMPORT|READ_CSV|READ_PARQUET|READ_JSON|HTTPFS|GLOB|GETENV)\\b/i.test(sql)) {
+        /--|\\/\\*|\\b(ATTACH|DETACH|COPY|EXPORT|IMPORT|INSTALL|LOAD|PRAGMA|CALL|CREATE|DROP|INSERT|UPDATE|DELETE|ALTER|SET|RESET|READ_CSV|READ_PARQUET|READ_JSON|HTTPFS|GLOB|GETENV|JOIN|UNION|INTERSECT|EXCEPT|UNNEST)\\b/i.test(sql)) {
       throw new Error("Only a single, restricted SELECT query against the uploaded dataset is allowed.");
     }
     if (!/\\bFROM\\s+data\\b/i.test(sql)) throw new Error("Query must read from the provided data table.");
@@ -78,7 +78,7 @@ export async function createAnalysisJob(env, input, fileRecord, options = {}) {
   const expiresAt = now + ANALYSIS_RUNNER_DEFAULTS.jobTtlSeconds * 1000;
   const job = {
     id, status: "queued", mode: validated.mode, sql: validated.sql || null,
-    limit: validated.limit, dataset: validated.dataset,
+    limit: validated.limit, dataset: { ...validated.dataset, fileId: String(fileRecord.id || "") },
     createdAt: validated.createdAt, updatedAt: validated.createdAt,
     expiresAt: nowIso(expiresAt), runner: null
   };
@@ -127,7 +127,7 @@ export async function getAnalysisJobForRunner(env, id, identity, options = {}) {
   const raw = await env.VAULT.get(PREFIX + id);
   if (!raw) throw new Error("Analysis job was not found.");
   const job = JSON.parse(raw);
-  assertRunner(job, identity);
+  assertRunner(job, identity, options.now ?? Date.now());
   if (Date.parse(job.expiresAt) <= (options.now ?? Date.now())) throw new Error("Analysis job has expired.");
   return job;
 }
