@@ -17,6 +17,34 @@ function safeUrl(value) {
   return url.toString();
 }
 
+function normalizeAllowedDomains(url, values) {
+  const base = new URL(url).hostname.toLowerCase();
+  const allowed = new Set([base, "*." + base]);
+  if (values !== undefined && !Array.isArray(values)) throw new Error("allow_domains must be an array of hostnames.");
+  if ((values || []).length > 20) throw new Error("You can add at most 20 extra allowed domains.");
+  for (const raw of values || []) {
+    if (typeof raw !== "string") throw new Error("Allowed domains must be hostnames.");
+    const pattern = raw.trim().toLowerCase();
+    const host = pattern.startsWith("*.") ? pattern.slice(2) : pattern;
+    if (!/^[a-z0-9.-]+$/.test(host) || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..") || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || /^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(host)) {
+      throw new Error("Allowed domains must be public hostnames or *.subdomain patterns, without schemes, ports, or paths.");
+    }
+    allowed.add(pattern);
+  }
+  return [...allowed];
+}
+
+function isAllowedHost(hostname, allowedDomains) {
+  const host = hostname.toLowerCase();
+  return allowedDomains.some(pattern => {
+    if (pattern.startsWith("*.")) {
+      const suffix = pattern.slice(2);
+      return host.endsWith("." + suffix);
+    }
+    return host === pattern;
+  });
+}
+
 async function activeSession(env) {
   const raw = await env.VAULT.get(SESSION_KEY);
   if (!raw) return null;
@@ -80,6 +108,9 @@ export async function browserOpen(env, input) {
   if (session) {
     const current = await env.BROWSER.getSession(session.sessionId).catch(() => null);
     if (current) {
+      if (!isAllowedHost(new URL(url).hostname, session.allowedDomains || [])) {
+        throw new Error("This hostname is outside the active browser session allowlist. Close the session and reopen with allow_domains including this hostname.");
+      }
       const result = await runInSession(env, session, `async ({ page }) => {
         await page.goto(${JSON.stringify(url)}, { waitUntil: "domcontentloaded", timeout: 25000 });
         return { title: await page.title(), url: page.url() };
@@ -91,44 +122,63 @@ export async function browserOpen(env, input) {
         mode: "devtools",
         liveViewUrlExpiresInMs: 300000
       });
-      return { ...result, liveViewUrl: live.devtoolsFrontendUrl, reusedSession: true, liveViewExpiresInSeconds: 300 };
+      return { ...result, liveViewUrl: live.devtoolsFrontendUrl, reusedSession: true, liveViewExpiresInSeconds: 300, allowedDomains: session.allowedDomains };
     }
     await env.VAULT.delete(SESSION_KEY);
   }
-  const response = await env.BROWSER.script(`async ({ page }) => {
-    await page.goto(${JSON.stringify(url)}, { waitUntil: "domcontentloaded", timeout: 25000 });
-    return { title: await page.title(), url: page.url() };
-  }`, { library: "playwright", keepAlive: 300000, timeout: 30000 });
-  const result = await parseBrowserResponse(response);
-  const sessionId = response.headers.get("cf-browser-session-id");
-  const targetId = response.headers.get("cf-browser-target-id");
-  if (!sessionId || !targetId) throw new Error("Browser Run did not return a reusable session.");
+  const allowedDomains = normalizeAllowedDomains(url, input?.allow_domains);
+  const acquired = await env.BROWSER.acquire({
+    targets: true,
+    keepAlive: 300000,
+    guardrails: { allowedDomains }
+  });
+  const sessionId = acquired?.sessionId;
+  const target = acquired?.targets?.find(item => item.type === "page");
+  const targetId = target?.id;
+  if (!sessionId || !targetId) {
+    if (sessionId) await env.BROWSER.closeSession(sessionId).catch(() => {});
+    throw new Error("Browser Run did not return a page target for the new session.");
+  }
   session = {
     sessionId,
     targetId,
-    url: result?.url || url,
+    url,
+    allowedDomains,
     createdAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 300000).toISOString()
   };
-  await env.VAULT.put(SESSION_KEY, JSON.stringify(session), { expirationTtl: 600 });
-  const live = await env.BROWSER.getLiveView(sessionId, {
-    targetId,
-    mode: "devtools",
-    liveViewUrlExpiresInMs: 300000
-  });
-  return {
-    title: result?.title || "",
-    url: result?.url || url,
-    liveViewUrl: live.devtoolsFrontendUrl,
-    reusedSession: false,
-    liveViewExpiresInSeconds: 300
-  };
+  try {
+    const result = await runInSession(env, session, `async ({ page }) => {
+      await page.goto(${JSON.stringify(url)}, { waitUntil: "domcontentloaded", timeout: 25000 });
+      return { title: await page.title(), url: page.url() };
+    }`);
+    session.url = result.url;
+    await env.VAULT.put(SESSION_KEY, JSON.stringify(session), { expirationTtl: 600 });
+    const live = await env.BROWSER.getLiveView(sessionId, {
+      targetId,
+      mode: "devtools",
+      liveViewUrlExpiresInMs: 300000
+    });
+    return {
+      title: result?.title || "",
+      url: result?.url || url,
+      liveViewUrl: live.devtoolsFrontendUrl,
+      reusedSession: false,
+      allowedDomains,
+      liveViewExpiresInSeconds: 300
+    };
+  } catch (error) {
+    await env.BROWSER.closeSession(sessionId).catch(() => {});
+    await env.VAULT.delete(SESSION_KEY);
+    throw error;
+  }
 }
 
 export async function browserNavigate(env, input) {
   const session = await activeSession(env);
   if (!session) throw new Error("No active browser session. Open a page first.");
   const url = safeUrl(input?.url);
+  if (!isAllowedHost(new URL(url).hostname, session.allowedDomains || [])) throw new Error("This hostname is outside the active browser session allowlist. Close the session and reopen with allow_domains including this hostname.");
   const result = await runInSession(env, session, `async ({ page }) => {
     await page.goto(${JSON.stringify(url)}, { waitUntil: "domcontentloaded", timeout: 25000 });
     return { title: await page.title(), url: page.url() };
