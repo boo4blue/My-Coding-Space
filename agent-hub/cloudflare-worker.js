@@ -1,9 +1,15 @@
+import { WorkflowEntrypoint } from "cloudflare:workers";
+import { browserStatus, browserOpen, browserNavigate, browserInspect, browserScreenshot, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
+import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
+import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile } from "./telegram-storage.mjs";
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
-import { parseCron, cronMatches, cronNext } from "./cron-utils.mjs";
+import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
+const WORKFLOW_DAILY_STEP_BUDGET = 2700;
+const KV_SAFE_DAILY_SCHEDULED_RUNS = 40;
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: {
@@ -47,10 +53,15 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <section class="panel"><h2>Connect an API key</h2><p class="muted small">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving. The assistant does not receive the key.</p>
 <label for="provider">Provider</label><select id="provider"></select><a id="keyPortal" class="small" href="#" target="_blank" rel="noopener noreferrer">Open provider key console</a>
 <label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste key here"><div class="row"><button id="saveKey">Encrypt and save key</button><button id="importClipboard" class="secondary">Import copied key securely</button><button id="removeKey" class="danger">Remove selected key</button><button id="testProvider" class="secondary">Test selected provider</button></div><div id="keyMsg" class="message"></div></section>
+<section class="panel"><h2>Connect GitHub and Notion</h2><p class="muted small">Optional, free read-only connections for agent research. Tokens are encrypted in the private vault and never returned to ChatGPT. Paste them here, not into chat.</p>
+<div class="grid">
+<div class="provider"><h3>GitHub</h3><div class="status">Create a fine-grained token with read-only Metadata, Contents, Issues, and Pull requests access.</div><a class="small" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create GitHub token</a><label for="githubToken">GitHub token</label><input id="githubToken" type="password" autocomplete="off" placeholder="Paste GitHub token"><div class="row"><button id="saveGithub">Encrypt and save</button><button id="testGithub" class="secondary">Test</button><button id="removeGithub" class="danger">Remove</button></div><div id="githubStatus" class="message">Not connected</div></div>
+<div class="provider"><h3>Notion</h3><div class="status">Create an internal integration with Read content capability, then share the pages you want it to access.</div><a class="small" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">Create Notion integration</a><label for="notionToken">Notion integration token</label><input id="notionToken" type="password" autocomplete="off" placeholder="Paste Notion token"><div class="row"><button id="saveNotion">Encrypt and save</button><button id="testNotion" class="secondary">Test</button><button id="removeNotion" class="danger">Remove</button></div><div id="notionStatus" class="message">Not connected</div></div>
+</div><div class="muted small">These connections are read-only. Creating or editing GitHub and Notion content is not enabled by these tools.</div></section>
 <section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
 <label for="modelProvider">AI provider</label><select id="modelProvider"></select><div class="muted small">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
 <label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
-<section class="panel"><h2>Scheduled AI jobs</h2><p class="muted small">Create private prompt-based jobs. Schedules use five-field cron syntax in UTC; runs use the selected AI provider only. No browser, external connectors or account actions.</p><label for="jobName">Job name</label><input id="jobName" maxlength="80" placeholder="e.g. Weekly idea review"><label for="jobCron">Cron expression (UTC)</label><input id="jobCron" maxlength="100" value="0 9 * * 1" placeholder="minute hour day month weekday"><div class="muted small">Examples: 0 9 * * 1 = Mondays at 09:00 UTC · */30 * * * * = every 30 minutes</div><label for="jobProvider">AI provider</label><select id="jobProvider"></select><label for="jobPrompt">Task prompt</label><textarea id="jobPrompt" maxlength="4000" placeholder="Describe the recurring analysis or output you want..."></textarea><div class="row"><button id="createJob">Create scheduled job</button><button id="reloadJobs" class="secondary">Refresh jobs</button></div><div id="jobMsg" class="message"></div><div id="jobs"></div></section><div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
+<section class="panel"><h2>Scheduled AI jobs</h2><p class="muted small">Create private scheduled agents. They use AI inference; optionally enable read-only GitHub and Notion lookups. A conservative upper-bound estimate caps schedules at 40 runs/day to protect KV writes, with a separate 2,700 Workflow-step/day ceiling. Day/month restrictions are ignored when estimating. No external writes, form submissions or account changes.</p><label for="jobName">Job name</label><input id="jobName" maxlength="80" placeholder="e.g. Weekly idea review"><label for="jobCron">Cron expression (UTC)</label><input id="jobCron" maxlength="100" value="0 9 * * 1" placeholder="minute hour day month weekday"><div class="muted small">Examples: 0 9 * * 1 = Mondays at 09:00 UTC · */30 * * * * = every 30 minutes</div><label for="jobProvider">AI provider</label><select id="jobProvider"></select><label for="jobPrompt">Task prompt</label><textarea id="jobPrompt" maxlength="12000" placeholder="Describe the recurring analysis or output you want..."></textarea><label for="jobUseIntegrations"><input id="jobUseIntegrations" type="checkbox" style="width:auto;vertical-align:middle"> Allow read-only GitHub and Notion lookups for this job</label><div class="muted small">Only enabled integrations are available. Retrieved content is treated as untrusted data. This option never permits writes.</div><div class="row"><button id="createJob">Create scheduled job</button><button id="reloadJobs" class="secondary">Refresh jobs</button></div><div id="jobMsg" class="message"></div><div id="jobs"></div></section><div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
 </div></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -66,30 +77,63 @@ for(const p of providerCatalog){$("jobProvider").add(new Option(p.label+" · "+p
 async function loadJobs(){
  try{
   const d=await api("/api/cron/jobs");$("jobs").replaceChildren();
-  if(!d.jobs.length){$("jobs").textContent="No scheduled jobs yet.";return;}
+  const budget=document.createElement("div");budget.className="status";budget.textContent="Conservative upper bound: "+d.budget.kv.estimatedDailyRuns+"/"+d.budget.kv.limit+" scheduled runs/day · Workflow "+d.budget.workflow.estimatedDailySteps+"/"+d.budget.workflow.limit+" steps/day";$("jobs").append(budget);
+  if(!d.jobs.length){const empty=document.createElement("div");empty.className="status";empty.textContent="No scheduled jobs yet."; $("jobs").append(empty);return;}
   for(const job of d.jobs){
    const card=document.createElement("div");card.className="agent";
    const h=document.createElement("h3");h.textContent=job.name+" · "+(job.enabled?"Enabled":"Paused");
-   const meta=document.createElement("div");meta.className="status";meta.textContent=job.cron+" UTC · "+job.provider+" · Next: "+(job.nextRunAt||"not scheduled")+" · Last: "+(job.lastRunAt||"never");
+   const meta=document.createElement("div");meta.className="status";meta.textContent=job.cron+" UTC · "+job.provider+(job.useIntegrations?" · Read-only GitHub/Notion enabled":" · Inference only")+" · Next: "+(job.nextRunAt||"not scheduled")+" · Last: "+(job.lastRunAt||"never");
    const prompt=document.createElement("div");prompt.className="status";prompt.style.marginTop="6px";prompt.textContent=job.prompt;
    const controls=document.createElement("div");controls.className="row";
-   const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=job.enabled?"Pause":"Resume";toggle.onclick=async()=>{await api("/api/cron/jobs/"+job.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:!job.enabled})});await loadJobs();};
+   const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=job.enabled?"Pause":"Resume";toggle.onclick=async()=>{try{await api("/api/cron/jobs/"+job.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:!job.enabled})});await loadJobs();}catch(e){$("jobMsg").textContent=e.message;}};
    const runNow=document.createElement("button");runNow.className="secondary";runNow.textContent="Run now";runNow.onclick=async()=>{runNow.disabled=true;try{const r=await api("/api/cron/jobs/"+job.id+"/run",{method:"POST"});$("jobMsg").textContent=r.ok?"Run completed. Open history to view output.":"Run failed: "+(r.record?.error||"Unknown error");}catch(e){$("jobMsg").textContent=e.message;}finally{runNow.disabled=false;await loadJobs();}};
-   const history=document.createElement("button");history.className="secondary";history.textContent="History";history.onclick=async()=>{try{const d=await api("/api/cron/jobs/"+job.id+"/history");const lines=d.history.map(x=>(x.finishedAt||x.startedAt)+" · "+(x.ok?"Success · "+(x.output||"").slice(0,1200):"Failed · "+x.error));$("jobMsg").textContent=lines.join("\\n\\n")||"No execution history yet.";}catch(e){$("jobMsg").textContent=e.message;}};
+   const history=document.createElement("button");history.className="secondary";history.textContent="History";history.onclick=async()=>{try{const d=await api("/api/cron/jobs/"+job.id+"/history");const lines=d.history.map(x=>(x.finishedAt||x.startedAt)+" · "+(x.ok?"Success"+(x.toolsUsed?.length?" · Tools: "+x.toolsUsed.join(", "):"")+" · "+(x.output||"").slice(0,1200):"Failed · "+x.error));$("jobMsg").textContent=lines.join("\\n\\n")||"No execution history yet.";}catch(e){$("jobMsg").textContent=e.message;}};
    const del=document.createElement("button");del.className="danger";del.textContent="Delete";del.onclick=async()=>{if(!confirm("Delete this scheduled job and its configuration?"))return;await api("/api/cron/jobs/"+job.id,{method:"DELETE"});await loadJobs();};
    controls.append(toggle,runNow,history,del);card.append(h,meta,prompt,controls);$("jobs").append(card);
   }
  }catch(e){$("jobMsg").textContent=e.message;}
 }
-$("createJob").onclick=async()=>{const body={name:$("jobName").value.trim(),cron:$("jobCron").value.trim(),provider:$("jobProvider").value,prompt:$("jobPrompt").value.trim()};try{await api("/api/cron/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});$("jobMsg").textContent="Scheduled job created.";$("jobName").value="";$("jobPrompt").value="";await loadJobs();}catch(e){$("jobMsg").textContent=e.message;}};
+$("createJob").onclick=async()=>{const body={name:$("jobName").value.trim(),cron:$("jobCron").value.trim(),provider:$("jobProvider").value,prompt:$("jobPrompt").value.trim(),useIntegrations:$("jobUseIntegrations").checked};try{await api("/api/cron/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});$("jobMsg").textContent="Scheduled job created.";$("jobName").value="";$("jobPrompt").value="";$("jobUseIntegrations").checked=false;await loadJobs();}catch(e){$("jobMsg").textContent=e.message;}};
 $("reloadJobs").onclick=loadJobs;
 function updateKeyPortal(){const p=keyProviderOptions.find(x=>x.id===$("provider").value);$("keyPortal").href=p?.keyUrl||"#";$("keyPortal").textContent=p?"Create/manage "+p.label+" API key":"Provider key console";}
 $("provider").addEventListener("change",updateKeyPortal);updateKeyPortal();
 function auth(){return {"Authorization":"Bearer "+token}}
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const d=await r.json().catch(()=>({error:"Invalid server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
+async function loadIntegrations(){
+ const d=await api("/api/integrations");
+ $("githubStatus").textContent=d.github.configured?"Connected · token encrypted":"Not connected";
+ $("notionStatus").textContent=d.notion.configured?"Connected · token encrypted":"Not connected";
+}
+async function saveIntegration(id){
+ const input=$(id+"Token"),status=$(id+"Status"),value=input.value.trim();
+ if(!value){status.textContent="Paste a token first.";return;}
+ try{
+  await api("/api/integrations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id,token:value})});
+  input.value="";
+  status.textContent="Saved encrypted. Run Test to verify access.";
+  await loadIntegrations();
+ }catch(e){status.textContent=e.message;}
+}
+async function testIntegration(id){
+ const status=$(id+"Status");
+ try{
+  const result=await api("/api/integrations/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id})});
+  status.textContent=id==="github"?"Connected · "+(result.account||"GitHub account verified"):"Connected · "+(result.workspace||result.name||"Notion integration verified");
+ }catch(e){status.textContent=e.message;}
+}
+async function removeIntegration(id){
+ if(!confirm("Remove the saved "+id+" token?"))return;
+ try{await api("/api/integrations?integration="+encodeURIComponent(id),{method:"DELETE"});$(id+"Token").value="";await loadIntegrations();}catch(e){$(id+"Status").textContent=e.message;}
+}
+$("saveGithub").onclick=()=>saveIntegration("github");
+$("testGithub").onclick=()=>testIntegration("github");
+$("removeGithub").onclick=()=>removeIntegration("github");
+$("saveNotion").onclick=()=>saveIntegration("notion");
+$("testNotion").onclick=()=>testIntegration("notion");
+$("removeNotion").onclick=()=>removeIntegration("notion");
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
 function lock(){token="";localStorage.removeItem("agent_hub_token");$("app").classList.add("hidden");$("login").classList.remove("hidden");$("token").value="";}
-async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.freeAccess+" "+p.privacy;const source=document.createElement("a");source.href=p.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Free tier / terms";source.className="status";source.style.display="inline-block";source.style.marginTop="8px";el.append(name,state,note,source);$("providers").append(el);}}catch(e){$("keyMsg").textContent=e.message;}}
+async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.freeAccess+" "+p.privacy;const source=document.createElement("a");source.href=p.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Free tier / terms";source.className="status";source.style.display="inline-block";source.style.marginTop="8px";el.append(name,state,note,source);$("providers").append(el);}await loadIntegrations();}catch(e){$("keyMsg").textContent=e.message;}}
 $("unlock").onclick=async()=>{token=$("token").value.trim();try{await api("/api/providers");localStorage.setItem("agent_hub_token",token);showApp();$("loginMsg").textContent="Workspace unlocked.";await refresh();await loadJobs();}catch(e){token="";$("loginMsg").textContent=e.message;}};
 $("refresh").onclick=refresh;
 $("lock").onclick=lock;
@@ -202,10 +246,16 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.2"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.6.4"});
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
-    const lastTick=await env.VAULT.get("system:cron:last_tick");
-    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",note:"Cloudflare Cron Triggers use UTC. This endpoint reports scheduler heartbeat only; no recurring user task is enabled."});
+    const [lastTick,lastErrorRaw,jobs]=await Promise.all([
+      env.VAULT.get("system:cron:last_tick"),
+      env.VAULT.get("system:cron:last_error"),
+      getCronIndex(env)
+    ]);
+    const enabledJobs=jobs.filter(job=>job.enabled).length;
+    const budget=getSchedulerBudget(jobs);
+    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,lastError:lastErrorRaw?JSON.parse(lastErrorRaw):null,timezone:"UTC",jobs:{total:jobs.length,enabled:enabledJobs,max:100},budget,note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
   }
   if(request.method==="GET"&&url.pathname==="/access"){
     const code=url.searchParams.get("code")||"";const next=url.searchParams.get("next")==="/telegram-setup"?"/telegram-setup":"/";
@@ -220,25 +270,28 @@ async function handle(request, env) {
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   if(!supplied||!await authorizeToken(supplied,env))return json({error:"Unauthorized."},401);
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
-    const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
-    const jobs=[];
-    for(const key of listed.keys){const raw=await env.VAULT.get(key.name);if(!raw)continue;const job=JSON.parse(raw);jobs.push({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null});}
+    const storedJobs=await getCronJobs(env);
+    const jobs=storedJobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null}));
     jobs.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
-    return json({jobs,timezone:"UTC",maxJobs:25});
+    return json({jobs,timezone:"UTC",maxJobs:100,budget:getSchedulerBudget(storedJobs)});
   }
   if(url.pathname==="/api/cron/jobs"&&request.method==="POST"){
     const body=await request.json().catch(()=>null);
     const name=String(body?.name||"").trim(),prompt=String(body?.prompt||"").trim(),cron=String(body?.cron||"").trim(),provider=String(body?.provider||"workers-ai");
-    if(!name||name.length>80||!prompt||prompt.length>4000)return json({error:"Provide a name (1–80 characters) and prompt (1–4,000 characters)."},400);
+    if(!name||name.length>80||!prompt||prompt.length>12000)return json({error:"Provide a name (1–80 characters) and prompt (1–12,000 characters)."},400);
     if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
     try{parseCron(cron);}catch(e){return json({error:e.message},400);}
-    const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
-    let count=0;for(const key of listed.keys){if(await env.VAULT.get(key.name))count++;}
-    if(count>=25)return json({error:"The scheduler supports up to 25 jobs."},409);
+    const currentJobs=await getCronJobs(env);
+    if(currentJobs.length>=100)return json({error:"The scheduler supports up to 100 jobs."},409);
     const id=crypto.randomUUID(),now=new Date().toISOString();
-    const job={id,name,prompt,cron,provider,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
+    const job={id,name,prompt,cron,provider,useIntegrations:body?.useIntegrations===true,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
+    const candidate=[...currentJobs,job];
+    const budget=getSchedulerBudget(candidate);
+    if(budget.exceeded)return json({error:schedulerBudgetError(budget),budget},409);
+    await markCronIndexDirty(env);
     await env.VAULT.put("cron:job:"+id,JSON.stringify(job));
-    return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC"},201);
+    await writeCronIndex(env,candidate);
+    return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC",budget},201);
   }
   const cronJobMatch=url.pathname.match(/^\/api\/cron\/jobs\/([a-f0-9-]+)(?:\/(history|run))?$/i);
   if(cronJobMatch){
@@ -258,12 +311,44 @@ async function handle(request, env) {
     if(!action&&request.method==="PATCH"){
       const body=await request.json().catch(()=>null);
       if(typeof body?.enabled!=="boolean")return json({error:"Set enabled to true or false."},400);
+      const currentJobs=await getCronJobs(env);
+      const candidate=currentJobs.map(item=>item.id===job.id?{...item,enabled:body.enabled}:item);
+      const budget=getSchedulerBudget(candidate);
+      if(body.enabled&&!job.enabled&&budget.exceeded)return json({error:schedulerBudgetError(budget),budget},409);
       job.enabled=body.enabled;job.updatedAt=new Date().toISOString();
+      await markCronIndexDirty(env);
       await env.VAULT.put(key,JSON.stringify(job));
-      return json({job:{...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}});
+      await writeCronIndex(env,candidate);
+      return json({job:{...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null},budget});
     }
-    if(!action&&request.method==="DELETE"){await env.VAULT.delete(key);return json({deleted:true,id});}
+    if(!action&&request.method==="DELETE"){
+      const currentJobs=await getCronJobs(env);
+      const remainingJobs=currentJobs.filter(item=>item.id!==job.id);
+      await markCronIndexDirty(env);
+      await env.VAULT.delete(key);
+      await writeCronIndex(env,remainingJobs);
+      return json({deleted:true,id});
+    }
     return json({error:"Method not allowed."},405);
+  }
+  if(request.method==="GET"&&url.pathname==="/api/integrations")return json(await integrationStatus(env));
+  if(request.method==="POST"&&url.pathname==="/api/integrations"){
+    const body=await request.json().catch(()=>null);
+    const integration=String(body?.integration||"");
+    try{
+      const result=await saveIntegrationToken(env,integration,body?.token);
+      return json(result);
+    }catch(error){return json({error:error?.message||"Could not save integration."},400);}
+  }
+  if(request.method==="DELETE"&&url.pathname==="/api/integrations"){
+    const integration=url.searchParams.get("integration")||"";
+    try{return json(await deleteIntegrationToken(env,integration));}
+    catch(error){return json({error:error?.message||"Could not remove integration."},400);}
+  }
+  if(request.method==="POST"&&url.pathname==="/api/integrations/test"){
+    const body=await request.json().catch(()=>null);
+    try{return json(await testIntegration(env,String(body?.integration||"")));}
+    catch(error){return json({error:error?.message||"Integration test failed."},502);}
   }
   if(url.pathname.startsWith("/api/telegram/"))return handleTelegramRequest(request,env);
   if(url.pathname==="/mcp")return handleMcp(request,{
@@ -281,6 +366,24 @@ async function handle(request, env) {
     telegramStatus:async()=>telegramStatus(env),
     telegramListFiles:async({query,limit})=>listTelegramFiles(env,query||"",limit||50),
     telegramReadTextFile:async({id})=>readTelegramTextFile(env,id),
+    browserStatus:async()=>browserStatus(env),
+    browserOpen:async(args)=>browserOpen(env,args),
+    browserNavigate:async(args)=>browserNavigate(env,args),
+    browserInspect:async()=>browserInspect(env),
+    browserScreenshot:async()=>browserScreenshot(env),
+    browserClickLink:async(args)=>browserClickLink(env,args),
+    browserFill:async(args)=>browserFill(env,args),
+    browserClose:async()=>browserClose(env),
+    githubStatus:async()=>(await integrationStatus(env)).github,
+    githubListRepositories:async(args)=>githubListRepositories(env,args),
+    githubGetRepository:async(args)=>githubGetRepository(env,args),
+    githubListRepositoryContents:async(args)=>githubListRepositoryContents(env,args),
+    githubGetFileContents:async(args)=>githubGetFileContents(env,args),
+    githubListPullRequests:async(args)=>githubListPullRequests(env,args),
+    githubListIssues:async(args)=>githubListIssues(env,args),
+    notionStatus:async()=>(await integrationStatus(env)).notion,
+    notionSearchPages:async(args)=>notionSearchPages(env,args),
+    notionReadPage:async(args)=>notionReadPage(env,args),
     testProvider:async({provider})=>{
       const r=await handle(new Request(new URL("/api/providers/test",request.url),{method:"POST",headers:{authorization:"Bearer "+supplied,"content-type":"application/json"},body:JSON.stringify({provider})}),env);
       const result=await r.json();
@@ -346,19 +449,49 @@ async function handle(request, env) {
   }
   return json({error:"Not found."},404);
 }
+async function callJobModel(env,provider,messages){
+  if(provider==="auto"){
+    const configuredIds=[];for(const p of getCredentialProviders())if(await env.VAULT.get("provider:"+p.id))configuredIds.push(p.id);
+    const order=getProviderOrder("auto",configuredIds);
+    if(!order.length)throw new Error("No configured providers are available.");
+    const executed=await runWithFallback(order,id=>callProvider(env,id,messages));
+    return {provider:executed.provider,result:executed.result};
+  }
+  return {provider,result:await callProvider(env,provider,messages)};
+}
+async function executeReadOnlyIntegrationTool(env,name,args){
+  switch(name){
+    case "github_list_repositories":return githubListRepositories(env,args);
+    case "github_get_repository":return githubGetRepository(env,args);
+    case "github_list_repository_contents":return githubListRepositoryContents(env,args);
+    case "github_get_file_contents":return githubGetFileContents(env,args);
+    case "github_list_pull_requests":return githubListPullRequests(env,args);
+    case "github_list_issues":return githubListIssues(env,args);
+    case "notion_search_pages":return notionSearchPages(env,args);
+    case "notion_read_page":return notionReadPage(env,args);
+    default:throw new Error("Tool is not in the read-only allowlist.");
+  }
+}
+async function runToolEnabledJob(env,job){
+  const status=await integrationStatus(env);
+  const available=[];
+  if(status.github.configured)available.push("github_list_repositories(limit?)","github_get_repository(owner,repo)","github_list_repository_contents(owner,repo,path?,ref?)","github_get_file_contents(owner,repo,path,ref?)","github_list_pull_requests(owner,repo,state?,limit?)","github_list_issues(owner,repo,state?,limit?)");
+  if(status.notion.configured)available.push("notion_search_pages(query?,limit?)","notion_read_page(page_id)");
+  return runReadOnlyIntegrationAgent({
+    job,
+    availableTools:available,
+    callModel:messages=>callJobModel(env,job.provider,messages),
+    executeTool:(name,args)=>executeReadOnlyIntegrationTool(env,name,args)
+  });
+}
+
 async function executeCronJob(env,job,trigger="scheduled"){
   const startedAt=new Date().toISOString();
   try{
-    const system="You are a scheduled AI agent. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done. You cannot browse the web, use external connectors, change accounts, make purchases, or perform actions. Return a useful result for the task.";
-    const messages=[{role:"system",content:system},{role:"user",content:job.prompt}];
-    let executed;
-    if(job.provider==="auto"){
-      const configuredIds=[];for(const p of getCredentialProviders())if(await env.VAULT.get("provider:"+p.id))configuredIds.push(p.id);
-      const order=getProviderOrder("auto",configuredIds);
-      if(!order.length)throw new Error("No configured providers are available.");
-      executed=await runWithFallback(order,id=>callProvider(env,id,messages));
-    }else executed={provider:job.provider,result:await callProvider(env,job.provider,messages)};
-    const record={id:crypto.randomUUID(),jobId:job.id,trigger,startedAt,finishedAt:new Date().toISOString(),ok:true,provider:executed.provider,model:getDefaultModel(executed.provider),output:String(executed.result).slice(0,12000)};
+    const executed=job.useIntegrations
+      ? await runToolEnabledJob(env,job)
+      : await callJobModel(env,job.provider,[{role:"system",content:"You are a scheduled AI agent. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done. You cannot browse the web, use external connectors, change accounts, make purchases, or perform actions. Return a useful result for the task."},{role:"user",content:job.prompt}]);
+    const record={id:crypto.randomUUID(),jobId:job.id,trigger,startedAt,finishedAt:new Date().toISOString(),ok:true,provider:executed.provider,providersUsed:executed.providersUsed||[executed.provider],toolsUsed:executed.toolsUsed||[],model:getDefaultModel(executed.provider),output:String(executed.result).slice(0,12000)};
     await env.VAULT.put("cron:history:"+job.id+":"+Date.now()+":"+record.id,JSON.stringify(record),{expirationTtl:2592000});
     job.lastRunAt=record.finishedAt;job.lastStatus="success";job.updatedAt=record.finishedAt;
     await env.VAULT.put("cron:job:"+job.id,JSON.stringify(job));
@@ -372,24 +505,131 @@ async function executeCronJob(env,job,trigger="scheduled"){
     return {ok:false,record};
   }
 }
-async function runDueCronJobs(controller,env){
-  const now=new Date(Number(controller.scheduledTime||Date.now()));
+export class ScheduledJobWorkflow extends WorkflowEntrypoint {
+  async run(event,step){
+    return step.do("execute scheduled AI job",{
+      retries:{limit:3,delay:"30 seconds",backoff:"exponential"},
+      timeout:"3 minutes"
+    },async()=>{
+      const raw=await this.env.VAULT.get("cron:job:"+event.payload.jobId);
+      if(!raw)return {ok:true,skipped:true,reason:"Job was deleted before execution."};
+      const job=JSON.parse(raw);
+      if(!job.enabled)return {ok:true,skipped:true,reason:"Job was paused before execution."};
+      const result=await executeCronJob(this.env,job,"scheduled");
+      if(!result.ok)throw new Error(result.record?.error||"Scheduled job failed.");
+      return {ok:true,record:result.record};
+    });
+  }
+}
+async function getCronJobs(env){
   const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
+  const jobs=[];
   for(const item of listed.keys){
     const raw=await env.VAULT.get(item.name);if(!raw)continue;
-    let job;try{job=JSON.parse(raw);if(!job.enabled||!cronMatches(job.cron,now))continue;}catch{continue;}
-    const minute=now.toISOString().slice(0,16).replace(/[-:T]/g,"");
-    const claim="cron:claim:"+job.id+":"+minute;
-    if(await env.VAULT.get(claim))continue;
-    await env.VAULT.put(claim,"claimed",{expirationTtl:172800});
-    await executeCronJob(env,job,"scheduled");
+    try{jobs.push(JSON.parse(raw));}catch{}
+  }
+  return jobs;
+}
+function cronIndexEntries(jobs){
+  return jobs.map(job=>({id:job.id,cron:job.cron,enabled:job.enabled===true}));
+}
+async function markCronIndexDirty(env){
+  await env.VAULT.put("cron:jobs:index_dirty","1",{expirationTtl:1800});
+}
+async function writeCronIndex(env,jobs){
+  await env.VAULT.put("cron:jobs:index",JSON.stringify({updatedAt:Date.now(),jobs:cronIndexEntries(jobs)}),{expirationTtl:900});
+  const dirty=await env.VAULT.get("cron:jobs:index_dirty");
+  if(dirty)await env.VAULT.delete("cron:jobs:index_dirty");
+}
+async function getCronIndex(env){
+  const [dirty,raw]=await Promise.all([
+    env.VAULT.get("cron:jobs:index_dirty"),
+    env.VAULT.get("cron:jobs:index")
+  ]);
+  if(!dirty&&raw){
+    try{const cached=JSON.parse(raw);if(Array.isArray(cached.jobs))return cached.jobs;}catch{}
+  }
+  const jobs=await getCronJobs(env);
+  const index=cronIndexEntries(jobs);
+  await env.VAULT.put("cron:jobs:index",JSON.stringify({updatedAt:Date.now(),jobs:index}),{expirationTtl:600});
+  if(dirty)await env.VAULT.delete("cron:jobs:index_dirty");
+  return index;
+}
+function getWorkflowStepBudget(jobs){
+  const validEnabled=jobs.filter(job=>{
+    if(!job?.enabled)return false;
+    try{parseCron(job.cron);return true;}catch{return false;}
+  });
+  const estimatedDailySteps=estimateWorkflowStepsPerDay(validEnabled);
+  return {
+    limit:WORKFLOW_DAILY_STEP_BUDGET,
+    estimatedDailySteps,
+    remaining:Math.max(0,WORKFLOW_DAILY_STEP_BUDGET-estimatedDailySteps),
+    exceeded:estimatedDailySteps>WORKFLOW_DAILY_STEP_BUDGET
+  };
+}
+function getKvRunBudget(jobs){
+  const validEnabled=jobs.filter(job=>{
+    if(!job?.enabled)return false;
+    try{parseCron(job.cron);return true;}catch{return false;}
+  });
+  const estimatedDailyRuns=estimateWorkflowStepsPerDay(validEnabled);
+  return {
+    limit:KV_SAFE_DAILY_SCHEDULED_RUNS,
+    estimatedDailyRuns,
+    remaining:Math.max(0,KV_SAFE_DAILY_SCHEDULED_RUNS-estimatedDailyRuns),
+    exceeded:estimatedDailyRuns>KV_SAFE_DAILY_SCHEDULED_RUNS
+  };
+}
+function getSchedulerBudget(jobs){
+  const workflow=getWorkflowStepBudget(jobs);
+  const kv=getKvRunBudget(jobs);
+  return {workflow,kv,exceeded:workflow.exceeded||kv.exceeded};
+}
+function schedulerBudgetError(budget){
+  if(budget.kv.exceeded){
+    return "These schedules could run up to "+budget.kv.estimatedDailyRuns+" times per day, exceeding the Hub's free-tier safety cap of "+budget.kv.limit+" scheduled runs/day. The cap reserves KV write capacity for retries, heartbeats, index refreshes, and other Hub data. Reduce job frequency or pause another job.";
+  }
+  return "These schedules could use up to "+budget.workflow.estimatedDailySteps+" Workflow steps per day, exceeding the Hub safety budget of "+budget.workflow.limit+". Reduce job frequency or pause another job. Cloudflare Workers Free includes 3,000 Workflow steps per day.";
+}
+async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
+  const workflow=ctx?.exports?.ScheduledJobWorkflow;
+  if(!workflow)throw new Error("ScheduledJobWorkflow is not registered in Worker exports. Deploy the Workflow export before enabling scheduled jobs.");
+  const jobs=await getCronIndex(env);
+  const budget=getSchedulerBudget(jobs);
+  if(budget.exceeded){
+    const message=schedulerBudgetError(budget);
+    const existingErrorRaw=await env.VAULT.get("system:cron:last_error");
+    let existingError=null;try{existingError=existingErrorRaw?JSON.parse(existingErrorRaw):null;}catch{}
+    if(existingError?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});
+    throw new Error(message);
+  }
+  const nowMs=Number(controller.scheduledTime||Date.now());
+  const currentMinute=Math.floor(nowMs/60000)*60000;
+  const previous=Number(previousScheduledTime||0);
+  const firstMinute=previous?Math.max(previous+60000,currentMinute-4*60000):currentMinute;
+  for(const job of jobs){
+    try{if(!job.enabled)continue;parseCron(job.cron);}catch{continue;}
+    for(let slot=firstMinute;slot<=currentMinute;slot+=60000){
+      const scheduledAt=new Date(slot);
+      if(!cronMatches(job.cron,scheduledAt))continue;
+      const instanceId="job-"+job.id+"-"+scheduledAt.toISOString().slice(0,16).replace(/[-:T]/g,"");
+      try{
+        await workflow.create({id:instanceId,params:{jobId:job.id,scheduledTime:scheduledAt.toISOString()}});
+      }catch(error){
+        try{await workflow.get(instanceId);}catch{throw error;}
+      }
+    }
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.2"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.4"};
+  if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
+  const lastError=await env.VAULT.get("system:cron:last_error");
+  if(lastError)await env.VAULT.delete("system:cron:last_error");
 }
 export default {
   async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}},
-  async scheduled(controller,env,ctx){await recordCronTick(controller,env);await runDueCronJobs(controller,env);}
+  async scheduled(controller,env,ctx){const previousRaw=await env.VAULT.get("system:cron:last_tick");const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;try{await runDueCronJobs(controller,env,ctx,previous);await recordCronTick(controller,env);}catch(error){const message=String(error?.message||"Cron scheduler failed.").slice(0,300);try{const raw=await env.VAULT.get("system:cron:last_error");let existing=null;try{existing=raw?JSON.parse(raw):null;}catch{}if(existing?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});}catch{}throw error;}}
 };

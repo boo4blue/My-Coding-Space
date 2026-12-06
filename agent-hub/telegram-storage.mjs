@@ -38,7 +38,7 @@ async function telegramCall(token, method, body = {}) {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000)
+      signal: AbortSignal.timeout(method === "getUpdates" ? 22000 : 20000)
     });
   } catch {
     throw new Error("Could not reach Telegram. Check the connection and try again.");
@@ -121,18 +121,37 @@ export async function discoverTelegramChannel(env) {
     throw new Error("This bot already has a webhook configured. The setup will not replace or remove it.");
   }
 
-  const updates = await telegramCall(token, "getUpdates", { limit: 100, timeout: 0, allowed_updates: ["channel_post"] });
-  const match = (Array.isArray(updates) ? updates : []).find(update => {
-    const post = update?.channel_post;
-    return post?.chat?.type === "channel"
-      && post.chat.title === "Blaze Cloud Vault"
-      && String(post.text || "").trim() === "Storage channel ready";
+  // Long-poll briefly so discovery can receive a pending or just-arriving channel post.
+  // Do not call deleteWebhook: an existing webhook may belong to another integration.
+  const updates = await telegramCall(token, "getUpdates", {
+    limit: 100,
+    timeout: 15,
+    allowed_updates: ["channel_post", "edited_channel_post"]
   });
+  const candidates = [];
+  for (const update of Array.isArray(updates) ? updates : []) {
+    for (const key of ["channel_post", "edited_channel_post"]) {
+      const post = update?.[key];
+      if (post?.chat?.type === "channel" && post.chat.title === "Blaze Cloud Vault") {
+        candidates.push({ post, updateId: Number(update.update_id || 0) });
+      }
+    }
+  }
+  candidates.sort((a, b) => b.updateId - a.updateId || Number(b.post.message_id || 0) - Number(a.post.message_id || 0));
+  const match = candidates[0];
   if (!match) {
-    throw new Error('I could not find the test post in "Blaze Cloud Vault". Make sure the bot is an administrator, then post exactly: Storage channel ready');
+    const channelPosts = (Array.isArray(updates) ? updates : []).flatMap(update =>
+      [update?.channel_post, update?.edited_channel_post].filter(post => post?.chat?.type === "channel")
+    );
+    const otherTitles = [...new Set(channelPosts.map(post => String(post.chat.title || "untitled channel")))];
+    const detail = channelPosts.length
+      ? "Telegram returned channel posts, but none matched the expected channel title."
+      : "Telegram returned no channel posts in the bot's pending update queue.";
+    const seen = otherTitles.length ? " Channel titles received: " + otherTitles.slice(0, 5).join(", ") + "." : "";
+    throw new Error("Could not discover \"Blaze Cloud Vault\". " + detail + seen + " The bot token and existing webhook settings were left unchanged.");
   }
 
-  const chat = match.channel_post.chat;
+  const chat = match.post.chat;
   const member = await telegramCall(token, "getChatMember", { chat_id: chat.id, user_id: bot.id });
   const isAdmin = member?.status === "administrator" || member?.status === "creator";
   if (!isAdmin || (member?.status !== "creator" && member?.can_post_messages !== true)) {

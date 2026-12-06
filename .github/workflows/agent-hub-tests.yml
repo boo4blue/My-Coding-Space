@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - "agent-hub/**"
+      - ".github/workflows/agent-hub-tests.yml"
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,4 +19,15 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+        working-directory: agent-hub
+
+  wrangler-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Cloudflare Worker bundle and deployment metadata
+        run: npx --yes wrangler@4.139.0 deploy --dry-run
         working-directory: agent-hub

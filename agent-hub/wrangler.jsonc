@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "free-ai-agent-hub",
+  "main": "cloudflare-worker.js",
+  "compatibility_date": "2026-12-05",
+  "compatibility_flags": ["enable_ctx_exports"],
+  "workers_dev": true,
+  "ai": {
+    "binding": "AI"
+  },
+  "browser": {
+    "binding": "BROWSER"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "VAULT",
+      "id": "76dd51ea9b2746e5ab95d516f69567b2"
+    }
+  ],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "exports": {
+    "ScheduledJobWorkflow": {
+      "type": "workflow",
+      "name": "agent-hub-scheduled-job",
+      "concurrency": {
+        "limit": 10
+      },
+      "default_retention": {
+        "success_retention": "3 days",
+        "error_retention": "3 days"
+      }
+    }
+  }
+}
