@@ -86,6 +86,87 @@ export async function telegramStatus(env) {
   };
 }
 
+export async function telegramDiagnostics(env) {
+  const [saved, bot, channel, count] = await Promise.all([
+    env.VAULT.get(TOKEN_KEY),
+    botDetails(env),
+    channelDetails(env),
+    env.VAULT.get("telegram:file_count")
+  ]);
+  const base = {
+    configured: Boolean(saved),
+    channelConnected: Boolean(channel),
+    fileCount: Number(count || 0)
+  };
+  if (!saved || !bot) {
+    return { ...base, webhookConfigured: null, updatesChecked: false, pendingUpdateCount: null };
+  }
+
+  const token = await readTelegramToken(env);
+  const webhook = await telegramCall(token, "getWebhookInfo");
+  const webhookConfigured = Boolean(webhook?.url);
+  const pendingUpdateCount = Number(webhook?.pending_update_count || 0);
+  if (webhookConfigured) {
+    return { ...base, webhookConfigured: true, updatesChecked: false, pendingUpdateCount };
+  }
+
+  let updates;
+  try {
+    updates = await telegramCall(token, "getUpdates", {
+      limit: 100,
+      timeout: 0,
+      allowed_updates: ["channel_post", "edited_channel_post"]
+    });
+  } catch (error) {
+    return {
+      ...base,
+      webhookConfigured: false,
+      updatesChecked: false,
+      pendingUpdateCount,
+      updateCheckError: String(error?.message || "Telegram updates could not be checked.").slice(0, 180)
+    };
+  }
+
+  const posts = [];
+  for (const update of Array.isArray(updates) ? updates : []) {
+    for (const key of ["channel_post", "edited_channel_post"]) {
+      const post = update?.[key];
+      if (post?.chat?.type === "channel") posts.push({ post, updateId: Number(update.update_id || 0) });
+    }
+  }
+  const matching = posts.filter(item => item.post.chat.title === "Blaze Cloud Vault");
+  const otherChannelPostCount = posts.length - matching.length;
+  let botAdmin = null;
+  let botCanPostMessages = null;
+  let permissionCheckFailed = false;
+  if (matching.length) {
+    matching.sort((a, b) => b.updateId - a.updateId || Number(b.post.message_id || 0) - Number(a.post.message_id || 0));
+    try {
+      const member = await telegramCall(token, "getChatMember", {
+        chat_id: String(matching[0].post.chat.id),
+        user_id: bot.id
+      });
+      botAdmin = ["administrator", "creator"].includes(member?.status);
+      botCanPostMessages = member?.status === "creator" || (member?.status === "administrator" && member?.can_post_messages === true);
+    } catch {
+      permissionCheckFailed = true;
+    }
+  }
+
+  return {
+    ...base,
+    webhookConfigured: false,
+    updatesChecked: true,
+    pendingUpdateCount,
+    pendingChannelPostCount: posts.length,
+    matchingVaultChannelPostCount: matching.length,
+    otherChannelPostCount,
+    botAdmin,
+    botCanPostMessages,
+    permissionCheckFailed
+  };
+}
+
 export async function configureTelegram(env, suppliedToken) {
   const token = String(suppliedToken || "").trim();
   if (!/^[0-9]{5,}:[A-Za-z0-9_-]{20,}$/.test(token) || token.length > 200) {
@@ -327,7 +408,7 @@ export async function handleTelegramRequest(request, env) {
     if (url.pathname === "/api/telegram/status" && request.method === "GET") {
       return json(await telegramStatus(env));
     }
-    if (url.pathname === "/api/telegram/configure" && request.method === "POST") {
+    if (url.pathname === "/api/telegram/diagnostics" && request.method === "GET") {\n      return json(await telegramDiagnostics(env));\n    }\n    if (url.pathname === "/api/telegram/configure" && request.method === "POST") {
       const length = Number(request.headers.get("content-length") || 0);
       if (length > 4096) return json({ error: "Request too large." }, 413);
       const body = await request.json().catch(() => null);
@@ -369,7 +450,7 @@ main{max-width:820px;margin:auto;padding:28px 16px 60px}.top{display:flex;justif
 <div class="top"><div><div class="eyebrow">Private file storage</div><div class="title">Telegram Cloud Vault</div><div class="muted">One private file store for AI Agent Hub and Onion Browser.</div></div><a class="back" href="/">Back to AI Agent Hub</a></div>
 <section id="login" class="panel"><h2>Unlock your workspace</h2><p class="muted">Use the same private workspace token as the AI Agent Hub. It is stored only in this browser.</p><label for="workspaceToken">Workspace access token</label><input id="workspaceToken" type="password" autocomplete="off"><button id="unlock">Unlock</button><div id="loginMsg" class="message"></div></section>
 <div id="app" class="hidden">
-<section class="panel"><h2>Connection status</h2><div id="status" class="status">Checking connection…</div><div class="row"><button id="refresh" class="secondary">Refresh status</button><button id="discover" class="secondary hidden">Find private channel</button></div><div id="statusMsg" class="message"></div></section>
+<section class="panel"><h2>Connection status</h2><div id="status" class="status">Checking connection…</div><div class="row"><button id="refresh" class="secondary">Refresh status</button><button id="discover" class="secondary hidden">Find private channel</button><button id="diagnose" class="secondary hidden">Diagnose channel</button></div><div id="statusMsg" class="message"></div><div id="diagnostics" class="message"></div></section>
 <section id="connectPanel" class="panel"><h2>Connect your BotFather bot</h2><p class="muted">Enter the bot token here. It is sent directly to this private Hub over HTTPS, encrypted before storage, and never returned to the browser. Do not paste it into chat.</p><label for="botToken">Telegram bot token</label><input id="botToken" type="password" autocomplete="new-password" placeholder="Paste token from BotFather"><button id="connect">Connect bot securely</button><div id="connectMsg" class="message"></div></section>
 <section id="filesPanel" class="panel hidden"><h2>Files</h2><p class="muted tiny">Bot API limits: up to 50 MB per upload; downloads through the bot are limited to 20 MB.</p><label for="fileInput">Choose a file</label><input id="fileInput" type="file"><label for="caption">Optional note</label><input id="caption" maxlength="1024" placeholder="What is this file?"><button id="upload">Upload to private channel</button><div id="uploadMsg" class="message"></div><div class="row"><button id="reloadFiles" class="secondary">Refresh files</button></div><div id="files" style="margin-top:12px"></div></section>
 </div>
@@ -391,7 +472,7 @@ async function refreshStatus(){
   detail.textContent=d.fileCount+" indexed files · "+(d.limits.uploadBytes/1048576)+" MB upload limit · "+(d.limits.downloadBytes/1048576)+" MB bot download limit";
   $("status").append(line,detail);
   $("connectPanel").classList.toggle("hidden",d.configured);
-  $("discover").classList.toggle("hidden",!d.configured||d.channelConnected);
+  $("discover").classList.toggle("hidden",!d.configured||d.channelConnected);\n   $("diagnose").classList.toggle("hidden",!d.configured||d.channelConnected);
   $("filesPanel").classList.toggle("hidden",!d.channelConnected);
   if(d.channelConnected)await loadFiles();
  }catch(e){$("statusMsg").textContent=e.message;}
@@ -462,6 +543,33 @@ $("discover").onclick=async()=>{
  try{const d=await api("/api/telegram/discover",{method:"POST"});$("statusMsg").textContent="Verified "+d.channelTitle+" · "+d.permission;await refreshStatus();}
  catch(e){$("statusMsg").textContent=e.message;}
  finally{$("discover").disabled=false;}
+};
+$("diagnose").onclick=async()=>{
+  const button=$("diagnose");button.disabled=true;$("diagnostics").textContent="Checking Telegram webhook and pending channel updates…";
+  try{
+   const d=await api("/api/telegram/diagnostics");const lines=[];
+   if(d.webhookConfigured){
+    lines.push("Webhook: active. Telegram getUpdates cannot be used while it is active.");
+    lines.push("This check did not remove, replace, or modify the webhook.");
+    lines.push("Pending Telegram updates: "+d.pendingUpdateCount+".");
+   }else if(!d.configured){
+    lines.push("No Telegram bot is connected.");
+   }else if(!d.updatesChecked){
+    lines.push("Webhook: not set.");
+    lines.push("Update check: "+(d.updateCheckError||"not available")+".");
+   }else{
+    lines.push("Webhook: not set.");
+    lines.push("Pending channel posts: "+d.pendingChannelPostCount+".");
+    lines.push("Posts matching Blaze Cloud Vault: "+d.matchingVaultChannelPostCount+".");
+    lines.push("Posts from other channels: "+d.otherChannelPostCount+".");
+    if(d.botAdmin!==null)lines.push("Bot permissions: "+(d.botAdmin?"administrator":"not an administrator")+" · "+(d.botCanPostMessages?"can post":"cannot post")+".");
+    if(d.permissionCheckFailed)lines.push("Telegram could not verify the bot's permissions for the matching channel.");
+    if(d.pendingChannelPostCount===0)lines.push("No channel posts are currently pending. A new post may be needed for discovery.");
+   }
+   lines.push("Storage: "+(d.channelConnected?"channel verified":"channel not verified")+" · "+d.fileCount+" indexed files.");
+   $("diagnostics").textContent=lines.join("\n");
+  }catch(e){$("diagnostics").textContent=e.message;}
+  finally{button.disabled=false;}
 };
 $("refresh").onclick=refreshStatus;$("reloadFiles").onclick=loadFiles;
 $("upload").onclick=async()=>{
