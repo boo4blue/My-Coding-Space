@@ -1,6 +1,6 @@
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile } from "./telegram-storage.mjs";
-import { authorizeToken, rotateAccessToken } from "./auth.mjs";
+import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 import { parseCron, cronMatches, cronNext } from "./cron-utils.mjs";
@@ -55,7 +55,7 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <script>
 const $=id=>document.getElementById(id);
 const providerCatalog=${JSON.stringify(PROVIDERS)};
-let token=localStorage.getItem("agent_hub_token")||"";
+const recoveryMatch=location.hash.match(/^#access=([A-Za-z0-9_-]+)$/);if(recoveryMatch){localStorage.setItem("agent_hub_token",recoveryMatch[1]);history.replaceState(null,"",location.pathname+location.search);}\nlet token=localStorage.getItem("agent_hub_token")||"";
 let connectorToken="";
 const keyProviderOptions=providerCatalog.filter(p=>p.requiresKey);
 for(const p of keyProviderOptions){$("provider").add(new Option(p.label,p.id));}
@@ -206,7 +206,7 @@ async function handle(request, env) {
     const lastTick=await env.VAULT.get("system:cron:last_tick");
     return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,timezone:"UTC",note:"Cloudflare Cron Triggers use UTC. This endpoint reports scheduler heartbeat only; no recurring user task is enabled."});
   }
-  if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
+  if(request.method==="GET"&&url.pathname==="/access"){\n    const code=url.searchParams.get("code")||"";const next=url.searchParams.get("next")==="/telegram-setup"?"/telegram-setup":"/";\n    const session=await redeemOneTimeLink(code,env);\n    if(!session)return new Response("This one-time access link is invalid, expired, or already used. Request a new link.",{status:410,headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer"}});\n    return new Response(null,{status:302,headers:{location:next+"#access="+session,"cache-control":"no-store","referrer-policy":"no-referrer"}});\n  }\n  if(request.method==="GET"&&url.pathname==="/")return new Response(html,{headers});
   if(request.method==="GET"&&url.pathname==="/telegram-setup")return new Response(telegramSetupHtml,{headers});
   if(!url.pathname.startsWith("/api/")&&url.pathname!=="/mcp")return json({error:"Not found."},404);
   if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
