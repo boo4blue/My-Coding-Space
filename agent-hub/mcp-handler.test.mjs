@@ -9,6 +9,8 @@ const deps = {
   telegramStatus: async () => ({ configured: true, channelConnected: true, channelTitle: 'Blaze Cloud Vault', botUsername: 'BlazeCloudVaultBot' }),
   telegramListFiles: async ({ query, limit }) => ({ files: [{ id: 'f1', filename: 'notes.txt', size: 12 }], query, limit }),
   telegramReadTextFile: async ({ id }) => ({ file: { id, filename: 'notes.txt' }, content: 'hello vault', truncated: false }),
+  analysisSubmitJob: async args => ({ id: '123e4567-e89b-42d3-a456-426614174099', status: 'queued', ...args }),
+  analysisGetJob: async ({ job_id }) => ({ id: job_id, status: 'succeeded', result: { ok: true, row_count: 12 } }),
   browserStatus: async () => ({ configured: true, active: false, limits: { dailyMinutes: 10 } }),
   browserOpen: async ({ url, allow_domains }) => ({ url, allow_domains: allow_domains || [], title: 'Example Domain', liveViewUrl: 'https://live.browser.run/short-lived-token' }),
   browserNavigate: async ({ url }) => ({ url, title: 'Example Domain' }),
@@ -44,6 +46,27 @@ test('tools/list exposes only the documented safe Hub operations', async () => {
   assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'analysis_submit_job', 'analysis_get_job', 'get_hub_status', 'test_provider_connection', 'run_specialist_team', 'browser_status', 'browser_open', 'browser_navigate', 'browser_inspect', 'browser_screenshot', 'browser_click_link', 'browser_fill', 'browser_close', 'github_status', 'github_list_repositories', 'github_get_repository', 'github_list_repository_contents', 'github_get_file_contents', 'github_list_pull_requests', 'github_list_issues', 'notion_status', 'notion_search_pages', 'notion_read_page']);
   assert.equal(body.result.tools.some(tool => /credential|secret|key/i.test(tool.name)), false);
 });
+test('analysis_submit_job validates file IDs and queues a private analysis request', async () => {
+  const response = await handleMcp(request({ jsonrpc: '2.0', id: 40, method: 'tools/call', params: {
+    name: 'analysis_submit_job', arguments: { file_id: '123e4567-e89b-42d3-a456-426614174099', mode: 'query', sql: 'SELECT region FROM data', limit: 25 }
+  } }), deps);
+  const body = await response.json();
+  const payload = JSON.parse(body.result.content[0].text);
+  assert.equal(payload.status, 'queued');
+  assert.equal(payload.mode, 'query');
+  assert.equal(payload.limit, 25);
+});
+
+test('analysis_get_job returns the private job status and result', async () => {
+  const response = await handleMcp(request({ jsonrpc: '2.0', id: 41, method: 'tools/call', params: {
+    name: 'analysis_get_job', arguments: { job_id: '123e4567-e89b-42d3-a456-426614174099' }
+  } }), deps);
+  const body = await response.json();
+  const payload = JSON.parse(body.result.content[0].text);
+  assert.equal(payload.status, 'succeeded');
+  assert.equal(payload.result.row_count, 12);
+});
+
 test('get_hub_status returns configured status without credential values', async () => {
   const response = await handleMcp(request({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_hub_status', arguments: {} } }), deps);
   const body = await response.json();
