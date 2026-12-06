@@ -108,7 +108,7 @@ test('browser_open validates URL and returns a Live View URL without exposing se
   assert.equal((await invalid.json()).result.isError,true);
   const valid = await handleMcp(request({jsonrpc:'2.0',id:51,method:'tools/call',params:{name:'browser_open',arguments:{url:'https://example.com'}}}),deps);
   const result = JSON.parse((await valid.json()).result.content[0].text);
-  assert.equal(result.url,'https://example.com');
+  assert.equal(result.url,'https://example.com/');
   assert.match(result.liveViewUrl,/live\.browser\.run/);
 });
 
