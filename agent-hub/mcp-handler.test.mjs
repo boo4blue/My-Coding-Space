@@ -41,7 +41,7 @@ test('initialize returns the supported MCP protocol and tools capability', async
 test('tools/list exposes only the documented safe Hub operations', async () => {
   const response = await handleMcp(request({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), deps);
   const body = await response.json();
-  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team', 'browser_status', 'browser_open', 'browser_navigate', 'browser_inspect', 'browser_screenshot', 'browser_click_link', 'browser_fill', 'browser_close', 'github_status', 'github_list_repositories', 'github_get_repository', 'github_list_repository_contents', 'github_get_file_contents', 'github_list_pull_requests', 'github_list_issues', 'notion_status', 'notion_search_pages', 'notion_read_page']);
+  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'analysis_submit_job', 'analysis_get_job', 'get_hub_status', 'test_provider_connection', 'run_specialist_team', 'browser_status', 'browser_open', 'browser_navigate', 'browser_inspect', 'browser_screenshot', 'browser_click_link', 'browser_fill', 'browser_close', 'github_status', 'github_list_repositories', 'github_get_repository', 'github_list_repository_contents', 'github_get_file_contents', 'github_list_pull_requests', 'github_list_issues', 'notion_status', 'notion_search_pages', 'notion_read_page']);
   assert.equal(body.result.tools.some(tool => /credential|secret|key/i.test(tool.name)), false);
 });
 test('get_hub_status returns configured status without credential values', async () => {
