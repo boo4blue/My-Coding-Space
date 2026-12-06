@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "agent-hub/local-analysis/**"
+      - "agent-hub/analysis-runner-client.mjs"
       - ".github/workflows/analysis-cli-tests.yml"
   pull_request:
     paths:
@@ -24,5 +25,7 @@ jobs:
           python-version: "3.12"
       - name: Install pinned dependencies
         run: python -m pip install --disable-pip-version-check --no-input -r agent-hub/local-analysis/requirements.txt
+      - name: Check runner client syntax
+        run: node --check agent-hub/analysis-runner-client.mjs
       - name: Run analysis CLI tests
         run: python -m unittest discover -s agent-hub/local-analysis -p "test_*.py" -v
