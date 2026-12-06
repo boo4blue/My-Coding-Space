@@ -15,6 +15,7 @@ test('Worker exposes an authenticated cron status endpoint', () => {
 test('Worker exports a scheduled handler and records trigger metadata', () => {
   assert.match(source, /async scheduled\(controller,env,ctx\)/);
   assert.match(source, /controller\.cron/);
+  assert.match(source, /previousRaw=await env\.VAULT\.get\("system:cron:last_tick"\)/);
   assert.match(source, /controller\.scheduledTime/);
   assert.match(source, /version:"1\.6\.3"/);
   assert.match(source, /system:cron:last_tick/);
@@ -52,6 +53,12 @@ test('Worker exposes authenticated job CRUD, history and manual execution routes
   assert.match(source, /url\.pathname==="\/api\/cron\/jobs"&&request\.method==="POST"/);
   assert.match(source, /cronJobMatch=url\.pathname\.match/);
   assert.match(source, /async function runDueCronJobs/);
+  assert.match(source, /export class ScheduledJobWorkflow extends WorkflowEntrypoint/);
+  assert.match(source, /retries:\{limit:3,delay:"30 seconds",backoff:"exponential"\}/);
+  assert.match(source, /ctx\?\.exports\?\.ScheduledJobWorkflow/);
+  assert.match(source, /workflow\.create\(\{id:instanceId/);
+  assert.match(source, /workflow\.get\(instanceId\)/);
+  assert.doesNotMatch(source, /cron:claim:/);
   assert.match(source, /async function executeCronJob/);
   assert.match(source, /maxJobs:100/);
   assert.match(source, /prompt\.length>12000/);
