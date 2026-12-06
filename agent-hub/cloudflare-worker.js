@@ -1,3 +1,4 @@
+import { WorkflowEntrypoint } from "cloudflare:workers";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile } from "./telegram-storage.mjs";
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
@@ -375,24 +376,53 @@ async function executeCronJob(env,job,trigger="scheduled"){
     return {ok:false,record};
   }
 }
-async function runDueCronJobs(controller,env){
-  const now=new Date(Number(controller.scheduledTime||Date.now()));
+export class ScheduledJobWorkflow extends WorkflowEntrypoint {
+  async run(event,step){
+    return step.do("execute scheduled AI job",{
+      retries:{limit:3,delay:"30 seconds",backoff:"exponential"},
+      timeout:"3 minutes"
+    },async()=>{
+      const raw=await this.env.VAULT.get("cron:job:"+event.payload.jobId);
+      if(!raw)return {ok:true,skipped:true,reason:"Job was deleted before execution."};
+      const job=JSON.parse(raw);
+      if(!job.enabled)return {ok:true,skipped:true,reason:"Job was paused before execution."};
+      const result=await executeCronJob(this.env,job,"scheduled");
+      if(!result.ok)throw new Error(result.record?.error||"Scheduled job failed.");
+      return {ok:true,record:result.record};
+    });
+  }
+}
+async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
+  const workflow=ctx?.exports?.ScheduledJobWorkflow;
+  if(!workflow)throw new Error("ScheduledJobWorkflow is not registered in Worker exports. Deploy the Workflow export before enabling scheduled jobs.");
+  const nowMs=Number(controller.scheduledTime||Date.now());
+  const currentMinute=Math.floor(nowMs/60000)*60000;
+  const previous=Number(previousScheduledTime||0);
+  const firstMinute=previous?Math.max(previous+60000,currentMinute-4*60000):currentMinute;
   const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
   for(const item of listed.keys){
     const raw=await env.VAULT.get(item.name);if(!raw)continue;
-    let job;try{job=JSON.parse(raw);if(!job.enabled||!cronMatches(job.cron,now))continue;}catch{continue;}
-    const minute=now.toISOString().slice(0,16).replace(/[-:T]/g,"");
-    const claim="cron:claim:"+job.id+":"+minute;
-    if(await env.VAULT.get(claim))continue;
-    await env.VAULT.put(claim,"claimed",{expirationTtl:172800});
-    await executeCronJob(env,job,"scheduled");
+    let job;try{job=JSON.parse(raw);if(!job.enabled)continue;parseCron(job.cron);}catch{continue;}
+    for(let slot=firstMinute;slot<=currentMinute;slot+=60000){
+      const scheduledAt=new Date(slot);
+      if(!cronMatches(job.cron,scheduledAt))continue;
+      const instanceId="job-"+job.id+"-"+scheduledAt.toISOString().slice(0,16).replace(/[-:T]/g,"");
+      try{
+        await workflow.create({id:instanceId,params:{jobId:job.id,scheduledTime:scheduledAt.toISOString()}});
+      }catch(error){
+        try{await workflow.get(instanceId);}catch{throw error;}
+      }
+    }
   }
 }
 async function recordCronTick(controller,env){
+  const previousRaw=await env.VAULT.get("system:cron:last_tick");
+  const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;
   const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.3"};
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
+  return previous;
 }
 export default {
   async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}},
-  async scheduled(controller,env,ctx){await recordCronTick(controller,env);await runDueCronJobs(controller,env);}
+  async scheduled(controller,env,ctx){const previous=await recordCronTick(controller,env);await runDueCronJobs(controller,env,ctx,previous);}
 };
