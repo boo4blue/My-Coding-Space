@@ -75,3 +75,21 @@ test('scheduled jobs can opt into bounded read-only GitHub and Notion lookups', 
   assert.match(readOnlyAgent, /at most four tool calls/);
   assert.match(readOnlyAgent, /never create, update, delete, merge, deploy/);
 });
+
+test('Wrangler metadata registers the Workflow and Browser Run bindings safely', async () => {
+  const config = JSON.parse(await readFile(new URL('./wrangler.jsonc', import.meta.url), 'utf8'));
+  assert.equal(config.name, 'free-ai-agent-hub');
+  assert.equal(config.main, 'cloudflare-worker.js');
+  assert.equal(config.compatibility_date, '2026-12-05');
+  assert.ok(config.compatibility_flags.includes('enable_ctx_exports'));
+  assert.equal(config.ai.binding, 'AI');
+  assert.equal(config.browser.binding, 'BROWSER');
+  assert.ok(config.kv_namespaces.some(binding => binding.binding === 'VAULT' && binding.id === '76dd51ea9b2746e5ab95d516f69567b2'));
+  assert.deepEqual(config.triggers.crons, ['* * * * *']);
+  assert.deepEqual(config.exports.ScheduledJobWorkflow, {
+    type: 'workflow',
+    name: 'agent-hub-scheduled-job',
+    concurrency: { limit: 10 },
+    default_retention: { success_retention: '3 days', error_retention: '3 days' }
+  });
+});
