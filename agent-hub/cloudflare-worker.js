@@ -9,6 +9,7 @@ import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from 
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
 const WORKFLOW_DAILY_STEP_BUDGET = 2700;
+const KV_SAFE_DAILY_SCHEDULED_RUNS = 40;
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: {
@@ -250,11 +251,11 @@ async function handle(request, env) {
     const [lastTick,lastErrorRaw,jobs]=await Promise.all([
       env.VAULT.get("system:cron:last_tick"),
       env.VAULT.get("system:cron:last_error"),
-      getCronJobs(env)
+      getCronIndex(env)
     ]);
     const enabledJobs=jobs.filter(job=>job.enabled).length;
-    const budget=getWorkflowStepBudget(jobs);
-    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,lastError:lastErrorRaw?JSON.parse(lastErrorRaw):null,timezone:"UTC",jobs:{total:jobs.length,enabled:enabledJobs,max:100},workflowBudget:budget,note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
+    const budget=getSchedulerBudget(jobs);
+    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,lastError:lastErrorRaw?JSON.parse(lastErrorRaw):null,timezone:"UTC",jobs:{total:jobs.length,enabled:enabledJobs,max:100},budget,note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
   }
   if(request.method==="GET"&&url.pathname==="/access"){
     const code=url.searchParams.get("code")||"";const next=url.searchParams.get("next")==="/telegram-setup"?"/telegram-setup":"/";
@@ -272,7 +273,7 @@ async function handle(request, env) {
     const storedJobs=await getCronJobs(env);
     const jobs=storedJobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null}));
     jobs.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
-    return json({jobs,timezone:"UTC",maxJobs:100,workflowBudget:getWorkflowStepBudget(storedJobs)});
+    return json({jobs,timezone:"UTC",maxJobs:100,budget:getSchedulerBudget(storedJobs)});
   }
   if(url.pathname==="/api/cron/jobs"&&request.method==="POST"){
     const body=await request.json().catch(()=>null);
@@ -284,10 +285,13 @@ async function handle(request, env) {
     if(currentJobs.length>=100)return json({error:"The scheduler supports up to 100 jobs."},409);
     const id=crypto.randomUUID(),now=new Date().toISOString();
     const job={id,name,prompt,cron,provider,useIntegrations:body?.useIntegrations===true,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
-    const budget=getWorkflowStepBudget([...currentJobs,job]);
-    if(budget.exceeded)return json({error:workflowBudgetError(budget),workflowBudget:budget},409);
+    const candidate=[...currentJobs,job];
+    const budget=getSchedulerBudget(candidate);
+    if(budget.exceeded)return json({error:schedulerBudgetError(budget),budget},409);
+    await markCronIndexDirty(env);
     await env.VAULT.put("cron:job:"+id,JSON.stringify(job));
-    return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC",workflowBudget:budget},201);
+    await writeCronIndex(env,candidate);
+    return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC",budget},201);
   }
   const cronJobMatch=url.pathname.match(/^\/api\/cron\/jobs\/([a-f0-9-]+)(?:\/(history|run))?$/i);
   if(cronJobMatch){
@@ -309,13 +313,22 @@ async function handle(request, env) {
       if(typeof body?.enabled!=="boolean")return json({error:"Set enabled to true or false."},400);
       const currentJobs=await getCronJobs(env);
       const candidate=currentJobs.map(item=>item.id===job.id?{...item,enabled:body.enabled}:item);
-      const budget=getWorkflowStepBudget(candidate);
-      if(body.enabled&&!job.enabled&&budget.exceeded)return json({error:workflowBudgetError(budget),workflowBudget:budget},409);
+      const budget=getSchedulerBudget(candidate);
+      if(body.enabled&&!job.enabled&&budget.exceeded)return json({error:schedulerBudgetError(budget),budget},409);
       job.enabled=body.enabled;job.updatedAt=new Date().toISOString();
+      await markCronIndexDirty(env);
       await env.VAULT.put(key,JSON.stringify(job));
-      return json({job:{...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null},workflowBudget:budget});
+      await writeCronIndex(env,candidate);
+      return json({job:{...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null},budget});
     }
-    if(!action&&request.method==="DELETE"){await env.VAULT.delete(key);return json({deleted:true,id});}
+    if(!action&&request.method==="DELETE"){
+      const currentJobs=await getCronJobs(env);
+      const remainingJobs=currentJobs.filter(item=>item.id!==job.id);
+      await markCronIndexDirty(env);
+      await env.VAULT.delete(key);
+      await writeCronIndex(env,remainingJobs);
+      return json({deleted:true,id});
+    }
     return json({error:"Method not allowed."},405);
   }
   if(request.method==="GET"&&url.pathname==="/api/integrations")return json(await integrationStatus(env));
@@ -517,6 +530,31 @@ async function getCronJobs(env){
   }
   return jobs;
 }
+function cronIndexEntries(jobs){
+  return jobs.map(job=>({id:job.id,cron:job.cron,enabled:job.enabled===true}));
+}
+async function markCronIndexDirty(env){
+  await env.VAULT.put("cron:jobs:index_dirty","1",{expirationTtl:900});
+}
+async function writeCronIndex(env,jobs){
+  await env.VAULT.put("cron:jobs:index",JSON.stringify({updatedAt:Date.now(),jobs:cronIndexEntries(jobs)}),{expirationTtl:600});
+  const dirty=await env.VAULT.get("cron:jobs:index_dirty");
+  if(dirty)await env.VAULT.delete("cron:jobs:index_dirty");
+}
+async function getCronIndex(env){
+  const [dirty,raw]=await Promise.all([
+    env.VAULT.get("cron:jobs:index_dirty"),
+    env.VAULT.get("cron:jobs:index")
+  ]);
+  if(!dirty&&raw){
+    try{const cached=JSON.parse(raw);if(Array.isArray(cached.jobs))return cached.jobs;}catch{}
+  }
+  const jobs=await getCronJobs(env);
+  const index=cronIndexEntries(jobs);
+  await env.VAULT.put("cron:jobs:index",JSON.stringify({updatedAt:Date.now(),jobs:index}),{expirationTtl:600});
+  if(dirty)await env.VAULT.delete("cron:jobs:index_dirty");
+  return index;
+}
 function getWorkflowStepBudget(jobs){
   const validEnabled=jobs.filter(job=>{
     if(!job?.enabled)return false;
@@ -530,17 +568,40 @@ function getWorkflowStepBudget(jobs){
     exceeded:estimatedDailySteps>WORKFLOW_DAILY_STEP_BUDGET
   };
 }
-function workflowBudgetError(budget){
-  return "These schedules could use up to "+budget.estimatedDailySteps+" Workflow steps per day, exceeding the Hub safety budget of "+budget.limit+". Reduce job frequency or pause another job. Cloudflare Workers Free includes 3,000 Workflow steps per day.";
+function getKvRunBudget(jobs){
+  const validEnabled=jobs.filter(job=>{
+    if(!job?.enabled)return false;
+    try{parseCron(job.cron);return true;}catch{return false;}
+  });
+  const estimatedDailyRuns=estimateWorkflowStepsPerDay(validEnabled);
+  return {
+    limit:KV_SAFE_DAILY_SCHEDULED_RUNS,
+    estimatedDailyRuns,
+    remaining:Math.max(0,KV_SAFE_DAILY_SCHEDULED_RUNS-estimatedDailyRuns),
+    exceeded:estimatedDailyRuns>KV_SAFE_DAILY_SCHEDULED_RUNS
+  };
+}
+function getSchedulerBudget(jobs){
+  const workflow=getWorkflowStepBudget(jobs);
+  const kv=getKvRunBudget(jobs);
+  return {workflow,kv,exceeded:workflow.exceeded||kv.exceeded};
+}
+function schedulerBudgetError(budget){
+  if(budget.kv.exceeded){
+    return "These schedules could run up to "+budget.kv.estimatedDailyRuns+" times per day, exceeding the Hub's free-tier safety cap of "+budget.kv.limit+" scheduled runs/day. The cap reserves KV write capacity for retries, heartbeats, index refreshes, and other Hub data. Reduce job frequency or pause another job.";
+  }
+  return "These schedules could use up to "+budget.workflow.estimatedDailySteps+" Workflow steps per day, exceeding the Hub safety budget of "+budget.workflow.limit+". Reduce job frequency or pause another job. Cloudflare Workers Free includes 3,000 Workflow steps per day.";
 }
 async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   const workflow=ctx?.exports?.ScheduledJobWorkflow;
   if(!workflow)throw new Error("ScheduledJobWorkflow is not registered in Worker exports. Deploy the Workflow export before enabling scheduled jobs.");
-  const jobs=await getCronJobs(env);
-  const budget=getWorkflowStepBudget(jobs);
+  const jobs=await getCronIndex(env);
+  const budget=getSchedulerBudget(jobs);
   if(budget.exceeded){
-    const message=workflowBudgetError(budget);
-    await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});
+    const message=schedulerBudgetError(budget);
+    const existingErrorRaw=await env.VAULT.get("system:cron:last_error");
+    let existingError=null;try{existingError=existingErrorRaw?JSON.parse(existingErrorRaw):null;}catch{}
+    if(existingError?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});
     throw new Error(message);
   }
   const nowMs=Number(controller.scheduledTime||Date.now());
@@ -563,8 +624,10 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
 }
 async function recordCronTick(controller,env){
   const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.6.4"};
+  if(new Date(tick.scheduledTime).getUTCMinutes()%5!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
-  await env.VAULT.delete("system:cron:last_error");
+  const lastError=await env.VAULT.get("system:cron:last_error");
+  if(lastError)await env.VAULT.delete("system:cron:last_error");
 }
 export default {
   async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}},
