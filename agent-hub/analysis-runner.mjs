@@ -46,8 +46,8 @@ export function validateGitHubRunnerClaims(claims, expected = {}, nowSeconds = M
   if (claims.nbf !== undefined && (!Number.isFinite(Number(claims.nbf)) || Number(claims.nbf) > nowSeconds + 60)) {
     throw new Error("Runner token is not active yet.");
   }
-  if (!claims.run_id || !claims.run_attempt || !claims.actor) {
-    throw new Error("Runner token is missing required workflow identity claims.");
+  if (!/^\\d+$/.test(String(claims.run_id || "")) || !Number.isSafeInteger(Number(claims.run_attempt)) || Number(claims.run_attempt) < 1 || typeof claims.actor !== "string" || !claims.actor || claims.actor.length > 100) {
+    throw new Error("Runner token is missing valid workflow identity claims.");
   }
   return {
     repository: claims.repository,
