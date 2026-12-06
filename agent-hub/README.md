@@ -112,3 +112,13 @@ Node.js 20+ is required. Run `npm test` for the registry, routing, MCP and acces
 - Browser tools use a single private session stored in the existing KV vault. Sessions enforce a hostname allowlist: the initial host and its subdomains are allowed by default; pass up to 20 additional hostnames (for example, `accounts.google.com` and `*.google.com`) when opening a site that needs an external sign-in provider. The Live View URL is short-lived and acts as a credential; do not post or log it.
 - The tool can inspect pages, follow links, and fill fields. It deliberately does not submit forms or click buttons, so the user must review and submit actions in Live View.
 - Workers Free Browser Run includes 10 minutes of browser time per day, 3 concurrent browsers, and one new session every 20 seconds. It is a small interactive browser allowance, not an always-on browser.
+
+
+## GitHub and Notion read-only integrations
+1. Open the Agent Hub dashboard and use **Connect GitHub and Notion**.
+2. Create a GitHub fine-grained token with repository-only read access for Metadata, Contents, Issues, and Pull requests. Do not grant write permissions.
+3. Create a Notion internal integration with Read content capability, then share only the pages/databases it should read with that integration.
+4. Paste each token directly into its password field in the Hub. The Worker encrypts it with AES-GCM using the existing `MASTER_KEY` before storing it in the private KV vault. The API never returns token values.
+5. Test each connection. Scheduled jobs can use the integrations only when their **Allow read-only GitHub and Notion lookups** option is checked.
+
+The scheduled agent can call at most four read-only tools per run. Available operations are GitHub repository/issue/PR reads and Notion page search/read. Tool output is treated as untrusted data. It cannot create, update, delete, merge, deploy, submit forms, or change permissions. This is separate authorization from ChatGPT's own GitHub and Notion connections; those ChatGPT credentials are not exported to Cloudflare.
