@@ -249,7 +249,17 @@ export async function browserFill(env, input) {
   if (!selector || selector.length > 300) throw new Error("Provide a CSS selector between 1 and 300 characters.");
   if (value.length > 4000) throw new Error("Text is limited to 4,000 characters.");
   await runInSession(env, session, `async ({ page }) => {
-    await page.locator(${JSON.stringify(selector)}).first().fill(${JSON.stringify(value)}, { timeout: 10000 });
+    const locator = page.locator(${JSON.stringify(selector)}).first();
+    const details = await locator.evaluate(el => ({
+      type: (el.getAttribute("type") || "").toLowerCase(),
+      name: (el.getAttribute("name") || "").toLowerCase(),
+      id: (el.getAttribute("id") || "").toLowerCase(),
+      autocomplete: (el.getAttribute("autocomplete") || "").toLowerCase()
+    }));
+    if (details.type === "password" || details.type === "file" || /password|one-time-code|verification.?code|otp/.test(details.name + " " + details.id + " " + details.autocomplete)) {
+      throw new Error("Password, file, and one-time-code fields must be entered directly by the user in Live View.");
+    }
+    await locator.fill(${JSON.stringify(value)}, { timeout: 10000 });
     return { filled: true };
   }`);
   return { filled: true, submitCalled: false, note: "This tool did not call form submit or click a submit control. A page may still react to input/change events; review the result in Live View before continuing." };
