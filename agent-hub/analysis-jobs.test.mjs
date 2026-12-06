@@ -17,7 +17,7 @@ function memoryVault() {
     }
   };
 }
-const file = { id: "telegram-file-id", filename: "sales.csv", size: 1200, mimeType: "text/csv" };
+const file = { id: "123e4567-e89b-42d3-a456-426614174099", filename: "sales.csv", size: 1200, mimeType: "text/csv" };
 const runner = { runId: "991122", runAttempt: 1, actor: "boo4blue" };
 const fixedNow = Date.parse("2026-12-06T12:00:00.000Z");
 
@@ -51,7 +51,7 @@ test("creates a private queued job and returns no Telegram storage identifiers",
   const created = await createAnalysisJob(env, { mode: "inspect" }, file, { now: fixedNow, id: "123e4567-e89b-42d3-a456-426614174000" });
   assert.equal(created.status, "queued");
   assert.equal(created.filename, "sales.csv");
-  assert.equal(JSON.stringify(created).includes("telegram-file-id"), false);
+  assert.equal(JSON.stringify(created).includes(file.id), false);
   assert.equal((await getAnalysisJob(env, created.id, { now: fixedNow })).status, "queued");
 });
 
@@ -63,6 +63,8 @@ test("claims oldest queued job and binds it to a single runner attempt", async (
   assert.equal(claimed.id, first.id);
   assert.equal(claimed.status, "running");
   assert.equal(claimed.runner.runId, runner.runId);
+  const duplicateClaim = await claimNextAnalysisJob(env, runner, { now: fixedNow + 2500 });
+  assert.equal(duplicateClaim.id, first.id);
   assert.equal((await getAnalysisJob(env, second.id, { now: fixedNow + 2000 })).status, "queued");
   await assert.rejects(() => getAnalysisJobForRunner(env, first.id, { ...runner, runId: "other" }, { now: fixedNow + 3000 }));
 });
