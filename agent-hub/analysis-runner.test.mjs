@@ -18,6 +18,7 @@ const claims = {
   ref: ANALYSIS_RUNNER_DEFAULTS.branchRef,
   ref_type: "branch",
   workflow_ref: ANALYSIS_RUNNER_DEFAULTS.repository + "/" + ANALYSIS_RUNNER_DEFAULTS.workflowPath + "@" + ANALYSIS_RUNNER_DEFAULTS.branchRef,
+  sub: "repo:" + ANALYSIS_RUNNER_DEFAULTS.repository + ":ref:" + ANALYSIS_RUNNER_DEFAULTS.branchRef,
   workflow_sha: "abc123",
   run_id: "12345",
   run_attempt: "1",
@@ -59,12 +60,19 @@ test("accepts only the exact trusted workflow identity", () => {
 test("rejects pull request events, other branches, repositories and workflow files", () => {
   for (const patch of [
     { event_name: "pull_request" },
+    { event_name: "workflow_run" },
+    { sub: "repo:attacker/repo:ref:refs/heads/main" },
     { ref: "refs/heads/feature/untrusted" },
     { repository: "attacker/fork" },
     { workflow_ref: "attacker/fork/.github/workflows/evil.yml@refs/heads/main" }
   ]) {
     assert.throws(() => validateGitHubRunnerClaims({ ...claims, ...patch }, {}, now));
   }
+});
+
+test("accepts scheduled polling only on the trusted default branch", () => {
+  const identity = validateGitHubRunnerClaims({ ...claims, event_name: "schedule" }, {}, now);
+  assert.equal(identity.runId, "12345");
 });
 
 test("rejects expired, overlong and future-issued tokens", () => {
