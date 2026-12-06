@@ -2,13 +2,13 @@ const PROTOCOL_VERSION = '2025-06-18';
 const tools = [
   {
     name: 'telegram_storage_status',
-    title: 'Get Telegram Cloud Vault status',
+    title: 'Get Onion Core Telegram Cloud Storage status',
     description: 'Check whether the private Telegram bot and storage channel are connected. Never returns the bot token.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
     name: 'telegram_read_text_file',
-    title: 'Read a text file from Telegram Cloud Vault',
+    title: 'Read a text file from Onion Core Telegram Cloud Storage',
     description: 'Read supported text and source-code files up to 20 MB from the private vault. Returns at most 50,000 characters. Files with secret-like names and binary files are blocked.',
     inputSchema: {
       type: 'object',
@@ -19,7 +19,7 @@ const tools = [
   },
   {
     name: 'telegram_search_files',
-    title: 'Search Telegram Cloud Vault files',
+    title: 'Search Onion Core Telegram Cloud Storage files',
     description: 'Search indexed private-channel file metadata by filename or note. Returns metadata only, never bot credentials or file contents.',
     inputSchema: {
       type: 'object',
@@ -33,7 +33,7 @@ const tools = [
   {
     name: 'analysis_submit_job',
     title: 'Submit a private dataset analysis job',
-    description: 'Queue an inspect, sample, or restricted read-only SQL analysis of a file already stored in your private Telegram Cloud Vault. The dataset is streamed directly to a temporary GitHub-hosted runner; it is not uploaded to the public repository or saved as a workflow artifact. Jobs and results expire after 24 hours.',
+    description: 'Queue an inspect, sample, or restricted read-only SQL analysis of a file already stored in your private Onion Core Telegram Cloud Storage. The dataset is streamed directly to a temporary GitHub-hosted runner; it is not uploaded to the public repository or saved as a workflow artifact. Jobs and results expire after 24 hours.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -323,7 +323,7 @@ export async function handleMcp(request, deps) {
       }
       if (name === 'analysis_submit_job') {
         const fileId = typeof args.file_id === 'string' ? args.file_id.trim() : '';
-        if (!/^[a-f0-9-]{36}$/i.test(fileId)) throw new Error('A valid Telegram Cloud Vault file ID is required.');
+        if (!/^[a-f0-9-]{36}$/i.test(fileId)) throw new Error('A valid Onion Core storage file ID is required.');
         const mode = args.mode || 'inspect';
         if (!['inspect', 'sample', 'query'].includes(mode)) throw new Error('Unsupported analysis mode.');
         const result = await deps.analysisSubmitJob({ file_id: fileId, mode, sql: args.sql, limit: args.limit });
