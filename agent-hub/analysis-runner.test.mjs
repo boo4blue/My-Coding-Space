@@ -87,14 +87,14 @@ test("verifies an RSA-signed GitHub OIDC token and rejects tampering", async () 
   const verified = await verifyGitHubRunnerToken(signed.token, {
     crypto: webcrypto,
     nowSeconds: now,
-    fetchImpl: async () => new Response(JSON.stringify(signed.jwks), { status: 200, headers: { "content-type": "application/json" } })
+    fetchImpl: async () => new Response(JSON.stringify(signed.jwks), { status: 200, headers: { "content-type": "application/json" } }),\n    jwksCache: new Map()
   });
   assert.equal(verified.runId, "12345");
   const jwksWithoutOptionalUse = { keys: signed.jwks.keys.map(({ use, ...key }) => key) };
   const verifiedWithoutUse = await verifyGitHubRunnerToken(signed.token, {
     crypto: webcrypto,
     nowSeconds: now,
-    fetchImpl: async () => new Response(JSON.stringify(jwksWithoutOptionalUse), { status: 200 })
+    fetchImpl: async () => new Response(JSON.stringify(jwksWithoutOptionalUse), { status: 200 }),\n    jwksCache: new Map()
   });
   assert.equal(verifiedWithoutUse.runId, "12345");
   const parts = signed.token.split(".");
@@ -105,6 +105,24 @@ test("verifies an RSA-signed GitHub OIDC token and rejects tampering", async () 
     nowSeconds: now,
     fetchImpl: async () => new Response(JSON.stringify(signed.jwks), { status: 200 })
   }));
+});
+
+test("rejects invalid claims before fetching GitHub signing keys and caches valid JWKS", async () => {
+  const signed = await signedToken();
+  let fetchCount = 0;
+  const cache = new Map();
+  const fetchImpl = async () => {
+    fetchCount++;
+    return new Response(JSON.stringify(signed.jwks), { status: 200 });
+  };
+  await assert.rejects(() => verifyGitHubRunnerToken(signed.token, {
+    crypto: webcrypto, nowSeconds: now, expected: { repository: "attacker/fork" },
+    fetchImpl, jwksCache: cache
+  }));
+  assert.equal(fetchCount, 0);
+  await verifyGitHubRunnerToken(signed.token, { crypto: webcrypto, nowSeconds: now, fetchImpl, jwksCache: cache });
+  await verifyGitHubRunnerToken(signed.token, { crypto: webcrypto, nowSeconds: now, fetchImpl, jwksCache: cache });
+  assert.equal(fetchCount, 1);
 });
 
 test("allows supported datasets under 20 MiB", () => {
