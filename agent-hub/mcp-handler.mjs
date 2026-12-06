@@ -150,6 +150,38 @@ const tools = [
     }
   },
   {
+    name: 'github_list_repository_contents',
+    title: 'Browse GitHub repository files and folders',
+    description: 'Read-only. List a repository directory or inspect file metadata. Secret-like filenames are hidden from directory listings.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        owner: { type: 'string', minLength: 1, maxLength: 100 },
+        repo: { type: 'string', minLength: 1, maxLength: 100 },
+        path: { type: 'string', maxLength: 512 },
+        ref: { type: 'string', maxLength: 100 }
+      },
+      required: ['owner', 'repo'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'github_get_file_contents',
+    title: 'Read a text file from GitHub',
+    description: 'Read-only. Return UTF-8 text from a repository file up to 100 KiB, capped at 12,000 characters. Secret-like files and binary files are blocked; common API keys and private keys are redacted.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        owner: { type: 'string', minLength: 1, maxLength: 100 },
+        repo: { type: 'string', minLength: 1, maxLength: 100 },
+        path: { type: 'string', minLength: 1, maxLength: 512 },
+        ref: { type: 'string', maxLength: 100 }
+      },
+      required: ['owner', 'repo', 'path'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'github_list_pull_requests',
     title: 'List GitHub pull requests',
     description: 'Read-only. List pull request metadata for a repository.',
@@ -324,6 +356,18 @@ export async function handleMcp(request, deps) {
         const repo = typeof args.repo === 'string' ? args.repo.trim() : '';
         if (!owner || !repo || owner.length > 100 || repo.length > 100) throw new Error('A valid GitHub owner and repository are required.');
         const result = await deps.githubGetRepository({ owner, repo });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'github_list_repository_contents' || name === 'github_get_file_contents') {
+        const owner = typeof args.owner === 'string' ? args.owner.trim() : '';
+        const repo = typeof args.repo === 'string' ? args.repo.trim() : '';
+        const path = typeof args.path === 'string' ? args.path.trim() : '';
+        const ref = typeof args.ref === 'string' ? args.ref.trim() : '';
+        if (!owner || !repo || owner.length > 100 || repo.length > 100 || path.length > 512 || ref.length > 100) throw new Error('Provide a valid GitHub owner, repository, path, and ref.');
+        if (name === 'github_get_file_contents' && !path) throw new Error('A repository file path is required.');
+        const result = name === 'github_list_repository_contents'
+          ? await deps.githubListRepositoryContents({ owner, repo, path, ref })
+          : await deps.githubGetFileContents({ owner, repo, path, ref });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'github_list_pull_requests' || name === 'github_list_issues') {
