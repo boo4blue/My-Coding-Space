@@ -17,6 +17,7 @@ function assertRunner(job, identity, now = Date.now()) {
     throw new Error("This runner is not authorized for the analysis job.");
   }
   if (Date.parse(job.expiresAt) <= now) throw new Error("Analysis job has expired.");
+  if (!job.leaseExpiresAt || Date.parse(job.leaseExpiresAt) <= now) throw new Error("Analysis runner lease has expired.");
 }
 function publicJob(job, includeResult = false) {
   if (!job) return null;
@@ -63,6 +64,7 @@ export async function createAnalysisJob(env, input, fileRecord, options = {}) {
   if (!fileRecord || typeof fileRecord.id !== "string" || !/^[a-f0-9-]{36}$/i.test(fileRecord.id)) throw new Error("A verified Telegram vault file record is required.");
   const validated = validateAnalysisJobInput(input, fileRecord, now);
   const listed = await env.VAULT.list({ prefix: PREFIX, limit: 1000 });
+  if (listed.list_complete === false) throw new Error("Analysis queue index is incomplete; retry later.");
   let active = 0;
   for (const key of listed.keys || []) {
     const raw = await env.VAULT.get(key.name);
@@ -100,6 +102,7 @@ export async function getAnalysisJob(env, id, options = {}) {
 export async function claimNextAnalysisJob(env, identity, options = {}) {
   const now = options.now ?? Date.now();
   const listed = await env.VAULT.list({ prefix: PREFIX, limit: 1000 });
+  if (listed.list_complete === false) throw new Error("Analysis queue index is incomplete; retry later.");
   const jobs = [];
   let alreadyClaimed = null;
   for (const key of listed.keys || []) {
@@ -108,9 +111,9 @@ export async function claimNextAnalysisJob(env, identity, options = {}) {
     try {
       const job = JSON.parse(raw);
       if (Date.parse(job.expiresAt) <= now) continue;
-      if (job.status === "running" && job.runner?.runId === identity.runId && job.runner?.runAttempt === identity.runAttempt) {
+      if (job.status === "running" && Date.parse(job.leaseExpiresAt || 0) > now && job.runner?.runId === identity.runId && job.runner?.runAttempt === identity.runAttempt) {
         alreadyClaimed = job;
-      } else if (job.status === "queued") {
+      } else if (job.status === "queued" || (job.status === "running" && Date.parse(job.leaseExpiresAt || 0) <= now)) {
         jobs.push(job);
       }
     } catch {}
@@ -122,6 +125,7 @@ export async function claimNextAnalysisJob(env, identity, options = {}) {
   job.status = "running";
   job.runner = { runId: identity.runId, runAttempt: identity.runAttempt, actor: identity.actor };
   job.startedAt = nowIso(now);
+  job.leaseExpiresAt = nowIso(now + 16 * 60 * 1000);
   job.updatedAt = nowIso(now);
   await env.VAULT.put(PREFIX + job.id, JSON.stringify(job), {
     expirationTtl: Math.max(60, Math.floor((Date.parse(job.expiresAt) - now) / 1000))
