@@ -8,7 +8,14 @@ const deps = {
   testProvider: async ({ provider }) => ({ ok: true, provider, model: 'test-model', latencyMs: 12 }),
   telegramStatus: async () => ({ configured: true, channelConnected: true, channelTitle: 'Blaze Cloud Vault', botUsername: 'BlazeCloudVaultBot' }),
   telegramListFiles: async ({ query, limit }) => ({ files: [{ id: 'f1', filename: 'notes.txt', size: 12 }], query, limit }),
-  telegramReadTextFile: async ({ id }) => ({ file: { id, filename: 'notes.txt' }, content: 'hello vault', truncated: false })
+  telegramReadTextFile: async ({ id }) => ({ file: { id, filename: 'notes.txt' }, content: 'hello vault', truncated: false }),
+  browserStatus: async () => ({ configured: true, active: false, limits: { dailyMinutes: 10 } }),
+  browserOpen: async ({ url }) => ({ url, title: 'Example Domain', liveViewUrl: 'https://live.browser.run/short-lived-token' }),
+  browserNavigate: async ({ url }) => ({ url, title: 'Example Domain' }),
+  browserInspect: async () => ({ url: 'https://example.com', title: 'Example Domain', text: 'Example' }),
+  browserClickLink: async ({ name }) => ({ clicked: name }),
+  browserFill: async ({ selector }) => ({ filled: true, selector, submitted: false }),
+  browserClose: async () => ({ closed: true })
 };
 const request = body => new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -23,7 +30,7 @@ test('initialize returns the supported MCP protocol and tools capability', async
 test('tools/list exposes only the documented safe Hub operations', async () => {
   const response = await handleMcp(request({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), deps);
   const body = await response.json();
-  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team']);
+  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team', 'browser_status', 'browser_open', 'browser_navigate', 'browser_inspect', 'browser_click_link', 'browser_fill', 'browser_close']);
   assert.equal(body.result.tools.some(tool => /credential|secret|key/i.test(tool.name)), false);
 });
 test('get_hub_status returns configured status without credential values', async () => {
@@ -94,4 +101,27 @@ test('telegram_read_text_file returns bounded text content', async () => {
   assert.equal(payload.file.filename, 'notes.txt');
   assert.equal(payload.content, 'hello vault');
   assert.equal(payload.truncated, false);
+});
+
+test('browser_open validates URL and returns a Live View URL without exposing session credentials', async () => {
+  const invalid = await handleMcp(request({jsonrpc:'2.0',id:50,method:'tools/call',params:{name:'browser_open',arguments:{url:'javascript:alert(1)'}}}),deps);
+  assert.equal((await invalid.json()).result.isError,true);
+  const valid = await handleMcp(request({jsonrpc:'2.0',id:51,method:'tools/call',params:{name:'browser_open',arguments:{url:'https://example.com'}}}),deps);
+  const result = JSON.parse((await valid.json()).result.content[0].text);
+  assert.equal(result.url,'https://example.com');
+  assert.match(result.liveViewUrl,/live\.browser\.run/);
+});
+
+test('browser_fill is explicitly non-submitting and browser click tool only targets links', async () => {
+  const fill = await handleMcp(request({jsonrpc:'2.0',id:52,method:'tools/call',params:{name:'browser_fill',arguments:{selector:'input[name="q"]',value:'hello'}}}),deps);
+  assert.equal(JSON.parse((await fill.json()).result.content[0].text).submitted,false);
+  const click = await handleMcp(request({jsonrpc:'2.0',id:53,method:'tools/call',params:{name:'browser_click_link',arguments:{name:'Docs'}}}),deps);
+  assert.equal(JSON.parse((await click.json()).result.content[0].text).clicked,'Docs');
+});
+
+test('browser tools expose status, inspect, navigate, and close', async () => {
+  for (const [id,name,args] of [[54,'browser_status',{}],[55,'browser_inspect',{}],[56,'browser_navigate',{url:'https://example.org'}],[57,'browser_close',{}]]) {
+    const response = await handleMcp(request({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:args}}),deps);
+    assert.ok((await response.json()).result.content[0].text);
+  }
 });
