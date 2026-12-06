@@ -19,6 +19,8 @@ class AnalysisCliTests(unittest.TestCase):
     def test_rejects_extra_table_sources_even_with_aliases(self):
         with self.assertRaises(ValueError):
             validate_select("SELECT d.* FROM data AS d, range(5) AS r")
+        with self.assertRaises(ValueError):
+            validate_select("SELECT * FROM data, (VALUES (1)) AS extra(value)")
 
     def test_rejects_table_function_sources(self):
         with self.assertRaises(ValueError):
