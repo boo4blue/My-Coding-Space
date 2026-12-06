@@ -13,6 +13,7 @@ const deps = {
   browserOpen: async ({ url, allow_domains }) => ({ url, allow_domains: allow_domains || [], title: 'Example Domain', liveViewUrl: 'https://live.browser.run/short-lived-token' }),
   browserNavigate: async ({ url }) => ({ url, title: 'Example Domain' }),
   browserInspect: async () => ({ url: 'https://example.com', title: 'Example Domain', text: 'Example' }),
+  browserScreenshot: async () => ({ data: 'aGVsbG8=', mimeType: 'image/jpeg', title: 'Example Domain', url: 'https://example.com', bytes: 5 }),
   browserClickLink: async ({ name }) => ({ clicked: name }),
   browserFill: async ({ selector }) => ({ filled: true, selector, submitted: false }),
   browserClose: async () => ({ closed: true }),
@@ -40,7 +41,7 @@ test('initialize returns the supported MCP protocol and tools capability', async
 test('tools/list exposes only the documented safe Hub operations', async () => {
   const response = await handleMcp(request({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), deps);
   const body = await response.json();
-  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team', 'browser_status', 'browser_open', 'browser_navigate', 'browser_inspect', 'browser_click_link', 'browser_fill', 'browser_close', 'github_status', 'github_list_repositories', 'github_get_repository', 'github_list_repository_contents', 'github_get_file_contents', 'github_list_pull_requests', 'github_list_issues', 'notion_status', 'notion_search_pages', 'notion_read_page']);
+  assert.deepEqual(body.result.tools.map(tool => tool.name), ['telegram_storage_status', 'telegram_read_text_file', 'telegram_search_files', 'get_hub_status', 'test_provider_connection', 'run_specialist_team', 'browser_status', 'browser_open', 'browser_navigate', 'browser_inspect', 'browser_screenshot', 'browser_click_link', 'browser_fill', 'browser_close', 'github_status', 'github_list_repositories', 'github_get_repository', 'github_list_repository_contents', 'github_get_file_contents', 'github_list_pull_requests', 'github_list_issues', 'notion_status', 'notion_search_pages', 'notion_read_page']);
   assert.equal(body.result.tools.some(tool => /credential|secret|key/i.test(tool.name)), false);
 });
 test('get_hub_status returns configured status without credential values', async () => {
@@ -171,4 +172,13 @@ test('GitHub file-reading MCP tool requires a path and rejects overlong paths', 
   assert.equal((await missing.json()).result.isError, true);
   const long = await handleMcp(request({ jsonrpc: '2.0', id: 83, method: 'tools/call', params: { name: 'github_list_repository_contents', arguments: { owner: 'owner', repo: 'repo', path: 'x'.repeat(513) } } }), deps);
   assert.equal((await long.json()).result.isError, true);
+});
+
+test('browser_screenshot returns an MCP image content item and safe page metadata', async () => {
+  const response = await handleMcp(request({ jsonrpc: '2.0', id: 84, method: 'tools/call', params: { name: 'browser_screenshot', arguments: {} } }), deps);
+  const result = (await response.json()).result;
+  assert.equal(result.content[0].type, 'image');
+  assert.equal(result.content[0].mimeType, 'image/jpeg');
+  assert.equal(result.content[0].data, 'aGVsbG8=');
+  assert.match(result.content[1].text, /Example Domain/);
 });
