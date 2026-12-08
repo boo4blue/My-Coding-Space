@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { browserStatus, browserOpen, browserNavigate, browserInspect, browserScreenshot, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
-import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
+import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, readIntegrationToken, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
+import { createForge3DBridge } from "./forge3d-bridge.mjs";
 import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile } from "./telegram-storage.mjs";
@@ -152,6 +153,7 @@ button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0
 <div class="provider"><h3>GitHub</h3><div class="status">Create a fine-grained token with read-only Metadata, Contents, Issues, and Pull requests access.</div><a class="small" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create GitHub token</a><label for="githubToken">GitHub token</label><input id="githubToken" type="password" autocomplete="off" placeholder="Paste GitHub token"><div class="row"><button id="saveGithub">Encrypt and save</button><button id="testGithub" class="secondary">Test</button><button id="removeGithub" class="danger">Remove</button></div><div id="githubStatus" class="message">Not connected</div></div>
 <div class="provider"><h3>Notion</h3><div class="status">Create an internal integration with Read content capability, then share the pages you want it to access.</div><a class="small" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">Create Notion integration</a><label for="notionToken">Notion integration token</label><input id="notionToken" type="password" autocomplete="off" placeholder="Paste Notion token"><div class="row"><button id="saveNotion">Encrypt and save</button><button id="testNotion" class="secondary">Test</button><button id="removeNotion" class="danger">Remove</button></div><div id="notionStatus" class="message">Not connected</div></div>
 </div><div class="muted small">These connections are read-only. Creating or editing GitHub and Notion content is not enabled by these tools.</div></section>
+<section class="panel"><h2>Forge3D model improvement bridge</h2><p class="muted small">Connect a separate fine-grained GitHub token restricted to <b>boo4blue/Forge3D</b>. Grant Metadata read-only, Contents read/write, and Pull requests read/write. Do not grant Actions, Administration, or access to other repositories. The token is encrypted in this Hub's private vault.</p><a class="small" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create Forge3D fine-grained token</a><label for="forge3dToken">Forge3D repository token</label><input id="forge3dToken" type="password" autocomplete="off" placeholder="Paste the repo-limited token"><div class="row"><button id="saveForge3d">Encrypt and save</button><button id="testForge3d" class="secondary">Test repository access</button><button id="removeForge3d" class="danger">Remove</button></div><div id="forge3dStatus" class="message">Not connected</div><label for="forge3dTask">Model improvement task</label><textarea id="forge3dTask" maxlength="3000" placeholder="Describe the model improvement, what must be preserved, and how success should look..."></textarea><label for="forge3dPaths">Source/test paths (comma-separated)</label><input id="forge3dPaths" value="src/silly-cartoon.ts" placeholder="src/silly-cartoon.ts, tests/astra-asset.test.mjs"><label for="forge3dBase">Target branch</label><select id="forge3dBase"><option value="feature/silly-cartoon-character" selected>Current cartoon-character branch</option><option value="main">main</option></select><label for="forge3dProvider">Free AI provider</label><select id="forge3dProvider"><option value="workers-ai">Cloudflare Workers AI</option><option value="auto">Auto · configured free providers</option><option value="gemini">Gemini</option><option value="groq">Groq</option><option value="cohere">Cohere</option><option value="sambanova">SambaNova</option><option value="nvidia">NVIDIA NIM</option><option value="openrouter">OpenRouter free models</option></select><div class="row"><button id="runForge3d">Run five-agent model improvement</button></div><div id="forge3dRunMsg" class="message"></div><p class="muted small">Each run reads the selected files, performs five sequential specialist passes, and opens a draft pull request on a new branch. The Hub does not merge, deploy, or claim tests passed; GitHub Actions must verify the proposed code.</p></section>
 <section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
 <label for="modelProvider">AI provider</label><select id="modelProvider"></select><div class="muted small">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
 <label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
@@ -197,6 +199,7 @@ async function loadIntegrations(){
  const d=await api("/api/integrations");
  $("githubStatus").textContent=d.github.configured?"Connected · token encrypted":"Not connected";
  $("notionStatus").textContent=d.notion.configured?"Connected · token encrypted":"Not connected";
+ $("forge3dStatus").textContent=d.forge3d.configured?"Connected · separate token encrypted":"Not connected";
 }
 async function saveIntegration(id){
  const input=$(id+"Token"),status=$(id+"Status"),value=input.value.trim();
@@ -212,7 +215,7 @@ async function testIntegration(id){
  const status=$(id+"Status");
  try{
   const result=await api("/api/integrations/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id})});
-  status.textContent=id==="github"?"Connected · "+(result.account||"GitHub account verified"):"Connected · "+(result.workspace||result.name||"Notion integration verified");
+  status.textContent=id==="github"?"Connected · "+(result.account||"GitHub account verified"):id==="forge3d"?"Connected · "+result.repository+" access verified; write permission is checked when opening a draft PR":"Connected · "+(result.workspace||result.name||"Notion integration verified");
  }catch(e){status.textContent=e.message;}
 }
 async function removeIntegration(id){
@@ -225,6 +228,17 @@ $("removeGithub").onclick=()=>removeIntegration("github");
 $("saveNotion").onclick=()=>saveIntegration("notion");
 $("testNotion").onclick=()=>testIntegration("notion");
 $("removeNotion").onclick=()=>removeIntegration("notion");
+$("saveForge3d").onclick=()=>saveIntegration("forge3d");
+$("testForge3d").onclick=()=>testIntegration("forge3d");
+$("removeForge3d").onclick=()=>removeIntegration("forge3d");
+$("runForge3d").onclick=async()=>{
+ const task=$("forge3dTask").value.trim();
+ const paths=$("forge3dPaths").value.split(",").map(value=>value.trim()).filter(Boolean);
+ const base=$("forge3dBase").value,provider=$("forge3dProvider").value,button=$("runForge3d");
+ if(!task){$("forge3dRunMsg").textContent="Describe the improvement first.";return;}
+ button.disabled=true;button.textContent="Running five specialist agents…";$("forge3dRunMsg").textContent="Reading selected Forge3D files and preparing a reviewed draft…";
+ try{const result=await api("/api/forge3d/improve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task,paths,base,provider})});$("forge3dRunMsg").textContent="Draft PR #"+result.pullRequest+" opened · "+result.url+" · Build/tests still pending.";}catch(error){$("forge3dRunMsg").textContent=error.message;}finally{button.disabled=false;button.textContent="Run five-agent model improvement";}
+};
 function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
 function lock(){token="";localStorage.removeItem("agent_hub_token");$("app").classList.add("hidden");$("login").classList.remove("hidden");$("token").value="";}
 async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.freeAccess+" "+p.privacy;const source=document.createElement("a");source.href=p.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Free tier / terms";source.className="status";source.style.display="inline-block";source.style.marginTop="8px";el.append(name,state,note,source);$("providers").append(el);}await loadIntegrations();}catch(e){$("keyMsg").textContent=e.message;}}
@@ -480,6 +494,8 @@ async function handle(request, env) {
     githubGetFileContents:async(args)=>githubGetFileContents(env,args),
     githubListPullRequests:async(args)=>githubListPullRequests(env,args),
     githubListIssues:async(args)=>githubListIssues(env,args),
+    forge3dStatus:async()=>forge3dBridge.status(env),
+    forge3dRunImprovement:async(args)=>forge3dBridge.runImprovement(env,args),
     notionStatus:async()=>(await integrationStatus(env)).notion,
     notionSearchPages:async(args)=>notionSearchPages(env,args),
     notionReadPage:async(args)=>notionReadPage(env,args),
@@ -518,6 +534,12 @@ async function handle(request, env) {
     if(!getCredentialProviders().some(p=>p.id===provider))return json({error:"Unsupported provider."},400);
     await env.VAULT.delete("provider:"+provider);
     return json({deleted:true,provider});
+  }
+  if(request.method==="POST"&&url.pathname==="/api/forge3d/improve"){
+    const len=Number(request.headers.get("content-length")||0);if(len>16000)return json({error:"Request too large."},413);
+    const body=await request.json().catch(()=>null);
+    try{return json(await forge3dBridge.runImprovement(env,body||{}));}
+    catch(error){return json({error:String(error?.message||"Forge3D improvement failed.").slice(0,500)},error?.status||400);}
   }
   if(request.method==="POST"&&url.pathname==="/api/agents/run"){
     const len=Number(request.headers.get("content-length")||0);if(len>16000)return json({error:"Request too large."},413);
@@ -558,6 +580,10 @@ async function callJobModel(env,provider,messages){
   }
   return {provider,result:await callProvider(env,provider,messages)};
 }
+const forge3dBridge = createForge3DBridge({
+  readToken: readIntegrationToken,
+  callModel: async (env,provider,messages)=>callJobModel(env,provider,messages)
+});
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
     case "github_list_repositories":return githubListRepositories(env,args);
