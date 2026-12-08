@@ -237,6 +237,28 @@ const tools = [
     }
   },
   {
+    name: 'forge3d_status',
+    title: 'Check Forge3D model repository connection',
+    description: 'Verify the separate encrypted GitHub token can read boo4blue/Forge3D. Never returns the token.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'forge3d_run_improvement',
+    title: 'Run five specialist agents to improve Forge3D model code',
+    description: 'Read 1–3 selected Forge3D source/test files, run Coordinator, Researcher, Coder, Reviewer and Verifier passes using a configured free provider, then create a draft pull request on a generated branch. Requires a separate fine-grained token restricted to boo4blue/Forge3D with Contents read/write and Pull requests read/write. Changes only src/ or tests/. It never merges or deploys; Agent Hub does not execute the repository tests.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', minLength: 8, maxLength: 3000 },
+        paths: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', minLength: 5, maxLength: 180 } },
+        base: { type: 'string', enum: ['feature/silly-cartoon-character', 'main'] },
+        provider: { type: 'string', enum: ['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'sambanova', 'nvidia', 'openrouter'] }
+      },
+      required: ['task', 'paths'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'notion_status',
     title: 'Check Notion integration status',
     description: 'Return whether a Notion integration token is configured. Never returns the token.',
@@ -295,7 +317,7 @@ export async function handleMcp(request, deps) {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
       serverInfo: { name: 'free-ai-agent-hub', version: '1.7.0' },
-      instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Browser tools use a private Cloudflare Browser Run session; Live View URLs are credentials. browser_fill never submits forms and browser_click_link only clicks links. GitHub and Notion tools are read-only and require separately configured encrypted integration tokens. Provider and integration secrets are never exposed through this server.'
+      instructions: 'Use get_hub_status to inspect provider availability. Use run_specialist_team to run the sequential specialist workflow. Browser tools use a private Cloudflare Browser Run session; Live View URLs are credentials. browser_fill never submits forms and browser_click_link only clicks links. GitHub and Notion research tools are read-only. Forge3D improvement uses a separate repository-scoped encrypted token and opens draft pull requests only; it never merges or deploys. Provider and integration secrets are never exposed through this server.'
     } });
   }
   if (message.method === 'ping') return response({ jsonrpc: '2.0', id, result: {} });
@@ -433,6 +455,21 @@ export async function handleMcp(request, deps) {
         const result = name === 'github_list_pull_requests'
           ? await deps.githubListPullRequests({ owner, repo, state, limit })
           : await deps.githubListIssues({ owner, repo, state, limit });
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'forge3d_status') {
+        const result = await deps.forge3dStatus();
+        return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+      }
+      if (name === 'forge3d_run_improvement') {
+        const task = typeof args.task === 'string' ? args.task.trim() : '';
+        const paths = Array.isArray(args.paths) ? args.paths : [];
+        const base = args.base || 'feature/silly-cartoon-character';
+        const provider = args.provider || 'workers-ai';
+        if (task.length < 8 || task.length > 3000 || paths.length < 1 || paths.length > 3 || paths.some(path => typeof path !== 'string' || path.length > 180)) throw new Error('Provide a task and 1–3 valid Forge3D source/test paths.');
+        if (!['feature/silly-cartoon-character', 'main'].includes(base)) throw new Error('Unsupported Forge3D base branch.');
+        if (!['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'sambanova', 'nvidia', 'openrouter'].includes(provider)) throw new Error('Unsupported free AI provider.');
+        const result = await deps.forge3dRunImprovement({ task, paths, base, provider });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
       if (name === 'notion_status') {
