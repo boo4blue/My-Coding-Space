@@ -47,7 +47,11 @@ jobs:
 
           Tap a file, choose Minecraft, then accept the import. Turn the pack on in **Behaviour Packs** in your world settings.
 
-          Works with Bedrock 1.21.90 and newer. The superpower pack is rebuilt by `.github/workflows/powers.yml` from `addons/minecraft-powers/source/`. The Air pack is downloaded from its author's GitHub release.
+          **Works on**
+          - Superpowers: Bedrock 1.21.90 and newer (script module `@minecraft/server` 2.0.0).
+          - Air: Bedrock 1.26.50 and newer (script module `@minecraft/server` 2.10.0).
+
+          The superpower pack is rebuilt by `.github/workflows/powers.yml` from `addons/minecraft-powers/source/`. The Air pack is downloaded from its author's GitHub release.
           NOTES
           gh release view minecraft-powers-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create minecraft-powers-v1.0.0 \

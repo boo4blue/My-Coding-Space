@@ -18,9 +18,10 @@ Both files are also on the [release page](https://github.com/boo4blue/My-Coding-
 4. Go into the world. For the superpowers pack, open chat and type `!power list`. For the Air pack, use `/cmdcorp_air:airstick`.
 
 ## Works on
-- Bedrock 1.21.90 and newer.
-- Superpowers: script module `@minecraft/server` 2.0.0. No experiments.
-- Air: script module 2.10.0. Behaviour pack only, no resource pack. Chinese pack name.
+- Superpowers: Bedrock 1.21.90 and newer. Script module `@minecraft/server` 2.0.0. No experiments.
+- Air: Bedrock 1.26.50 and newer. Script module `@minecraft/server` 2.10.0. 1.26.50 is the first game version with that module. Behaviour pack only, no resource pack. Chinese pack name.
+
+The Air pack's own manifest says 1.21.90, but its script needs 2.10.0. The game checks the script version, so the real minimum is 1.26.50.
 
 ## Superpowers: what I changed
 The published pack had three faults that stop it from working:
