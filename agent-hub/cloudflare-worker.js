@@ -1,13 +1,14 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { browserStatus, browserOpen, browserNavigate, browserInspect, browserScreenshot, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
-import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, readIntegrationToken, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
+import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, readIntegrationToken, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, githubListCommits, notionSearchPages, notionReadPage, notionAppendBlocks, notionCreateChildPage } from "./integrations.mjs";
 import { createForge3DBridge } from "./forge3d-bridge.mjs";
 import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile, sendTelegramText, findTelegramPrivateChats } from "./telegram-storage.mjs";
 import { createHubExtras, DEFAULT_AGENTS } from "./hub-extras.mjs";
 import { createHubWave1 } from "./hub-wave1.mjs";
-import { createHubWave2, isRotatable } from "./hub-wave2.mjs";
+import { createHubWave2, isRotatable, summarizeUsage } from "./hub-wave2.mjs";
+import { createHubWave3, SERVICE_WORKER_JS } from "./hub-wave3.mjs";
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
@@ -142,12 +143,12 @@ async function handleFreebuffRunnerRequest(request, env) {
     if (action === "result") {
       const job = await completeFreebuffJob(env, id, body?.result || {});
       await recordActivity(env, { kind: "freebuff", title: "Freebuff task finished: " + job.title, detail: (job.result.files.length ? job.result.files.join(", ") : "No files changed") + (job.result.durationSeconds ? " · " + job.result.durationSeconds + "s" : ""), ok: true });
-      await hubExtras.notify(env, "Freebuff task finished: " + job.title + (job.result.files.length ? " (" + job.result.files.join(", ") + ")" : ""));
+      await notifyAll(env, "Freebuff task finished: " + job.title + (job.result.files.length ? " (" + job.result.files.join(", ") + ")" : ""));
       return json({ job });
     }
     const job = await failFreebuffJob(env, id, body?.error, body?.sessionMeter);
     await recordActivity(env, { kind: "freebuff", title: "Freebuff task failed: " + job.title, detail: job.error || "", ok: false });
-    await hubExtras.notify(env, "Freebuff task failed: " + job.title + " — " + (job.error || ""));
+    await notifyAll(env, "Freebuff task failed: " + job.title + " — " + (job.error || ""));
     return json({ job });
   } catch (error) {
     return json({ error: String(error?.message || "Freebuff runner request failed.").slice(0, 300) }, error?.status || 400);
@@ -520,7 +521,7 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div id="jobs"></div>
 <details class="card section" id="jobCard">
 <summary><span>Create a scheduled job</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
-<p class="muted small" style="line-height:1.5">Private scheduled agents, capped at 40 runs/day to protect the free tier. Optionally allow read-only GitHub and Notion lookups. No external writes, ever.</p>
+<p class="muted small" style="line-height:1.5">Private scheduled agents, capped at 40 runs/day to protect the free tier. Optionally allow read-only GitHub and Notion lookups. Jobs never write externally on their own; Notion sync below is the one owner-configured exception.</p>
 <label for="jobName">Job name</label><input id="jobName" maxlength="80" placeholder="e.g. Weekly idea review">
 <label for="jobCron">Schedule (cron, UTC)</label><input id="jobCron" maxlength="100" value="0 9 * * 1" placeholder="minute hour day month weekday">
 <div class="muted small" style="margin-top:8px">Examples: 0 9 * * 1 = Mondays 09:00 UTC · */30 * * * * = every 30 minutes</div>
@@ -529,6 +530,43 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <label class="checkline" for="jobUseIntegrations"><input id="jobUseIntegrations" type="checkbox"><span>Allow read-only GitHub and Notion lookups for this job</span></label>
 <button id="createJob" class="bigbtn" style="margin-top:16px">Create scheduled job</button>
 <div id="jobMsg" class="message" role="status"></div>
+</details>
+<div class="section">
+<div class="section-head"><h2>Job templates</h2><span class="badge">One tap</span></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5" id="tplNote">Ready-made scheduled jobs. One tap creates a real job you can pause, run, or delete like any other.</p>
+<div id="tplList"></div>
+<div id="tplMsg" class="message" role="status"></div>
+<details style="margin-top:12px">
+<summary><span>Save the job form above as my own template</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Fill in Create a scheduled job (name, schedule, provider, prompt), then save it here as a reusable template instead of creating the job.</p>
+<button id="tplSaveCustom" class="secondary" style="width:100%;min-height:48px">Save form as template</button>
+</details>
+</div>
+</div>
+<details class="card section" id="chainsCard">
+<summary><span>Job chains — B runs after A</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5" id="chainNote">Chain jobs in order; each step receives the previous step's output as input. Start a chain manually, on a schedule, or automatically when a trigger job finishes.</p>
+<div id="chainList"></div>
+<label for="chainName">Chain name</label><input id="chainName" maxlength="80" placeholder="e.g. Research then write">
+<label for="chainTrigger">Start automatically when this job finishes (optional)</label><select id="chainTrigger"></select>
+<label>Step jobs — tap in run order (1 to 5)</label>
+<div class="chips" id="chainSteps"></div>
+<div class="prov-meta" id="chainStepsNote">No steps picked yet.</div>
+<label for="chainCron">Or run on a schedule (cron, UTC, optional, max 2/day)</label><input id="chainCron" maxlength="100" placeholder="e.g. 0 15 * * 1">
+<button id="chainCreate" class="bigbtn" style="margin-top:16px">Create chain</button>
+<div id="chainMsg" class="message" role="status"></div>
+<div id="chainRuns" style="margin-top:8px"></div>
+</details>
+<details class="card section" id="webhooksCard">
+<summary><span>Webhooks — external triggers</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5" id="hookNote">Give GitHub or any tool a URL + secret; when it fires, the linked job runs with the payload summary as input.</p>
+<div id="hookList"></div>
+<label for="hookName">Webhook name</label><input id="hookName" maxlength="80" placeholder="e.g. GitHub push — My-Coding-Space">
+<label for="hookJob">Job to run on trigger</label><select id="hookJob"></select>
+<button id="hookCreate" class="bigbtn" style="margin-top:16px">Create webhook</button>
+<div id="hookMsg" class="message" role="status"></div>
+<p class="muted small" style="line-height:1.5">GitHub setup: repo Settings, then Webhooks, Add webhook. Payload URL = the webhook URL, content type application/json, Secret = the secret shown once here. Push events then run your job; the signature is verified. Any other tool can POST with header X-Hub-Secret set to the secret.</p>
 </details>
 </section>
 
@@ -618,6 +656,92 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div class="row" style="margin-top:12px"><button id="notifySave" style="flex:1">Save notifications</button><button id="notifyTest" class="secondary">Send test</button></div>
 <div id="notifyMsg" class="message" role="status"></div>
 </div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Watches &amp; sync</h2><span class="badge">Wave 3</span></div>
+<details class="card" id="repoWatchCard">
+<summary><span>Repo watch — GitHub alerts</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5" id="repoNote">Checking connection…</p>
+<div id="repoList"></div>
+<label for="repoPick">Pick one of your repos</label><select id="repoPick"></select>
+<div class="row" style="margin-top:8px"><button id="repoLoad" class="secondary" style="flex:1">Load my repos</button></div>
+<label for="repoOwner">Or type owner</label><input id="repoOwner" maxlength="100" placeholder="e.g. boo4blue">
+<label for="repoName">Repo name</label><input id="repoName" maxlength="100" placeholder="e.g. My-Coding-Space">
+<label for="repoInterval">Check every</label>
+<select id="repoInterval"><option value="60">Hour</option><option value="360" selected>6 hours</option><option value="720">12 hours</option><option value="1440">Day</option></select>
+<button id="repoAdd" class="bigbtn" style="margin-top:16px">Watch this repo</button>
+<div id="repoMsg" class="message" role="status"></div>
+</details>
+<details class="card section" id="rssCard">
+<summary><span>RSS watch — feed summaries</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5" id="rssNote">Feeds are checked on schedule; only new posts are summarized and sent to you.</p>
+<div id="rssList"></div>
+<label for="rssUrl">Feed URL (https)</label><input id="rssUrl" maxlength="500" placeholder="https://example.com/feed.xml" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="rssInterval">Check every</label>
+<select id="rssInterval"><option value="60">Hour</option><option value="360" selected>6 hours</option><option value="720">12 hours</option><option value="1440">Day</option></select>
+<button id="rssAdd" class="bigbtn" style="margin-top:16px">Watch this feed</button>
+<div id="rssMsg" class="message" role="status"></div>
+</details>
+<details class="card section" id="notionSyncCard">
+<summary><span>Notion sync — results to a page</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5" id="notionSyncNote">Checking connection…</p>
+<div class="prov-meta" id="notionSyncStatus"></div>
+<div class="row" style="margin-top:12px"><button id="notionPagesLoad" class="secondary" style="flex:1">Load pages I can access</button></div>
+<label for="notionPagePick">Target page</label><select id="notionPagePick"></select>
+<div class="row" style="margin-top:12px"><button id="notionPageSave" style="flex:1">Use this page</button><button id="notionPageCreate" class="secondary">Create sync page under it</button></div>
+<label class="checkline" for="notionAutoJobs"><input id="notionAutoJobs" type="checkbox"><span>Auto-append every finished job result</span></label>
+<div class="row" style="margin-top:12px"><button id="notionDryRun" class="secondary" style="flex:1">Preview digest blocks (dry run)</button><button id="notionSyncDigest" style="flex:1">Sync digest now</button></div>
+<div id="notionSyncMsg" class="message" role="status"></div>
+<pre id="notionSyncPreview" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:12px"></pre>
+</details>
+<details class="card section" id="calendarCard">
+<summary><span>Calendar — agents see your schedule</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5" id="calNote">Checking…</p>
+<div class="prov-meta" id="calStatus"></div>
+<label for="calUrl">Private ICS / iCal URL</label>
+<input class="secret-input" id="calUrl" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste ICS URL">
+<div class="row" style="margin-top:12px"><button id="calSave" style="flex:1">Encrypt and connect</button><button id="calRemove" class="danger">Disconnect</button></div>
+<div class="row" style="margin-top:12px"><button id="calEventsBtn" class="secondary" style="flex:1">Show next 14 days</button></div>
+<div id="calEvents" style="margin-top:8px"></div>
+<label for="calQuestion">Ask an agent about your schedule</label>
+<input id="calQuestion" maxlength="1000" placeholder="e.g. When am I free Friday afternoon?">
+<button id="calAsk" class="bigbtn" style="margin-top:12px">Ask</button>
+<div id="calMsg" class="message" role="status"></div>
+</details>
+<details class="card section" id="digestCard">
+<summary><span>Daily digest — email &amp; Telegram</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5" id="digestNote">Checking…</p>
+<div class="prov-meta" id="digestStatus"></div>
+<label class="checkline" for="digestEnabled"><input id="digestEnabled" type="checkbox"><span>Send daily digest</span></label>
+<label for="digestTime">Time (Chicago)</label><input id="digestTime" type="time" value="07:00">
+<label class="checkline" for="digestTelegram"><input id="digestTelegram" type="checkbox" checked><span>Send to Telegram / push</span></label>
+<label class="checkline" for="digestEmailOn"><input id="digestEmailOn" type="checkbox"><span>Send by email</span></label>
+<label for="digestEmailTo">Your email address</label><input id="digestEmailTo" type="email" maxlength="160" placeholder="you@example.com" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="digestEmailKey">Resend API key (free tier, stored encrypted)</label>
+<input class="secret-input" id="digestEmailKey" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste key — leave blank to keep saved key">
+<div class="row" style="margin-top:12px"><button id="digestSave" style="flex:1">Save digest settings</button></div>
+<div class="row" style="margin-top:12px"><button id="digestPreviewBtn" class="secondary" style="flex:1">Preview digest</button><button id="digestSend" style="flex:1">Send now</button></div>
+<div id="digestMsg" class="message" role="status"></div>
+<pre id="digestPreview" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:12px"></pre>
+</details>
+<details class="card section" id="pushQuietCard">
+<summary><span>Push notifications &amp; quiet hours</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5" id="pushNote">Checking…</p>
+<div class="prov-meta" id="pushStatus"></div>
+<div class="row" style="margin-top:12px"><button id="pushEnable" style="flex:1">Enable push on this device</button><button id="pushTest" class="secondary">Send test push</button></div>
+<div id="pushMsg" class="message" role="status"></div>
+<div class="section-head" style="margin-top:20px"><h2 style="font-size:15px">Quiet hours</h2></div>
+<p class="muted small" style="line-height:1.5" id="quietNote">Notifications are held overnight and delivered as one morning bundle.</p>
+<div class="prov-meta" id="quietStatus"></div>
+<label class="checkline" for="quietEnabled"><input id="quietEnabled" type="checkbox" checked><span>Quiet hours on</span></label>
+<label for="quietStart">Hold from</label><input id="quietStart" type="time" value="22:00">
+<label for="quietEnd">Deliver at</label><input id="quietEnd" type="time" value="07:00">
+<label for="quietTz">Timezone</label>
+<select id="quietTz"><option value="America/Chicago" selected>America/Chicago</option><option value="America/New_York">America/New_York</option><option value="America/Denver">America/Denver</option><option value="America/Los_Angeles">America/Los_Angeles</option><option value="UTC">UTC</option></select>
+<div class="row" style="margin-top:12px"><button id="quietSave" style="flex:1">Save quiet hours</button></div>
+<div class="row" style="margin-top:12px"><button id="quietTest" class="secondary" style="flex:1">Send test notification</button><button id="quietFlush" class="secondary" style="flex:1">Deliver queued now</button></div>
+<div id="quietMsg" class="message" role="status"></div>
+</details>
 </div>
 <div class="section">
 <div class="section-head"><h2>Backup &amp; restore</h2></div>
@@ -1495,7 +1619,7 @@ function renderExtras(){
       ?"Free usage: "+(fb.meter.hoursLeft!=null?"about "+fb.meter.hoursLeft+"h left":"")+(fb.meter.raw?(fb.meter.hoursLeft!=null?" · ":"")+fb.meter.raw+" used":"")+" (checked "+relTime(fb.meter.at)+")"
       :"Free usage: not reported yet — shows after the next task runs.";
   }
-  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();
+  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();if(typeof loadWave3==="function")loadWave3();
 }
 $("fbQueue").onclick=async()=>{
   const title=$("fbTitle").value.trim(),prompt=$("fbPrompt").value.trim(),model=$("fbModel").value;
@@ -2114,6 +2238,574 @@ $("keysAdd").onclick=async()=>{
 };
 $("costRefresh").onclick=()=>{loadCostMeter();loadLatency();loadLeaderboard();loadKeys();};
 function loadWave2(){loadCostMeter();loadLatency();loadLeaderboard();loadKeys();}
+/* ---- wave 3 UI (v1.13.0): templates, chains, webhooks, watches, sync, digest, push, quiet ---- */
+let wave3Data=null;
+let wave3LoadedAt=0;
+let chainStepOrder=[];
+function w3El(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function w3Row(){const r=w3El("div","row");r.style.marginTop="12px";return r;}
+function w3Item(){const d=document.createElement("div");d.style.borderTop="1px solid var(--border)";d.style.padding="12px 0";return d;}
+function w3Head(title,badgeText,badgeCls){
+  const head=w3El("div","row");
+  const name=w3El("span","",title);name.style.fontWeight="700";name.style.flex="1";name.style.minWidth="0";
+  head.append(name);
+  if(badgeText)head.append(w3El("span","badge "+(badgeCls||"untested"),badgeText));
+  return head;
+}
+function w3Meta(text){const m=w3El("div","prov-meta");m.textContent=text;return m;}
+function w3Btn(label,cls,fn){const b=w3El("button",cls||"secondary small",label);b.onclick=fn;return b;}
+function w3UndoDelete(label,doDelete,after){
+  toast(label+" deleted.",()=>{toast("Delete undone.");});
+  let undone=false;
+  const slot=$("toastSlot");
+  const undoBtn=slot.querySelector(".toast button.secondary");
+  if(undoBtn)undoBtn.addEventListener("click",()=>{undone=true;});
+  setTimeout(async()=>{if(undone)return;try{await doDelete();await after();}catch(e){toast(e.message);}},6600);
+}
+async function loadWave3(force){
+  if(!force&&wave3Data&&Date.now()-wave3LoadedAt<30000){renderWave3();return;}
+  try{
+    wave3Data=await api("/api/wave3/overview");
+    wave3LoadedAt=Date.now();
+    renderWave3();
+  }catch(e){
+    const note=$("tplNote");if(note)note.textContent="Wave 3 tools could not load: "+e.message;
+  }
+}
+function renderWave3(){
+  if(!wave3Data)return;
+  renderTemplates();renderChains();renderWebhooks();
+  renderRepoWatch();renderRss();renderNotionSync();
+  renderCalendar();renderDigest();renderPushQuiet();
+}
+function renderTemplates(){
+  const d=wave3Data.templates;
+  $("tplNote").textContent=d.note;
+  const wrap=$("tplList");wrap.replaceChildren();
+  const all=d.builtins.concat(d.custom);
+  for(const t of all){
+    const item=w3Item();
+    item.append(w3Head(t.name,t.builtin?"built-in":"yours",t.builtin?"untested":"working"));
+    item.append(w3Meta(t.description+" · "+t.cron+" UTC"+(t.useIntegrations?" · read-only GitHub/Notion lookups":"")));
+    const row=w3Row();
+    const create=w3Btn("Create this job","",async()=>{
+      create.disabled=true;create.textContent="Creating…";
+      try{
+        await api("/api/templates/"+t.id+"/create",{method:"POST"});
+        toast("Job created: "+t.name);
+        await loadOverview();await loadWave3(true);
+      }catch(e){$("tplMsg").textContent=e.message;}
+      create.disabled=false;create.textContent="Create this job";
+    });
+    create.style.flex="1";row.append(create);
+    if(!t.builtin){
+      row.append(w3Btn("Delete template","danger small",()=>{
+        item.classList.add("hidden");
+        w3UndoDelete(t.name,()=>api("/api/templates/"+t.id,{method:"DELETE"}),()=>loadWave3(true));
+      }));
+    }
+    item.append(row);wrap.append(item);
+  }
+}
+$("tplSaveCustom").onclick=async()=>{
+  const body={name:$("jobName").value.trim(),cron:$("jobCron").value.trim(),
+    provider:$("jobProvider").value,prompt:$("jobPrompt").value.trim(),
+    useIntegrations:$("jobUseIntegrations").checked};
+  try{
+    await api("/api/templates",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    toast("Template saved: "+body.name);
+    await loadWave3(true);
+  }catch(e){$("tplMsg").textContent=e.message;}
+};
+function renderChains(){
+  const d=wave3Data.chains;
+  $("chainNote").textContent=d.note;
+  const trigger=$("chainTrigger");const keepTrigger=trigger.value;
+  trigger.replaceChildren();
+  trigger.add(new Option("No trigger — manual or schedule only",""));
+  for(const j of d.jobs)trigger.add(new Option(j.name,j.id));
+  trigger.value=keepTrigger;
+  const chips=$("chainSteps");chips.replaceChildren();
+  chainStepOrder=chainStepOrder.filter(id=>d.jobs.some(j=>j.id===id));
+  for(const j of d.jobs){
+    const idx=chainStepOrder.indexOf(j.id);
+    const chip=w3El("button","chip"+(idx>=0?" on":""),(idx>=0?(idx+1)+". ":"")+j.name);
+    chip.onclick=()=>{
+      const at=chainStepOrder.indexOf(j.id);
+      if(at>=0)chainStepOrder.splice(at,1);
+      else if(chainStepOrder.length<5)chainStepOrder.push(j.id);
+      else toast("Chains hold at most 5 steps.");
+      renderChains();
+    };
+    chips.append(chip);
+  }
+  if(!d.jobs.length)chips.append(w3Meta("Create at least one scheduled job first, then chain it."));
+  $("chainStepsNote").textContent=chainStepOrder.length
+    ?"Run order: "+chainStepOrder.map(id=>{const j=d.jobs.find(x=>x.id===id);return j?j.name:"?";}).join(" then ")
+    :"No steps picked yet.";
+  const wrap=$("chainList");wrap.replaceChildren();
+  if(!d.chains.length)wrap.append(w3Meta("No chains yet."));
+  for(const c of d.chains){
+    const item=w3Item();
+    item.append(w3Head(c.name,c.enabled===false?"paused":(c.lastStatus||"ready"),
+      c.enabled===false?"untested":(c.lastStatus==="failed"?"failing":"working")));
+    let meta="Steps: "+c.stepNames.join(" then ");
+    if(c.triggerJobName)meta+=' · starts when '+c.triggerJobName+' finishes';
+    if(c.cron)meta+=" · schedule "+c.cron+" UTC";
+    if(c.lastRunAt)meta+=" · last run "+relTime(c.lastRunAt);
+    item.append(w3Meta(meta));
+    const row=w3Row();
+    const run=w3Btn("Run chain now","",async()=>{
+      run.disabled=true;run.textContent="Running… steps run one after another";
+      try{
+        const r=await api("/api/chains/"+c.id+"/run",{method:"POST"});
+        toast(r.run.ok?"Chain finished: "+c.name:"Chain failed — see run log below.");
+      }catch(e){toast(e.message);}
+      run.disabled=false;run.textContent="Run chain now";
+      await loadOverview();await loadWave3(true);
+    });
+    run.style.flex="1";row.append(run);
+    row.append(w3Btn(c.enabled===false?"Resume":"Pause","secondary small",async()=>{
+      try{
+        await api("/api/chains/"+c.id,{method:"PATCH",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({enabled:c.enabled===false})});
+        await loadWave3(true);
+      }catch(e){toast(e.message);}
+    }));
+    row.append(w3Btn("Delete","danger small",()=>{
+      item.classList.add("hidden");
+      w3UndoDelete(c.name,()=>api("/api/chains/"+c.id,{method:"DELETE"}),()=>loadWave3(true));
+    }));
+    item.append(row);wrap.append(item);
+  }
+  const runs=$("chainRuns");runs.replaceChildren();
+  if(d.runs&&d.runs.length){
+    runs.append(w3El("div","prov-meta","Recent chain runs"));
+    for(const r of d.runs.slice(0,5)){
+      runs.append(w3Meta((r.ok?"OK":"Failed")+" · "+r.chainName+" · "+relTime(r.startedAt)+" · "+
+        r.steps.map(s=>s.jobName+(s.ok?"":" (failed)")).join(" then ")));
+    }
+  }
+}
+$("chainCreate").onclick=async()=>{
+  const body={name:$("chainName").value.trim(),steps:chainStepOrder.slice(),
+    triggerJobId:$("chainTrigger").value||null,cron:$("chainCron").value.trim()||null};
+  try{
+    await api("/api/chains",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    $("chainName").value="";$("chainCron").value="";chainStepOrder=[];
+    toast("Chain created: "+body.name);
+    await loadWave3(true);
+  }catch(e){$("chainMsg").textContent=e.message;}
+};
+function showSecretSheet(title,url,secret){
+  sheet(title,panel=>{
+    panel.append(w3Meta("Copy both now. The secret is shown once and stored encrypted — rotate it later if you lose it."));
+    const urlLabel=w3El("label","","Webhook URL");panel.append(urlLabel);
+    const urlInput=document.createElement("input");urlInput.readOnly=true;urlInput.value=url;panel.append(urlInput);
+    const secretLabel=w3El("label","","Secret");panel.append(secretLabel);
+    const secretInput=document.createElement("input");secretInput.readOnly=true;secretInput.value=secret;
+    secretInput.className="secret-input";panel.append(secretInput);
+    const row=w3Row();
+    row.append(w3Btn("Copy URL","secondary",async()=>{
+      try{await navigator.clipboard.writeText(url);toast("URL copied.");}catch(e){urlInput.select();}
+    }));
+    row.append(w3Btn("Copy secret","",async()=>{
+      try{await navigator.clipboard.writeText(secret);toast("Secret copied.");}catch(e){secretInput.select();}
+    }));
+    panel.append(row);
+  });
+}
+function renderWebhooks(){
+  const d=wave3Data.webhooks;
+  $("hookNote").textContent=d.note;
+  const jobSelect=$("hookJob");const keep=jobSelect.value;
+  jobSelect.replaceChildren();
+  jobSelect.add(new Option("No job — just notify me",""));
+  for(const j of d.jobs)jobSelect.add(new Option(j.name,j.id));
+  jobSelect.value=keep;
+  const wrap=$("hookList");wrap.replaceChildren();
+  if(!d.webhooks.length)wrap.append(w3Meta("No webhooks yet."));
+  for(const h of d.webhooks){
+    const item=w3Item();
+    item.append(w3Head(h.name,h.enabled===false?"disabled":(h.hits+" hit"+(h.hits===1?"":"s")),
+      h.enabled===false?"untested":"working"));
+    item.append(w3Meta(h.url));
+    item.append(w3Meta((h.jobName?"Runs job: "+h.jobName:"Notifies you only")+
+      (h.lastHitAt?" · last hit "+relTime(h.lastHitAt)+" ("+(h.lastEvent||"webhook")+")":" · never triggered")));
+    const row=w3Row();
+    row.append(w3Btn("Copy URL","secondary small",async()=>{
+      try{await navigator.clipboard.writeText(h.url);toast("Webhook URL copied.");}catch(e){toast(h.url);}
+    }));
+    row.append(w3Btn("Rotate secret","secondary small",async()=>{
+      try{
+        const r=await api("/api/webhooks/"+h.id+"/rotate",{method:"POST"});
+        showSecretSheet("New secret for "+h.name,h.url,r.secret);
+        await loadWave3(true);
+      }catch(e){toast(e.message);}
+    }));
+    row.append(w3Btn(h.enabled===false?"Enable":"Disable","secondary small",async()=>{
+      try{
+        await api("/api/webhooks/"+h.id,{method:"PATCH",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({enabled:h.enabled===false})});
+        await loadWave3(true);
+      }catch(e){toast(e.message);}
+    }));
+    row.append(w3Btn("Delete","danger small",()=>{
+      item.classList.add("hidden");
+      w3UndoDelete(h.name,()=>api("/api/webhooks/"+h.id,{method:"DELETE"}),()=>loadWave3(true));
+    }));
+    item.append(row);wrap.append(item);
+  }
+}
+$("hookCreate").onclick=async()=>{
+  const body={name:$("hookName").value.trim(),jobId:$("hookJob").value||null};
+  try{
+    const r=await api("/api/webhooks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    $("hookName").value="";
+    showSecretSheet("Webhook ready: "+r.webhook.name,r.webhook.url,r.secret);
+    await loadWave3(true);
+  }catch(e){$("hookMsg").textContent=e.message;}
+};
+function renderRepoWatch(){
+  const d=wave3Data.repo;
+  $("repoNote").textContent=d.note;
+  const wrap=$("repoList");wrap.replaceChildren();
+  if(!d.watches.length)wrap.append(w3Meta("No repos watched yet."));
+  for(const w of d.watches){
+    const item=w3Item();
+    item.append(w3Head(w.owner+"/"+w.repo,w.lastError?"error":"watching",w.lastError?"failing":"working"));
+    let meta="Every "+Math.round((w.intervalMin||360)/60*10)/10+"h";
+    if(w.counts)meta+=" · "+w.counts.openPrs+" open PR(s), "+w.counts.openIssues+" open issue(s)";
+    if(w.lastCheckedAt)meta+=" · checked "+relTime(w.lastCheckedAt);
+    item.append(w3Meta(meta));
+    if(w.lastError)item.append(w3Meta("Last error: "+w.lastError));
+    if(w.lastSummary)item.append(w3Meta(w.lastSummary.slice(0,600)));
+    const row=w3Row();
+    const check=w3Btn("Check now","",async()=>{
+      check.disabled=true;check.textContent="Checking GitHub…";
+      try{
+        const r=await api("/api/repo-watch/"+w.id+"/check",{method:"POST"});
+        toast(r.fresh?r.fresh+" new item(s) in "+w.repo:"No new activity in "+w.repo);
+      }catch(e){toast(e.message);}
+      check.disabled=false;check.textContent="Check now";
+      await loadWave3(true);
+    });
+    check.style.flex="1";row.append(check);
+    row.append(w3Btn("Stop watching","danger small",()=>{
+      item.classList.add("hidden");
+      w3UndoDelete(w.owner+"/"+w.repo,()=>api("/api/repo-watch/"+w.id,{method:"DELETE"}),()=>loadWave3(true));
+    }));
+    item.append(row);wrap.append(item);
+  }
+}
+$("repoLoad").onclick=async()=>{
+  try{
+    const d=await api("/api/repo-watch/repos");
+    const pick=$("repoPick");pick.replaceChildren();
+    for(const r of d.repositories)pick.add(new Option(r.fullName+(r.private?" (private)":""),r.fullName));
+    if(!d.repositories.length)pick.add(new Option("No repos returned by GitHub",""));
+    toast(d.repositories.length+" repo(s) loaded.");
+  }catch(e){$("repoMsg").textContent=e.message;}
+};
+$("repoPick").addEventListener("change",()=>{
+  const value=$("repoPick").value;
+  const slash=value.indexOf("/");
+  if(slash>0){$("repoOwner").value=value.slice(0,slash);$("repoName").value=value.slice(slash+1);}
+});
+$("repoAdd").onclick=async()=>{
+  const body={owner:$("repoOwner").value.trim(),repo:$("repoName").value.trim(),
+    intervalMin:Number($("repoInterval").value)};
+  try{
+    const r=await api("/api/repo-watch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    toast("Watching "+body.owner+"/"+body.repo+(r.watch.lastError?" (first check hit an error — see card)":""));
+    await loadWave3(true);
+  }catch(e){$("repoMsg").textContent=e.message;}
+};
+function renderRss(){
+  const d=wave3Data.rss;
+  $("rssNote").textContent=d.note;
+  const wrap=$("rssList");wrap.replaceChildren();
+  if(!d.feeds.length)wrap.append(w3Meta("No feeds watched yet."));
+  for(const f of d.feeds){
+    const item=w3Item();
+    item.append(w3Head(f.title||f.url,f.lastError?"error":"watching",f.lastError?"failing":"working"));
+    item.append(w3Meta(f.url+" · every "+Math.round((f.intervalMin||360)/60*10)/10+"h"+
+      (f.lastCheckedAt?" · checked "+relTime(f.lastCheckedAt):"")));
+    if(f.lastError)item.append(w3Meta("Last error: "+f.lastError));
+    if(f.lastSummary)item.append(w3Meta(f.lastSummary.slice(0,600)));
+    if(f.latest&&f.latest.length){
+      item.append(w3Meta("Latest: "+f.latest.slice(0,3).map(i=>i.title).join(" · ").slice(0,300)));
+    }
+    const row=w3Row();
+    const check=w3Btn("Check now","",async()=>{
+      check.disabled=true;check.textContent="Fetching feed…";
+      try{
+        const r=await api("/api/rss-watch/"+f.id+"/check",{method:"POST"});
+        toast(r.fresh?r.fresh+" new post(s) summarized":"No new posts.");
+      }catch(e){toast(e.message);}
+      check.disabled=false;check.textContent="Check now";
+      await loadWave3(true);
+    });
+    check.style.flex="1";row.append(check);
+    row.append(w3Btn("Stop watching","danger small",()=>{
+      item.classList.add("hidden");
+      w3UndoDelete(f.title||"Feed",()=>api("/api/rss-watch/"+f.id,{method:"DELETE"}),()=>loadWave3(true));
+    }));
+    item.append(row);wrap.append(item);
+  }
+}
+$("rssAdd").onclick=async()=>{
+  const body={url:$("rssUrl").value.trim(),intervalMin:Number($("rssInterval").value)};
+  try{
+    const r=await api("/api/rss-watch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    $("rssUrl").value="";
+    toast("Watching feed: "+(r.feed.title||body.url));
+    await loadWave3(true);
+  }catch(e){$("rssMsg").textContent=e.message;}
+};
+function renderNotionSync(){
+  const d=wave3Data.notion;
+  $("notionSyncNote").textContent=d.note;
+  $("notionSyncStatus").textContent=d.pageId
+    ?"Target: "+(d.pageTitle||d.pageId)+(d.lastSyncAt?" · last sync "+relTime(d.lastSyncAt):" · never synced")+
+      (d.lastError?" · last error: "+d.lastError:"")
+    :"No target page picked yet.";
+  $("notionAutoJobs").checked=d.autoJobs===true;
+}
+$("notionPagesLoad").onclick=async()=>{
+  try{
+    const d=await api("/api/notion-sync/pages");
+    const pick=$("notionPagePick");pick.replaceChildren();
+    for(const p of d.pages)pick.add(new Option(p.title||"(untitled page)",p.id));
+    if(!d.pages.length)pick.add(new Option("No pages shared with the integration yet",""));
+    toast(d.pages.length+" page(s) loaded.");
+  }catch(e){$("notionSyncMsg").textContent=e.message;}
+};
+$("notionPageSave").onclick=async()=>{
+  const pick=$("notionPagePick");
+  if(!pick.value){$("notionSyncMsg").textContent="Load pages and pick one first.";return;}
+  try{
+    await api("/api/notion-sync",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({pageId:pick.value,pageTitle:pick.options[pick.selectedIndex].textContent,
+        enabled:true,autoJobs:$("notionAutoJobs").checked})});
+    toast("Notion target saved.");
+    await loadWave3(true);
+  }catch(e){$("notionSyncMsg").textContent=e.message;}
+};
+$("notionPageCreate").onclick=async()=>{
+  const pick=$("notionPagePick");
+  if(!pick.value){$("notionSyncMsg").textContent="Load pages and pick a parent page first.";return;}
+  try{
+    const r=await api("/api/notion-sync/create-page",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({parentPageId:pick.value,title:"Agent Hub sync"})});
+    toast("Created Notion page: "+r.page.title);
+    await loadWave3(true);
+  }catch(e){$("notionSyncMsg").textContent=e.message;}
+};
+$("notionAutoJobs").addEventListener("change",async()=>{
+  try{
+    await api("/api/notion-sync",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({autoJobs:$("notionAutoJobs").checked,enabled:true})});
+    toast($("notionAutoJobs").checked?"Job results will auto-append to Notion.":"Auto-append off.");
+    await loadWave3(true);
+  }catch(e){$("notionSyncMsg").textContent=e.message;}
+});
+$("notionDryRun").onclick=async()=>{
+  try{
+    const r=await api("/api/notion-sync/run",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({source:"digest",dryRun:true})});
+    const pre=$("notionSyncPreview");
+    pre.textContent="Dry run — "+r.blocks+" block(s) would append to "+(r.pageTitle||"the target page")+":\\n\\n"+r.preview;
+    pre.classList.remove("hidden");
+  }catch(e){$("notionSyncMsg").textContent=e.message;}
+};
+$("notionSyncDigest").onclick=async()=>{
+  try{
+    const r=await api("/api/notion-sync/run",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({source:"digest"})});
+    toast("Digest synced to Notion ("+r.blocks+" blocks).");
+    await loadWave3(true);
+  }catch(e){$("notionSyncMsg").textContent=e.message;}
+};
+function renderCalendar(){
+  const d=wave3Data.calendar;
+  $("calNote").textContent=d.note;
+  $("calStatus").textContent=d.connected
+    ?"Connected: "+(d.label||"calendar")+" since "+relTime(d.connectedAt)
+    :"Not connected — no events are shown or invented.";
+}
+$("calSave").onclick=async()=>{
+  const value=$("calUrl").value.trim();
+  if(!value){$("calMsg").textContent="Paste your private ICS URL first.";return;}
+  try{
+    const r=await api("/api/calendar",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({icsUrl:value,label:"My calendar"})});
+    $("calUrl").value="";
+    toast("Calendar connected — "+r.events+" upcoming event(s) read.");
+    await loadWave3(true);
+  }catch(e){$("calMsg").textContent=e.message;}
+};
+$("calRemove").onclick=async()=>{
+  try{
+    await api("/api/calendar",{method:"DELETE"});
+    $("calEvents").replaceChildren();
+    toast("Calendar disconnected. The stored URL was erased.");
+    await loadWave3(true);
+  }catch(e){$("calMsg").textContent=e.message;}
+};
+$("calEventsBtn").onclick=async()=>{
+  const wrap=$("calEvents");wrap.replaceChildren(w3Meta("Reading calendar…"));
+  try{
+    const d=await api("/api/calendar/events?days=14");
+    wrap.replaceChildren();
+    if(!d.connected){wrap.append(w3Meta(d.note));return;}
+    if(!d.events.length){wrap.append(w3Meta("Nothing on the calendar in the next 14 days."));return;}
+    for(const e of d.events){
+      const when=e.allDay
+        ?new Date(e.start).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})+" · all day"
+        :new Date(e.start).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+      wrap.append(w3Meta(when+" · "+e.title+(e.location?" @ "+e.location:"")));
+    }
+  }catch(e){wrap.replaceChildren(w3Meta(e.message));}
+};
+$("calAsk").onclick=async()=>{
+  const question=$("calQuestion").value.trim();
+  if(!question)return;
+  $("calMsg").textContent="Asking agent with your real events…";
+  try{
+    const r=await api("/api/calendar/ask",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({question})});
+    $("calMsg").textContent=r.answer+" ("+r.eventsConsidered+" event(s) considered via "+r.provider+")";
+  }catch(e){$("calMsg").textContent=e.message;}
+};
+function renderDigest(){
+  const d=wave3Data.digest;
+  $("digestNote").textContent=d.note;
+  $("digestStatus").textContent=(d.enabled?"Daily digest on at "+d.time+" "+d.tz:"Daily digest off")+
+    " · email "+(d.emailConnected?"connected ("+d.emailTo+")":"not connected")+
+    (d.lastSentAt?" · last sent "+relTime(d.lastSentAt):" · never sent")+
+    (d.lastError?" · last error: "+d.lastError:"");
+  $("digestEnabled").checked=d.enabled===true;
+  $("digestTime").value=d.time||"07:00";
+  $("digestTelegram").checked=d.channels.telegram!==false;
+  $("digestEmailOn").checked=d.channels.email===true;
+  if(d.emailTo)$("digestEmailTo").value=d.emailTo;
+}
+$("digestSave").onclick=async()=>{
+  const body={enabled:$("digestEnabled").checked,time:$("digestTime").value,
+    channels:{telegram:$("digestTelegram").checked,email:$("digestEmailOn").checked},
+    emailTo:$("digestEmailTo").value.trim()};
+  const key=$("digestEmailKey").value.trim();
+  if(key)body.emailApiKey=key;
+  try{
+    await api("/api/digest",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    $("digestEmailKey").value="";
+    toast("Digest settings saved.");
+    await loadWave3(true);
+  }catch(e){$("digestMsg").textContent=e.message;}
+};
+$("digestPreviewBtn").onclick=async()=>{
+  try{
+    const d=await api("/api/digest/preview");
+    const pre=$("digestPreview");
+    pre.textContent=d.text;
+    pre.classList.remove("hidden");
+  }catch(e){$("digestMsg").textContent=e.message;}
+};
+$("digestSend").onclick=async()=>{
+  $("digestMsg").textContent="Building and sending digest…";
+  try{
+    const r=await api("/api/digest/send",{method:"POST"});
+    $("digestMsg").textContent=r.sent
+      ?"Digest sent (Telegram/push: "+r.results.telegram+" · email: "+r.results.email+")."
+      :"Digest built but not delivered — needs connect: "+(r.results.needsConnect.join(", ")||"check settings")+
+        (r.results.emailError?" · "+r.results.emailError:"");
+    await loadWave3(true);
+  }catch(e){$("digestMsg").textContent=e.message;}
+};
+function urlBase64ToUint8Array(base64String){
+  const padding="=".repeat((4-base64String.length%4)%4);
+  const base64=(base64String+padding).replace(/-/g,"+").replace(/_/g,"/");
+  const raw=atob(base64);
+  const out=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+  return out;
+}
+function renderPushQuiet(){
+  const p=wave3Data.push;
+  $("pushNote").textContent=p.note;
+  $("pushStatus").textContent=p.subscriptions
+    ?p.subscriptions+" device(s) subscribed: "+p.devices.map(d=>d.label).join(", ")
+    :"No device subscribed yet.";
+  const q=wave3Data.quiet;
+  $("quietNote").textContent=q.note;
+  $("quietStatus").textContent=(q.enabled
+    ?"On: hold "+q.start+" to "+q.end+" "+q.tz+(q.quietNow?" · quiet right now":" · not quiet right now")
+    :"Off — notifications deliver immediately")+
+    " · "+q.queued+" held in queue";
+  $("quietEnabled").checked=q.enabled===true;
+  $("quietStart").value=q.start;$("quietEnd").value=q.end;$("quietTz").value=q.tz;
+}
+$("pushEnable").onclick=async()=>{
+  const msg=$("pushMsg");
+  if(!("serviceWorker" in navigator)||!("PushManager" in window)){
+    msg.textContent="This browser does not support web push here. On iPhone, add the hub to your Home Screen first, then open it from there. Telegram notifications still work.";
+    return;
+  }
+  try{
+    msg.textContent="Registering service worker…";
+    const status=await api("/api/push/status");
+    const registration=await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    const permission=await Notification.requestPermission();
+    if(permission!=="granted"){
+      msg.textContent="Notification permission was not granted, so push stays off. You can allow it in browser site settings.";
+      return;
+    }
+    const subscription=await registration.pushManager.subscribe({
+      userVisibleOnly:true,
+      applicationServerKey:urlBase64ToUint8Array(status.vapidPublicKey)
+    });
+    await api("/api/push/subscribe",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({subscription:subscription.toJSON(),
+        label:navigator.platform||"This device"})});
+    msg.textContent="Push enabled on this device. Send a test push to prove it.";
+    await loadWave3(true);
+  }catch(e){msg.textContent="Push setup failed: "+e.message;}
+};
+$("pushTest").onclick=async()=>{
+  try{
+    const r=await api("/api/push/test",{method:"POST"});
+    $("pushMsg").textContent=r.note+" (sent "+r.sent+", failed "+r.failed+")";
+    await loadWave3(true);
+  }catch(e){$("pushMsg").textContent=e.message;}
+};
+$("quietSave").onclick=async()=>{
+  try{
+    await api("/api/quiet",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({enabled:$("quietEnabled").checked,start:$("quietStart").value,
+        end:$("quietEnd").value,tz:$("quietTz").value})});
+    toast("Quiet hours saved.");
+    await loadWave3(true);
+  }catch(e){$("quietMsg").textContent=e.message;}
+};
+$("quietTest").onclick=async()=>{
+  try{
+    const r=await api("/api/quiet/test",{method:"POST"});
+    $("quietMsg").textContent=r.note;
+    await loadWave3(true);
+  }catch(e){$("quietMsg").textContent=e.message;}
+};
+$("quietFlush").onclick=async()=>{
+  try{
+    const r=await api("/api/quiet/flush",{method:"POST"});
+    $("quietMsg").textContent=r.flushed
+      ?"Delivered "+r.flushed+" held notification(s)."
+      :r.held?"Still held: no channel reached you. Set up Telegram or push, then deliver again."
+      :"Queue is empty — nothing held.";
+    await loadWave3(true);
+  }catch(e){$("quietMsg").textContent=e.message;}
+};
 
 </script></body></html>
 `;
@@ -2136,6 +2828,11 @@ async function encryptValue(env, value) {
   return {iv:b64(iv),data:b64(new Uint8Array(cipher))};
 }
 let hubWave2 = null; // assigned below; callProvider uses it for usage + rotation
+let hubWave3 = null; // assigned below; notifyAll routes through quiet hours + push
+async function notifyAll(env, text) {
+  if (hubWave3) return hubWave3.notify(env, text);
+  return hubExtras.notify(env, text);
+}
 function providerError(response, label, payload={}) {
   const detail=String(payload?.error?.message||payload?.message||"").replace(/(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,})/g,"[redacted]").slice(0,240);
   const error=new Error(label+" request failed (HTTP "+response.status+")"+(detail?": "+detail:". Check the key, model, quota and account settings."));
@@ -2243,9 +2940,13 @@ async function callProvider(env, id, messages, options={}) {
   }
   throw lastError||new Error(provider.label+" request failed.");
 }
-async function handle(request, env) {
+async function handle(request, env, ctx) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.12.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.13.0"});
+  if(request.method==="GET"&&url.pathname==="/sw.js")return new Response(SERVICE_WORKER_JS,{headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/"}});
+  if(request.method==="GET"&&url.pathname==="/manifest.webmanifest")return new Response(JSON.stringify({name:"AI Agent Hub",short_name:"Agent Hub",start_url:"/",display:"standalone",background_color:"#0b0f1a",theme_color:"#0b0f1a",icons:[{src:"/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]}),{headers:{"content-type":"application/manifest+json","cache-control":"no-cache"}});
+  if(request.method==="GET"&&url.pathname==="/icon.svg")return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b0f1a"/><circle cx="50" cy="38" r="16" fill="none" stroke="#6ea8fe" stroke-width="6"/><path d="M28 78c6-12 14-18 22-18s16 6 22 18" fill="none" stroke="#6ea8fe" stroke-width="6" stroke-linecap="round"/></svg>',{headers:{"content-type":"image/svg+xml","cache-control":"public, max-age=86400"}});
+  if(url.pathname.startsWith("/hooks/"))return hubWave3.handlePublic(request,env,url,ctx);
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(url.pathname.startsWith("/api/freebuff/runner/"))return handleFreebuffRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
@@ -2278,6 +2979,8 @@ async function handle(request, env) {
   if(wave1Response)return wave1Response;
   const wave2Response=await hubWave2.handle(request,env,url);
   if(wave2Response)return wave2Response;
+  const wave3Response=await hubWave3.handle(request,env,url);
+  if(wave3Response)return wave3Response;
   if(url.pathname==="/api/logout"&&request.method==="POST"){await deleteSession(supplied,env);return json({ok:true});}
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
     const storedJobs=await getCronJobs(env);
@@ -2287,22 +2990,11 @@ async function handle(request, env) {
   }
   if(url.pathname==="/api/cron/jobs"&&request.method==="POST"){
     const body=await request.json().catch(()=>null);
-    const name=String(body?.name||"").trim(),prompt=String(body?.prompt||"").trim(),cron=String(body?.cron||"").trim(),provider=String(body?.provider||"workers-ai");
-    if(!name||name.length>80||!prompt||prompt.length>12000)return json({error:"Provide a name (1–80 characters) and prompt (1–12,000 characters)."},400);
-    if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
-    try{parseCron(cron);}catch(e){return json({error:e.message},400);}
-    const currentJobs=await getCronJobs(env);
-    if(currentJobs.length>=25)return json({error:"Job cap reached: the hub allows up to 25 scheduled jobs so free-tier limits stay safe. Delete or merge a job first.",budget:getSchedulerBudget(currentJobs)},409);
-    const id=crypto.randomUUID(),now=new Date().toISOString();
-    const job={id,name,prompt,cron,provider,useIntegrations:body?.useIntegrations===true,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
-    const candidate=[...currentJobs,job];
-    const budget=getSchedulerBudget(candidate);
-    if(budget.exceeded)return json({error:schedulerBudgetError(budget),budget},409);
-    await markCronIndexDirty(env);
-    await env.VAULT.put("cron:job:"+id,JSON.stringify(job));
-    await writeCronIndex(env,candidate);
-    await recordActivity(env,{kind:"job",title:"Scheduled job created: "+name,detail:cron+" UTC · "+provider,ok:true});
-    return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC",budget},201);
+    try{
+      const job=await createScheduledJob(env,body||{});
+      const budget=getSchedulerBudget(await getCronJobs(env));
+      return json({job:{...job,nextRunAt:cronNext(job.cron,new Date())?.toISOString()||null},timezone:"UTC",budget},201);
+    }catch(e){return json({error:e.message,budget:e.budget||undefined},e.status||400);}
   }
   const cronJobMatch=url.pathname.match(/^\/api\/cron\/jobs\/([a-f0-9-]+)(?:\/(history|run))?$/i);
   if(cronJobMatch){
@@ -2322,7 +3014,7 @@ async function handle(request, env) {
     if(!action&&request.method==="PATCH"){
       const body=await request.json().catch(()=>null);
       if(typeof body?.enabled!=="boolean")return json({error:"Set enabled to true or false."},400);
-      const currentJobs=await getCronJobs(env);
+      const currentJobs=await getCronJobsFast(env);
       const candidate=currentJobs.map(item=>item.id===job.id?{...item,enabled:body.enabled}:item);
       const budget=getSchedulerBudget(candidate);
       if(body.enabled&&!job.enabled&&budget.exceeded)return json({error:schedulerBudgetError(budget),budget},409);
@@ -2333,7 +3025,7 @@ async function handle(request, env) {
       return json({job:{...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null},budget});
     }
     if(!action&&request.method==="DELETE"){
-      const currentJobs=await getCronJobs(env);
+      const currentJobs=await getCronJobsFast(env);
       const remainingJobs=currentJobs.filter(item=>item.id!==job.id);
       await markCronIndexDirty(env);
       await env.VAULT.delete(key);
@@ -2448,7 +3140,7 @@ async function handle(request, env) {
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.12.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.13.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -2556,6 +3248,37 @@ hubWave2 = createHubWave2({
   decryptValue,
   plainError
 });
+hubWave3 = createHubWave3({
+  json,
+  recordActivity,
+  encryptValue,
+  decryptValue,
+  getProvider,
+  createScheduledJob,
+  listJobs: getCronJobsFast,
+  getJob: async (env, id) => {
+    const raw = await env.VAULT.get("cron:job:" + id);
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  },
+  runJob: runJobById,
+  callModel: callJobModel,
+  notifyTelegram: (env, text) => hubExtras.notify(env, text),
+  integrationStatus,
+  github: {
+    listRepositories: githubListRepositories,
+    listCommits: githubListCommits,
+    listPullRequests: githubListPullRequests,
+    listIssues: githubListIssues
+  },
+  notion: {
+    searchPages: notionSearchPages,
+    appendBlocks: notionAppendBlocks,
+    createChildPage: notionCreateChildPage
+  },
+  listActivity,
+  usageSummary: async env => summarizeUsage(await hubWave2.readUsage(env), PROVIDERS)
+});
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
     case "github_list_repositories":return githubListRepositories(env,args);
@@ -2582,18 +3305,44 @@ async function runToolEnabledJob(env,job){
   });
 }
 
-async function executeCronJob(env,job,trigger="scheduled"){
+async function createScheduledJob(env,body){
+  const name=String(body?.name||"").trim(),prompt=String(body?.prompt||"").trim(),cron=String(body?.cron||"").trim(),provider=String(body?.provider||"workers-ai");
+  const fail=(message,status=400,budget)=>{const e=new Error(message);e.status=status;e.budget=budget;throw e;};
+  if(!name||name.length>80||!prompt||prompt.length>12000)fail("Provide a name (1–80 characters) and prompt (1–12,000 characters).");
+  if(provider!=="auto"&&!getProvider(provider))fail("Unsupported provider.");
+  try{parseCron(cron);}catch(e){fail(e.message);}
+  const currentJobs=await getCronJobsFast(env);
+  if(currentJobs.length>=25)fail("Job cap reached: the hub allows up to 25 scheduled jobs so free-tier limits stay safe. Delete or merge a job first.",409,getSchedulerBudget(currentJobs));
+  const id=crypto.randomUUID(),now=new Date().toISOString();
+  const job={id,name,prompt,cron,provider,useIntegrations:body?.useIntegrations===true,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
+  const candidate=[...currentJobs,job];
+  const budget=getSchedulerBudget(candidate);
+  if(budget.exceeded)fail(schedulerBudgetError(budget),409,budget);
+  await markCronIndexDirty(env);
+  await env.VAULT.put("cron:job:"+id,JSON.stringify(job));
+  await writeCronIndex(env,candidate);
+  await recordActivity(env,{kind:"job",title:"Scheduled job created: "+name,detail:cron+" UTC · "+provider,ok:true});
+  return job;
+}
+async function runJobById(env,jobId,trigger,extraInput){
+  const raw=await env.VAULT.get("cron:job:"+jobId);
+  if(!raw){const e=new Error("Scheduled job not found.");e.status=404;throw e;}
+  return executeCronJob(env,JSON.parse(raw),trigger||"manual",extraInput||null);
+}
+async function executeCronJob(env,job,trigger="scheduled",extraInput=null){
   const startedAt=new Date().toISOString();
   try{
     const memory=await hubWave1.memoryPrompt(env);
+    const inputNote=extraInput?"\n\nInput from the previous step / trigger:\n"+String(extraInput).slice(0,6000):"";
     const executed=job.useIntegrations
-      ? await runToolEnabledJob(env,{...job,prompt:job.prompt+memory})
-      : await callJobModel(env,job.provider,[{role:"system",content:"You are a scheduled AI agent. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done. You cannot browse the web, use external connectors, change accounts, make purchases, or perform actions. Return a useful result for the task."+memory},{role:"user",content:job.prompt}]);
+      ? await runToolEnabledJob(env,{...job,prompt:job.prompt+inputNote+memory})
+      : await callJobModel(env,job.provider,[{role:"system",content:"You are a scheduled AI agent. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done. You cannot browse the web, use external connectors, change accounts, make purchases, or perform actions. Return a useful result for the task."+memory},{role:"user",content:job.prompt+inputNote}]);
     const record={id:crypto.randomUUID(),jobId:job.id,trigger,startedAt,finishedAt:new Date().toISOString(),ok:true,provider:executed.provider,providersUsed:executed.providersUsed||[executed.provider],toolsUsed:executed.toolsUsed||[],model:getDefaultModel(executed.provider),output:String(executed.result).slice(0,12000)};
     await env.VAULT.put("cron:history:"+job.id+":"+Date.now()+":"+record.id,JSON.stringify(record),{expirationTtl:2592000});
     job.lastRunAt=record.finishedAt;job.lastStatus="success";job.updatedAt=record.finishedAt;
     await env.VAULT.put("cron:job:"+job.id,JSON.stringify(job));
-    await hubExtras.notify(env,"Scheduled job finished: "+job.name);
+    await notifyAll(env,"Scheduled job finished: "+job.name);
+    if(hubWave3)await hubWave3.onJobFinished(env,job,record,trigger);
     return {ok:true,record};
   }catch(e){
     const message=String(e?.message||"Scheduled job failed.").replace(/(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,})/g,"[redacted]").slice(0,300);
@@ -2601,7 +3350,7 @@ async function executeCronJob(env,job,trigger="scheduled"){
     await env.VAULT.put("cron:history:"+job.id+":"+Date.now()+":"+record.id,JSON.stringify(record),{expirationTtl:2592000});
     job.lastRunAt=record.finishedAt;job.lastStatus="failed";job.updatedAt=record.finishedAt;
     await env.VAULT.put("cron:job:"+job.id,JSON.stringify(job));
-    await hubExtras.notify(env,"Scheduled job failed: "+job.name+" — "+message);
+    await notifyAll(env,"Scheduled job failed: "+job.name+" — "+message);
     return {ok:false,record};
   }
 }
@@ -2620,6 +3369,19 @@ export class ScheduledJobWorkflow extends WorkflowEntrypoint {
       return {ok:true,record:result.record};
     });
   }
+}
+async function getCronJobsFast(env){
+  // KV list() lags writes, so a job created seconds ago can be missing
+  // from getCronJobs. The single-key cron index is written on every
+  // create/delete, so merge index ids (fetched by key) with the list.
+  const [listed, index] = await Promise.all([getCronJobs(env), getCronIndex(env)]);
+  const byId = new Map(listed.map(job => [job.id, job]));
+  for (const entry of index) {
+    if (byId.has(entry.id)) continue;
+    const raw = await env.VAULT.get("cron:job:" + entry.id);
+    if (raw) { try { byId.set(entry.id, JSON.parse(raw)); } catch {} }
+  }
+  return [...byId.values()];
 }
 async function getCronJobs(env){
   const listed=await env.VAULT.list({prefix:"cron:job:",limit:100});
@@ -2724,13 +3486,13 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.12.0"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.13.0"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");
   if(lastError)await env.VAULT.delete("system:cron:last_error");
 }
 export default {
-  async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}},
-  async scheduled(controller,env,ctx){const previousRaw=await env.VAULT.get("system:cron:last_tick");const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;try{await runDueCronJobs(controller,env,ctx,previous);await recordCronTick(controller,env);if(new Date(controller.scheduledTime||Date.now()).getUTCMinutes()===7&&ctx&&ctx.waitUntil)ctx.waitUntil(hubExtras.runProviderHealth(env).catch(()=>{}));}catch(error){const message=String(error?.message||"Cron scheduler failed.").slice(0,300);try{const raw=await env.VAULT.get("system:cron:last_error");let existing=null;try{existing=raw?JSON.parse(raw):null;}catch{}if(existing?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});}catch{}throw error;}}
+  async fetch(request,env,ctx){try{return await handle(request,env,ctx);}catch(e){return json({error:e?.message||"Request failed."},502);}},
+  async scheduled(controller,env,ctx){const previousRaw=await env.VAULT.get("system:cron:last_tick");const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;try{await runDueCronJobs(controller,env,ctx,previous);await hubWave3.tick(env,Number(controller.scheduledTime||Date.now()));await recordCronTick(controller,env);if(new Date(controller.scheduledTime||Date.now()).getUTCMinutes()===7&&ctx&&ctx.waitUntil)ctx.waitUntil(hubExtras.runProviderHealth(env).catch(()=>{}));}catch(error){const message=String(error?.message||"Cron scheduler failed.").slice(0,300);try{const raw=await env.VAULT.get("system:cron:last_error");let existing=null;try{existing=raw?JSON.parse(raw):null;}catch{}if(existing?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});}catch{}throw error;}}
 };

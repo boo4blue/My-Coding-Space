@@ -341,9 +341,9 @@ test("unknown wave1 route returns null so other handlers still run", async () =>
 });
 
 // ---- main worker wiring ---------------------------------------------------------------
-test("v1.12.0 worker wires wave1 routes, chat UI, zero password fields", async () => {
+test("v1.13.0 worker wires wave1 routes, chat UI, zero password fields", async () => {
   const src = await readFile(new URL("./cloudflare-worker.js", import.meta.url), "utf8");
-  assert.match(src, /version:"1\.12\.0"/);
+  assert.match(src, /version:"1\.13\.0"/);
   assert.match(src, /createHubWave1/);
   assert.match(src, /hubWave1\.handle\(request,env,url\)/);
   assert.match(src, /hubWave1\.memoryPrompt\(env\)/);

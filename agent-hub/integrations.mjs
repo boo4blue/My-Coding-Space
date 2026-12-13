@@ -324,3 +324,57 @@ export async function notionReadPage(env, input = {}) {
   }).filter(Boolean);
   return { id: page.id, title, url: page.url || null, blocks: blocks.slice(0, 30), hasMore: Boolean(children.has_more) };
 }
+// Wave 3 (v1.13.0): repo-watch commits + Notion sync writes. Writes only
+// append blocks / create a child page under a page the owner picked; they
+// never edit or delete existing content. If the integration lacks the
+// Insert content capability, Notion returns 403 and the error surfaces.
+
+export async function githubListCommits(env, input = {}) {
+  const limit = Math.max(1, Math.min(30, Number(input.limit) || 10));
+  const data = await githubRequest(env,
+    githubRepoPath(input.owner, input.repo, "/commits?per_page=" + limit));
+  return {
+    commits: (Array.isArray(data) ? data : []).map(item => ({
+      sha: item.sha || "",
+      message: String(item.commit?.message || "").split("\n")[0].slice(0, 200),
+      author: item.author?.login || item.commit?.author?.name || null,
+      at: item.commit?.author?.date || null,
+      url: item.html_url || null
+    }))
+  };
+}
+
+function notionPageId(value) {
+  const compact = typeof value === "string" ? value.replaceAll("-", "") : "";
+  if (!/^[0-9a-f]{32}$/i.test(compact)) throw new Error("Provide a valid Notion page ID.");
+  return compact.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+}
+
+export async function notionAppendBlocks(env, pageId, blocks) {
+  const id = notionPageId(pageId);
+  if (!Array.isArray(blocks) || !blocks.length || blocks.length > 100) {
+    throw new Error("Provide 1 to 100 blocks to append.");
+  }
+  const data = await notionRequest(env, "/blocks/" + id + "/children", {
+    method: "PATCH",
+    body: { children: blocks }
+  });
+  return { appended: Array.isArray(data.results) ? data.results.length : blocks.length };
+}
+
+export async function notionCreateChildPage(env, parentPageId, title, blocks = []) {
+  const parentId = notionPageId(parentPageId);
+  const cleanTitle = String(title || "").trim().slice(0, 120);
+  if (!cleanTitle) throw new Error("Give the new page a title.");
+  const data = await notionRequest(env, "/pages", {
+    method: "POST",
+    body: {
+      parent: { page_id: parentId },
+      properties: {
+        title: [{ type: "text", text: { content: cleanTitle } }]
+      },
+      children: Array.isArray(blocks) ? blocks.slice(0, 100) : []
+    }
+  });
+  return { id: data.id, url: data.url || null, title: cleanTitle };
+}

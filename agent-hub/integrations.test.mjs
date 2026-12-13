@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration,
   githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues,
-  notionSearchPages, notionReadPage
+  notionSearchPages, notionReadPage, githubListCommits, notionAppendBlocks, notionCreateChildPage
 } from './integrations.mjs';
 
 function mockEnv() {
@@ -175,5 +175,40 @@ test('GitHub file reads block secret-like filenames, traversal, binary files, an
   try {
     await assert.rejects(() => githubGetFileContents(env, { owner: 'owner', repo: 'repo', path: 'binary.bin' }), /Binary repository files/);
     await assert.rejects(() => githubGetFileContents(env, { owner: 'owner', repo: 'repo', path: 'large.txt' }), /100 KiB/);
+  } finally { restore(); }
+});
+
+test('wave3: githubListCommits maps sha/message/author', async () => {
+  const { env } = mockEnv();
+  await saveIntegrationToken(env, 'github', 'x'.repeat(30));
+  const restore = mockFetch(async (url) => {
+    assert.match(String(url), /\/repos\/boo4blue\/My-Coding-Space\/commits/);
+    return Response.json([{ sha: 'abc123', commit: { message: 'ship it\n\nbody', author: { name: 'Blaze', date: '2026-12-13T00:00:00Z' } }, author: { login: 'boo4blue' }, html_url: 'https://github.com/x' }]);
+  });
+  try {
+    const result = await githubListCommits(env, { owner: 'boo4blue', repo: 'My-Coding-Space' });
+    assert.equal(result.commits[0].message, 'ship it');
+    assert.equal(result.commits[0].author, 'boo4blue');
+  } finally { restore(); }
+});
+
+test('wave3: notion append + create child page use write endpoints', async () => {
+  const { env } = mockEnv();
+  await saveIntegrationToken(env, 'notion', 'y'.repeat(30));
+  const calls = [];
+  const restore = mockFetch(async (url, options) => {
+    calls.push({ url: String(url), method: options.method || 'GET', body: JSON.parse(options.body) });
+    if (String(url).includes('/children')) return Response.json({ results: [{ id: '1' }, { id: '2' }] });
+    return Response.json({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', url: 'https://notion.so/p' });
+  });
+  try {
+    const appended = await notionAppendBlocks(env, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      [{ object: 'block', type: 'paragraph', paragraph: { rich_text: [] } }]);
+    assert.equal(appended.appended, 2);
+    assert.equal(calls[0].method, 'PATCH');
+    const page = await notionCreateChildPage(env, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Agent Hub sync', []);
+    assert.equal(page.title, 'Agent Hub sync');
+    assert.equal(calls[1].body.parent.page_id, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    await assert.rejects(() => notionAppendBlocks(env, 'not-a-page', [{}]));
   } finally { restore(); }
 });

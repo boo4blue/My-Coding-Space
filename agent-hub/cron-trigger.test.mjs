@@ -18,7 +18,7 @@ test('Worker exports a scheduled handler and records trigger metadata', () => {
   assert.match(source, /async scheduled\(controller,env,ctx\)/);
   assert.match(source, /controller\.cron/);
   assert.match(source, /async scheduled\(controller,env,ctx\)\{const previousRaw=await env\.VAULT\.get\("system:cron:last_tick"\)/);
-  assert.ok(source.indexOf('await runDueCronJobs(controller,env,ctx,previous);await recordCronTick(controller,env);') > 0);
+  assert.ok(source.indexOf('await runDueCronJobs(controller,env,ctx,previous);await hubWave3.tick(env,Number(controller.scheduledTime||Date.now()));await recordCronTick(controller,env);') > 0);
   assert.match(source, /controller\.scheduledTime/);
   assert.match(source, /version:"1\.\d+\.\d+"/);
   assert.match(source, /system:cron:last_tick/);
@@ -110,7 +110,7 @@ test('daily Workflow step estimate is a conservative upper bound and ignores dis
 test('Worker enforces a daily Workflow budget before dispatching or enabling jobs', () => {
   assert.match(source, /WORKFLOW_DAILY_STEP_BUDGET = 2700/);
   assert.match(source, /function getWorkflowStepBudget\(jobs\)/);
-  assert.match(source, /if\(budget\.exceeded\)return json\(\{error:schedulerBudgetError\(budget\),budget\},409\)/);
+  assert.match(source, /if\(budget\.exceeded\)fail\(schedulerBudgetError\(budget\),409,budget\)/);
   assert.match(source, /if\(body\.enabled&&!job\.enabled&&budget\.exceeded\)/);
   assert.ok(source.indexOf('if(budget.exceeded){') < source.indexOf('await workflow.create('));
   assert.match(source, /system:cron:last_error/);
