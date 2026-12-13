@@ -6,13 +6,13 @@ import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile, sendTelegramText, findTelegramPrivateChats } from "./telegram-storage.mjs";
 import { createHubExtras, DEFAULT_AGENTS } from "./hub-extras.mjs";
+import { createHubWave1 } from "./hub-wave1.mjs";
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink, deleteSession } from "./auth.mjs";
 import { startOnionSignIn, handleOnionCallback } from "./onion-id.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel, getProviderTimeout } from "./provider-registry.mjs";
-import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
 import { plainError, recordProviderTest, providerStatusList, recordActivity, listActivity } from "./status.mjs";
 import { verifyFreebuffRunnerToken, createFreebuffJob, listFreebuffJobs, getFreebuffJob, cancelFreebuffJob, claimNextFreebuffJob, completeFreebuffJob, failFreebuffJob, freebuffStatus } from "./freebuff-jobs.mjs";
@@ -299,6 +299,27 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 .onionbtn svg{width:22px;height:22px;stroke:currentColor;flex-shrink:0}
 .ordiv{display:flex;align-items:center;gap:12px;margin:20px 0 4px;color:var(--muted);font-size:13px}
 .ordiv::before,.ordiv::after{content:"";flex:1;height:1px;background:var(--border)}
+/* wave1: chat, chips, compare */
+.chat-log{display:flex;flex-direction:column;gap:12px;margin-top:16px;min-width:0}
+.bubble{max-width:88%;padding:12px 16px;border-radius:18px;line-height:1.55;font-size:15px;overflow-wrap:break-word;white-space:pre-wrap;min-width:0}
+.bubble.user{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:6px}
+.bubble.assistant{align-self:flex-start;background:var(--surface3);color:var(--text);border:1px solid var(--border);border-bottom-left-radius:6px}
+.bubble .b-meta{font-size:11px;opacity:.75;margin-top:8px;white-space:pre-wrap;line-height:1.45}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chip{min-height:40px;padding:8px 14px;border-radius:999px;background:var(--surface3);color:var(--muted);border:1px solid var(--border2);font-size:13px;font-weight:700}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.chip .ord{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--accent-ink);color:var(--accent);font-size:11px;margin-right:6px;vertical-align:-3px}
+.conv-row{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:var(--surface3);color:var(--text);border:1px solid var(--border);border-radius:var(--r-sm);padding:10px 14px;min-height:44px;font-weight:600}
+.conv-row.active{border-color:var(--accent)}
+.conv-row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.compare-grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px}
+@media(min-width:760px){.compare-grid{grid-template-columns:repeat(2,1fr)}}
+.compare-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r-md);padding:16px;min-width:0}
+.compare-card.winner{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok-bg)}
+.fact-row{display:flex;gap:8px;align-items:flex-start;border-top:1px solid var(--border);padding:12px 0;min-width:0}
+.fact-row .grow{flex:1;min-width:0;overflow-wrap:break-word;line-height:1.5}
+.rank-row{display:flex;gap:8px;align-items:center;border-top:1px solid var(--border);padding:10px 0;min-width:0}
+.rank-row .grow{flex:1;min-width:0}
 .spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;vertical-align:-3px;animation:rot .7s linear infinite}
 @keyframes rot{to{transform:rotate(360deg)}}
 </style></head><body>
@@ -320,6 +341,10 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8L20 3M16.5 6.5l3 3"/></symbol>
 <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="5" y="9" width="14" height="10" rx="3"/><path d="M12 9V5M12 5h.01"/><circle cx="9.5" cy="14" r=".6" fill="currentColor"/><circle cx="14.5" cy="14" r=".6" fill="currentColor"/></symbol>
 <symbol id="i-onion" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.6 1.8 1.8 3 3.4 4.2C17.6 8.8 19 10.6 19 13.4A7 7 0 0 1 5 13.4c0-2.8 1.4-4.6 3.6-6.2C10.2 6 11.4 4.8 12 3z"/><path d="M12 8.5c1.9 1.5 3.2 2.9 3.2 4.9a3.2 3.2 0 0 1-6.4 0c0-2 1.3-3.4 3.2-4.9z"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></symbol>
+<symbol id="i-memory" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></symbol>
+<symbol id="i-scale" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 21h14M12 6H5m7 0h7M5 6l-2.5 6a3.5 3.5 0 0 0 5 0L5 6zm14 0l-2.5 6a3.5 3.5 0 0 0 5 0L19 6z"/></symbol>
+<symbol id="i-route" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="5" r="2.4"/><path d="M7.4 19H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h.6"/></symbol>
 <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></symbol>
 </defs></svg>
 <main>
@@ -356,7 +381,8 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div class="tiles" id="homeTiles" style="margin-top:16px"></div>
 <div class="section">
 <div class="section-head"><h2>Quick actions</h2></div>
-<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+<button id="qaChat" style="flex:1;min-height:52px">Chat with agents</button>
 <button id="qaAgents" style="flex:1;min-height:52px">Run specialist agents</button>
 <button id="qaTestAll" class="secondary" style="flex:1;min-height:52px">Test all providers</button>
 <button id="qaNewJob" class="secondary" style="flex:1;min-height:52px">New scheduled job</button>
@@ -388,6 +414,35 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div class="section">
 <div class="section-head"><h2>Latest activity</h2><button class="ghost small" data-goto="more">See all</button></div>
 <div class="card" style="padding:8px 20px"><div class="feed" id="homeFeed"></div></div>
+</div>
+</section>
+
+<!-- CHAT -->
+<section class="view" id="view-chat">
+<div class="section-head" style="margin-top:8px"><h2>Chat with hub agents</h2><button id="chatNew" class="secondary small">New chat</button></div>
+<div class="card">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<div><label for="chatProvider" style="margin-top:0">Provider</label><select id="chatProvider"></select></div>
+<div><label for="chatAgent" style="margin-top:0">Agent</label><select id="chatAgent"></select></div>
+</div>
+<label class="checkline" for="chatFallback"><input id="chatFallback" type="checkbox" checked><span>Fallback chain on — if a provider fails, retry the next one automatically</span></label>
+<div class="prov-meta" id="routerPreview">Auto router picks by health, speed and task type. Pick a provider yourself to override it.</div>
+<div id="chatConvs" style="margin-top:12px;display:flex;flex-direction:column;gap:8px"></div>
+<div class="chat-log" id="chatMessages"></div>
+<label for="chatInput">Message</label>
+<textarea id="chatInput" maxlength="8000" placeholder="Ask anything... saved memory facts are included automatically."></textarea>
+<button id="chatSend" class="bigbtn" style="margin-top:12px">Send message</button>
+<div id="chatMsg" class="message" role="status"></div>
+<p class="muted small" style="line-height:1.5">Replies arrive whole, not word-by-word — streaming is not wired for these free providers yet, so a reply can take a few seconds. Conversations are saved in the vault and survive reloads.</p>
+</div>
+<div class="section">
+<div class="section-head"><h2>Smart router &amp; fallback log</h2><button id="routerRefresh" class="secondary small">Refresh</button></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">How the router ranks providers right now (health checks, last latency, task fit), and every recent routing decision with its fallback attempts.</p>
+<div id="routerStatus">Checking...</div>
+<div class="section-head" style="margin-top:20px"><h2 style="font-size:15px">Recent decisions</h2></div>
+<div id="routerLog">No routed calls yet.</div>
+</div>
 </div>
 </section>
 
@@ -563,6 +618,46 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div id="agentsMsg" class="message" role="status"></div>
 </details>
 <div class="section">
+<div class="section-head"><h2>Agent team pipeline</h2></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Chain specialists in order — each step reads the ones before it. Tap agents to build your pipeline (2 to 5 steps).</p>
+<div class="chips" id="teamSteps"></div>
+<label for="teamProvider">Provider</label><select id="teamProvider"></select>
+<label class="checkline" for="teamFallback"><input id="teamFallback" type="checkbox" checked><span>Fallback chain on for every step</span></label>
+<label for="teamTask">Task</label>
+<textarea id="teamTask" maxlength="8000" placeholder="e.g. Design a tiny CSV parser with tests, then review it hard."></textarea>
+<button id="teamRun" class="bigbtn" style="margin-top:12px">Run pipeline</button>
+<div id="teamMsg" class="message" role="status"></div>
+<div id="teamResults"></div>
+<div class="section-head" style="margin-top:20px"><h2 style="font-size:15px">Past pipeline runs</h2></div>
+<div id="teamRuns" class="muted small">No pipeline runs yet.</div>
+</div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Model compare</h2></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Same prompt to several providers at once, side by side with real latency. Pick 2 to 4 — the cap protects free quotas. Vote for the winner; votes feed the leaderboard.</p>
+<div class="chips" id="compareProviders"></div>
+<label for="comparePrompt">Prompt</label>
+<textarea id="comparePrompt" maxlength="4000" placeholder="e.g. Explain recursion in two sentences."></textarea>
+<button id="compareRun" class="bigbtn" style="margin-top:12px">Run compare</button>
+<div id="compareMsg" class="message" role="status"></div>
+<div id="compareResults"></div>
+<div class="prov-meta" id="compareTally"></div>
+</div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Long-term memory</h2><span class="badge" id="memoryCount">-</span></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Facts saved here are included automatically in chat, agent pipelines and scheduled jobs. Only what you write — nothing is learned behind your back.</p>
+<label for="memoryText" style="margin-top:0">New fact</label>
+<div class="row"><input id="memoryText" maxlength="500" placeholder="e.g. I prefer short answers" style="flex:1;min-width:0"><button id="memoryAdd">Save fact</button></div>
+<div id="memoryMsg" class="message" role="status"></div>
+<div id="memoryList" style="margin-top:8px"></div>
+<div class="row" style="margin-top:16px"><button id="memoryClear" class="danger">Clear all memory</button></div>
+</div>
+</div>
+<div class="section">
 <div class="section-head"><h2>Activity</h2><span class="badge" id="feedLive">Live</span></div>
 <div class="card" style="padding:8px 20px"><div class="feed" id="fullFeed"></div></div>
 </div>
@@ -583,6 +678,7 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 
 <nav class="bottomnav hidden" id="bottomNav" aria-label="Hub sections">
 <button data-view="home" class="active"><svg><use href="#i-home"/></svg>Home</button>
+<button data-view="chat"><svg><use href="#i-chat"/></svg>Chat</button>
 <button data-view="providers"><svg><use href="#i-bolt"/></svg>Providers</button>
 <button data-view="jobs"><svg><use href="#i-clock"/></svg>Jobs</button>
 <button data-view="vault"><svg><use href="#i-vault"/></svg>Vault</button>
@@ -1142,7 +1238,7 @@ setInterval(async()=>{
 },20000);
 
 if(token){$("token").value=token;$("unlock").click();}
-/* ---- hub extras UI (v1.10.0) ---- */
+/* ---- hub extras UI (v1.11.0) ---- */
 function fmtBytes(n){if(n==null)return "?";if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";return (n/1048576).toFixed(1)+" MB";}
 let vaultFileCache=[];
 async function loadVaultFiles(){
@@ -1365,7 +1461,7 @@ function renderExtras(){
       ?"Free usage: "+(fb.meter.hoursLeft!=null?"about "+fb.meter.hoursLeft+"h left":"")+(fb.meter.raw?(fb.meter.hoursLeft!=null?" · ":"")+fb.meter.raw+" used":"")+" (checked "+relTime(fb.meter.at)+")"
       :"Free usage: not reported yet — shows after the next task runs.";
   }
-  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();
+  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();
 }
 $("fbQueue").onclick=async()=>{
   const title=$("fbTitle").value.trim(),prompt=$("fbPrompt").value.trim(),model=$("fbModel").value;
@@ -1385,6 +1481,407 @@ $("fbModel").addEventListener("change",()=>{
     ?"Warning: this model burns free hours at 3x. It can block when hours run low."
     :"1x models use free hours at the normal rate.";
 });
+
+
+/* ---- wave 1 UI (v1.11.0): chat, teams, memory, compare, router ---- */
+let wave1Loaded=false;
+let currentConvId=null;
+let chatConvsCache=[];
+let teamStepOrder=["Researcher","Coder","Reviewer"];
+let compareSelected=["workers-ai","gemini","groq"];
+const AGENT_ROLES_UI=["Coordinator","Researcher","Coder","Reviewer","Verifier"];
+function providerLabel(id){const p=providerCatalog.find(x=>x.id===id);return p?p.label:id;}
+function fmtMs(ms){if(ms==null)return "";return ms>=1000?(ms/1000).toFixed(1)+"s":ms+" ms";}
+function attemptsText(attempts){
+  if(!attempts||attempts.length<2)return "";
+  return "Fallback chain: "+attempts.map(a=>providerLabel(a.provider)+(a.ok?" answered ("+fmtMs(a.latencyMs)+")":" failed ("+(a.error||"error")+")")).join(" -> ");
+}
+function fillProviderSelect(sel,autoLabel){
+  sel.replaceChildren();
+  const auto=document.createElement("option");auto.value="auto";auto.textContent=autoLabel;sel.append(auto);
+  for(const p of providerCatalog){const o=document.createElement("option");o.value=p.id;o.textContent=p.label+" · "+p.defaultModel;sel.append(o);}
+}
+async function loadWave1Once(){
+  if(wave1Loaded)return;wave1Loaded=true;
+  fillProviderSelect($("chatProvider"),"Auto · smart router picks");
+  fillProviderSelect($("teamProvider"),"Auto · smart router picks per step");
+  const agentSel=$("chatAgent");agentSel.replaceChildren();
+  const gen=document.createElement("option");gen.value="General";gen.textContent="General assistant";agentSel.append(gen);
+  for(const role of AGENT_ROLES_UI){const o=document.createElement("option");o.value=role;o.textContent=role+" agent";agentSel.append(o);}
+  renderTeamSteps();renderCompareChips();
+  loadConversations();loadMemory();loadTeamRuns();loadRouter();loadCompareTally();
+  updateRouterPreview();
+}
+$("qaChat").onclick=()=>{goto("chat");setTimeout(()=>$("chatInput").focus(),300);};
+
+/* chat */
+async function loadConversations(){
+  try{
+    const d=await api("/api/chat/conversations");
+    chatConvsCache=d.conversations||[];
+    renderConvList();
+  }catch(e){$("chatMsg").textContent=e.message;}
+}
+function renderConvList(){
+  const wrap=$("chatConvs");wrap.replaceChildren();
+  if(!chatConvsCache.length){
+    const e=document.createElement("div");e.className="muted small";
+    e.textContent="No saved conversations yet. Send a message below to start one.";
+    wrap.append(e);return;
+  }
+  for(const c of chatConvsCache.slice(0,8)){
+    const row=document.createElement("div");row.className="row";
+    const b=document.createElement("button");
+    b.className="conv-row"+(c.id===currentConvId?" active":"");
+    b.style.flex="1";
+    const t=document.createElement("span");t.className="grow";t.textContent=c.title||"Conversation";
+    const meta=document.createElement("span");meta.className="badge";meta.textContent=c.messageCount+" msgs · "+relTime(c.updatedAt);
+    b.append(t,meta);
+    b.onclick=()=>openConversation(c.id);
+    const del=document.createElement("button");del.className="danger small";del.textContent="Delete";
+    del.onclick=()=>{
+      let undone=false;row.classList.add("hidden");
+      toast("Deleted conversation.",()=>{undone=true;row.classList.remove("hidden");});
+      setTimeout(async()=>{
+        if(undone)return;
+        try{
+          await api("/api/chat/conversations/"+c.id,{method:"DELETE"});
+          if(currentConvId===c.id){currentConvId=null;$("chatMessages").replaceChildren();}
+          await loadConversations();
+        }catch(e){toast(e.message);row.classList.remove("hidden");}
+      },6600);
+    };
+    row.append(b,del);wrap.append(row);
+  }
+}
+function bubble(msg){
+  const b=document.createElement("div");
+  b.className="bubble "+(msg.role==="user"?"user":"assistant");
+  const body=document.createElement("div");body.textContent=msg.content;b.append(body);
+  if(msg.role==="assistant"&&msg.provider){
+    const meta=document.createElement("div");meta.className="b-meta";
+    let text=providerLabel(msg.provider)+" · "+(msg.model||"")+" · "+fmtMs(msg.latencyMs);
+    if(msg.router&&msg.router.reason)text+="\\n"+msg.router.reason;
+    const att=attemptsText(msg.attempts);
+    if(att)text+="\\n"+att;
+    meta.textContent=text;b.append(meta);
+  }
+  return b;
+}
+function renderMessages(messages){
+  const wrap=$("chatMessages");wrap.replaceChildren();
+  for(const m of messages||[])wrap.append(bubble(m));
+  if(wrap.lastChild)wrap.lastChild.scrollIntoView({block:"nearest"});
+}
+async function openConversation(id){
+  try{
+    const d=await api("/api/chat/conversations/"+id);
+    currentConvId=id;
+    $("chatProvider").value=d.conversation.provider||"auto";
+    $("chatAgent").value=d.conversation.agent||"General";
+    renderMessages(d.conversation.messages);
+    renderConvList();updateRouterPreview();
+  }catch(e){$("chatMsg").textContent=e.message;}
+}
+$("chatNew").onclick=()=>{
+  currentConvId=null;$("chatMessages").replaceChildren();
+  $("chatMsg").textContent="New conversation. Pick a provider and agent, then send.";
+  renderConvList();$("chatInput").focus();
+};
+let previewTimer=null;
+async function updateRouterPreview(){
+  try{
+    const d=await api("/api/router/preview",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({task:$("chatInput").value.trim()||"hello",provider:$("chatProvider").value})});
+    $("routerPreview").textContent=d.reason+" Chain: "+d.chain.map(providerLabel).join(" -> ");
+  }catch(e){/* preview is advisory; keep last text */}
+}
+$("chatInput").addEventListener("input",()=>{clearTimeout(previewTimer);previewTimer=setTimeout(updateRouterPreview,700);});
+$("chatProvider").addEventListener("change",updateRouterPreview);
+$("chatSend").onclick=async()=>{
+  const message=$("chatInput").value.trim();
+  if(!message){$("chatMsg").textContent="Write a message first.";return;}
+  const b=$("chatSend");b.disabled=true;b.innerHTML='<span class="spin"></span> Waiting for reply...';
+  $("chatMsg").textContent="";
+  const wrap=$("chatMessages");
+  wrap.append(bubble({role:"user",content:message}));
+  const typing=document.createElement("div");typing.className="bubble assistant";
+  typing.innerHTML='<span class="spin"></span> Thinking...';
+  wrap.append(typing);typing.scrollIntoView({block:"nearest"});
+  try{
+    const d=await api("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message,provider:$("chatProvider").value,agent:$("chatAgent").value,
+        fallback:$("chatFallback").checked,conversationId:currentConvId})});
+    currentConvId=d.conversation.id;
+    $("chatInput").value="";
+    renderMessages(d.conversation.messages);
+    $("chatMsg").textContent=d.router.reason+(attemptsText(d.attempts)?" "+attemptsText(d.attempts):"");
+    await loadConversations();loadRouter();
+  }catch(e){
+    typing.remove();
+    const att=e.data&&e.data.attempts?attemptsText(e.data.attempts):"";
+    $("chatMsg").className="message error";
+    $("chatMsg").textContent="No reply: "+e.message+(att?" "+att:"")+" Your message is still in the box below.";
+    setTimeout(()=>{$("chatMsg").className="message";},8000);
+    loadRouter();
+  }
+  b.disabled=false;b.textContent="Send message";
+};
+$("chatInput").addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&(e.metaKey||e.ctrlKey))$("chatSend").click();
+});
+
+/* router status + log */
+async function loadRouter(){
+  try{
+    const d=await api("/api/router/status");
+    const wrap=$("routerStatus");wrap.replaceChildren();
+    const head=document.createElement("div");head.className="prov-meta";
+    head.textContent=d.reason;wrap.append(head);
+    for(const r of d.ranked){
+      const row=document.createElement("div");row.className="rank-row";
+      const badge=document.createElement("span");
+      badge.className="badge "+(r.state==="working"?"working":r.state==="slow"||r.state==="untested"?"slow":r.configured?"failing":"");
+      badge.textContent=r.configured?r.state.replace("-"," "):"needs key";
+      const grow=document.createElement("div");grow.className="grow";
+      const name=document.createElement("div");name.style.fontWeight="600";name.textContent=r.label;
+      const why=document.createElement("div");why.className="prov-meta";why.style.marginTop="2px";
+      why.textContent=(r.configured?"Score "+r.score+" · ":"")+(r.why||[]).join(", ");
+      grow.append(name,why);row.append(badge,grow);wrap.append(row);
+    }
+    const log=await api("/api/router/log");
+    const lw=$("routerLog");lw.replaceChildren();
+    if(!log.log.length){lw.textContent="No routed calls yet. Send a chat message and the decision shows here.";return;}
+    for(const entry of log.log.slice(0,10)){
+      const item=document.createElement("div");item.style.borderTop="1px solid var(--border)";item.style.padding="10px 0";
+      const title=document.createElement("div");title.style.fontWeight="600";title.style.fontSize="14px";
+      title.textContent=(entry.ok?"Answered by "+providerLabel(entry.used):"All providers failed")+" · "+entry.kind+" · "+relTime(entry.at);
+      const detail=document.createElement("div");detail.className="prov-meta";
+      detail.textContent=entry.reason+(attemptsText(entry.attempts)?" "+attemptsText(entry.attempts):"")+(entry.error?" "+entry.error:"");
+      item.append(title,detail);lw.append(item);
+    }
+  }catch(e){$("routerStatus").textContent=e.message;}
+}
+$("routerRefresh").onclick=()=>{loadRouter();updateRouterPreview();toast("Router status refreshed.");};
+
+/* teams */
+function renderTeamSteps(){
+  const wrap=$("teamSteps");wrap.replaceChildren();
+  for(const role of AGENT_ROLES_UI){
+    const idx=teamStepOrder.indexOf(role);
+    const chip=document.createElement("button");
+    chip.className="chip"+(idx>=0?" on":"");
+    chip.innerHTML=(idx>=0?'<span class="ord">'+(idx+1)+"</span>":"")+esc(role);
+    chip.onclick=()=>{
+      if(idx>=0)teamStepOrder.splice(idx,1);else teamStepOrder.push(role);
+      renderTeamSteps();
+    };
+    wrap.append(chip);
+  }
+}
+function renderTeamRun(run,wrap){
+  wrap.replaceChildren();
+  if(run.error){
+    const e=document.createElement("div");e.className="prov-error";e.textContent=run.error;
+    if(run.failedStep) {const a=document.createElement("div");a.className="tiny";a.style.marginTop="6px";a.textContent=attemptsText(run.failedStep.attempts);e.append(a);}
+    wrap.append(e);
+  }
+  (run.outputs||[]).forEach((o,i)=>{
+    const section=document.createElement("section");section.className="card rise";
+    section.style.marginTop="12px";section.style.animationDelay=(i*50)+"ms";
+    const h=document.createElement("h3");
+    h.textContent=(i+1)+". "+o.agent+" · "+providerLabel(o.provider)+" · "+fmtMs(o.latencyMs);
+    const meta=document.createElement("div");meta.className="prov-meta";
+    meta.textContent=(o.routerReason||"")+(attemptsText(o.attempts)?" "+attemptsText(o.attempts):"");
+    const pre=document.createElement("pre");pre.textContent=o.output;
+    section.append(h,meta,pre);wrap.append(section);
+  });
+}
+async function loadTeamRuns(){
+  try{
+    const d=await api("/api/teams/runs");
+    const wrap=$("teamRuns");wrap.replaceChildren();
+    if(!d.runs.length){wrap.textContent="No pipeline runs yet.";return;}
+    for(const run of d.runs.slice(0,5)){
+      const item=document.createElement("div");item.style.borderTop="1px solid var(--border)";item.style.padding="10px 0";
+      const title=document.createElement("div");title.style.fontWeight="600";title.style.color="var(--text)";
+      title.textContent=run.steps.join(" -> ")+" · "+run.status+" · "+relTime(run.createdAt);
+      const detail=document.createElement("div");detail.className="prov-meta";detail.textContent=run.task;
+      item.append(title,detail);wrap.append(item);
+    }
+  }catch(e){$("teamRuns").textContent=e.message;}
+}
+$("teamRun").onclick=async()=>{
+  const task=$("teamTask").value.trim();
+  if(teamStepOrder.length<2){$("teamMsg").textContent="Pick at least 2 agents for the pipeline.";return;}
+  if(!task){$("teamMsg").textContent="Describe the task first.";return;}
+  const b=$("teamRun");b.disabled=true;b.innerHTML='<span class="spin"></span> Running '+teamStepOrder.length+' steps...';
+  $("teamMsg").textContent="Steps run one after another. Each can take a few seconds.";
+  $("teamResults").replaceChildren();
+  try{
+    const d=await api("/api/teams/run",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({task,steps:teamStepOrder,provider:$("teamProvider").value,fallback:$("teamFallback").checked})});
+    renderTeamRun(d.run,$("teamResults"));
+    $("teamMsg").textContent=d.run.status==="completed"
+      ?"Pipeline finished: "+d.run.outputs.map(o=>o.agent+" via "+providerLabel(o.provider)).join(" · ")
+      :"Pipeline stopped: "+(d.run.error||"a step failed");
+    toast(d.run.status==="completed"?"Pipeline finished.":"Pipeline failed at a step.");
+    loadTeamRuns();loadRouter();
+  }catch(e){$("teamMsg").textContent=e.message;}
+  b.disabled=false;b.textContent="Run pipeline";
+};
+
+/* compare */
+function renderCompareChips(){
+  const wrap=$("compareProviders");wrap.replaceChildren();
+  for(const p of providerCatalog){
+    const on=compareSelected.includes(p.id);
+    const chip=document.createElement("button");
+    chip.className="chip"+(on?" on":"");chip.textContent=p.label;
+    chip.onclick=()=>{
+      if(on)compareSelected=compareSelected.filter(id=>id!==p.id);
+      else{
+        if(compareSelected.length>=4){$("compareMsg").textContent="Compare is capped at 4 providers per run to protect free quotas.";return;}
+        compareSelected.push(p.id);
+      }
+      renderCompareChips();
+    };
+    wrap.append(chip);
+  }
+}
+async function loadCompareTally(){
+  try{
+    const d=await api("/api/compare/tally");
+    renderTally(d.tally);
+  }catch(e){/* tally is advisory */}
+}
+function renderTally(tally){
+  const entries=Object.entries(tally||{}).filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]);
+  $("compareTally").textContent=entries.length
+    ?"Compare wins so far: "+entries.map(([id,n])=>providerLabel(id)+" "+n).join(" · ")
+    :"No compare votes yet. Run a compare and vote for the best answer.";
+}
+let currentCompareRun=null;
+function renderCompare(run){
+  currentCompareRun=run;
+  const wrap=$("compareResults");wrap.replaceChildren();
+  const grid=document.createElement("div");grid.className="compare-grid";
+  for(const r of run.results){
+    const card=document.createElement("div");
+    card.className="compare-card"+(run.winner===r.provider?" winner":"");
+    const h=document.createElement("h3");h.textContent=r.label;
+    const meta=document.createElement("div");meta.className="prov-meta";
+    meta.textContent=r.model+(r.ok?" · answered in "+fmtMs(r.latencyMs):" · did not answer");
+    card.append(h,meta);
+    if(r.ok){
+      const pre=document.createElement("pre");pre.textContent=r.output;card.append(pre);
+      const vote=document.createElement("button");
+      vote.className=run.winner===r.provider?"":"secondary";
+      vote.style.marginTop="12px";vote.style.width="100%";
+      vote.textContent=run.winner===r.provider?"Your winner":"Vote winner";
+      vote.onclick=async()=>{
+        try{
+          const d=await api("/api/compare/"+run.id+"/vote",{method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({provider:r.provider})});
+          renderCompare(d.run);renderTally(d.tally);
+          toast("Vote saved: "+r.label+" wins this one.");
+        }catch(e){toast(e.message);}
+      };
+      card.append(vote);
+    }else{
+      const e=document.createElement("div");e.className="prov-error";e.textContent=r.error||"Provider failed.";
+      card.append(e);
+    }
+    grid.append(card);
+  }
+  wrap.append(grid);
+}
+$("compareRun").onclick=async()=>{
+  const prompt=$("comparePrompt").value.trim();
+  if(compareSelected.length<2){$("compareMsg").textContent="Pick at least 2 providers to compare.";return;}
+  if(!prompt){$("compareMsg").textContent="Write a prompt first.";return;}
+  const b=$("compareRun");b.disabled=true;b.innerHTML='<span class="spin"></span> Asking '+compareSelected.length+' providers...';
+  $("compareMsg").textContent="All providers answer at the same time. Slow ones can take a while.";
+  try{
+    const d=await api("/api/compare",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({prompt,providers:compareSelected})});
+    renderCompare(d.run);
+    const ok=d.run.results.filter(r=>r.ok).length;
+    $("compareMsg").textContent=ok+" of "+d.run.results.length+" providers answered. Vote for the best one.";
+    toast("Compare finished.");
+  }catch(e){$("compareMsg").textContent=e.message;}
+  b.disabled=false;b.textContent="Run compare";
+};
+
+/* memory */
+async function loadMemory(){
+  try{
+    const d=await api("/api/memory");
+    renderMemory(d.facts||[]);
+  }catch(e){$("memoryMsg").textContent=e.message;}
+}
+function renderMemory(facts){
+  $("memoryCount").textContent=facts.length+" fact"+(facts.length===1?"":"s");
+  const wrap=$("memoryList");wrap.replaceChildren();
+  if(!facts.length){
+    const e=document.createElement("div");e.className="muted small";
+    e.textContent="Nothing saved yet. Add a fact above and agents will use it automatically.";
+    wrap.append(e);return;
+  }
+  for(const fact of facts){
+    const row=document.createElement("div");row.className="fact-row";
+    const text=document.createElement("div");text.className="grow";text.textContent=fact.text;
+    const edit=document.createElement("button");edit.className="secondary small";edit.textContent="Edit";
+    edit.onclick=()=>{
+      const input=document.createElement("input");input.value=fact.text;input.maxLength=500;
+      input.style.flex="1";input.style.minWidth="0";
+      const save=document.createElement("button");save.className="small";save.textContent="Save";
+      const cancel=document.createElement("button");cancel.className="ghost small";cancel.textContent="Cancel";
+      row.replaceChildren(input,save,cancel);input.focus();
+      cancel.onclick=loadMemory;
+      save.onclick=async()=>{
+        try{
+          await api("/api/memory/"+fact.id,{method:"PATCH",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({text:input.value.trim()})});
+          toast("Fact updated.");loadMemory();
+        }catch(e){toast(e.message);}
+      };
+    };
+    const del=document.createElement("button");del.className="danger small";del.textContent="Delete";
+    del.onclick=()=>{
+      let undone=false;row.classList.add("hidden");
+      toast("Fact deleted.",()=>{undone=true;row.classList.remove("hidden");});
+      setTimeout(async()=>{
+        if(undone)return;
+        try{await api("/api/memory/"+fact.id,{method:"DELETE"});loadMemory();}
+        catch(e){toast(e.message);row.classList.remove("hidden");}
+      },6600);
+    };
+    row.append(text,edit,del);wrap.append(row);
+  }
+}
+$("memoryAdd").onclick=async()=>{
+  const text=$("memoryText").value.trim();
+  if(!text){$("memoryMsg").textContent="Write a fact first.";return;}
+  try{
+    await api("/api/memory",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});
+    $("memoryText").value="";$("memoryMsg").textContent="Saved. Agents will use it from now on.";
+    toast("Fact saved to memory.");loadMemory();
+  }catch(e){$("memoryMsg").textContent=e.message;}
+};
+$("memoryText").addEventListener("keydown",e=>{if(e.key==="Enter")$("memoryAdd").click();});
+$("memoryClear").onclick=async()=>{
+  try{
+    const d=await api("/api/memory/clear",{method:"POST"});
+    loadMemory();
+    if(d.cleared>0){
+      toast("Cleared "+d.cleared+" fact"+(d.cleared===1?"":"s")+" from memory.",async()=>{
+        try{await api("/api/memory/restore",{method:"POST"});loadMemory();toast("Memory restored.");}
+        catch(e){toast(e.message);}
+      });
+    }else toast("Memory was already empty.");
+  }catch(e){$("memoryMsg").textContent=e.message;}
+};
 
 </script></body></html>
 `;
@@ -1425,17 +1922,17 @@ async function callOpenAI(base, key, model, messages, extra={}, timeoutMs=60000,
 }
 async function callProvider(env, id, messages, options={}) {
   const timeoutMs=getProviderTimeout(id);
-  const maxTokens=options.test?256:1200;
+  const maxTokens=options.test?256:(options.maxTokens||1200);
   const provider=getProvider(id);if(!provider)throw new Error("Unknown provider.");
   if(id==="workers-ai"){
-    const result=await env.AI.run(provider.defaultModel,{messages, max_tokens:1200});
+    const result=await env.AI.run(provider.defaultModel,{messages, max_tokens:maxTokens});
     return result?.response||result?.result?.response||JSON.stringify(result);
   }
   const key=await readKey(env,id);if(!key)throw new Error(provider.label+" key is not configured.");
   if(id==="gemini"){
     const prompt=messages.map(m=>m.role.toUpperCase()+": "+m.content).join("\n\n");
     const model=getDefaultModel(id);
-    const r=await fetch(provider.endpoint+"/models/"+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:options.test?{temperature:0,maxOutputTokens:256,thinkingConfig:{thinkingLevel:"low"}}:{temperature:0.2,maxOutputTokens:1200}}),signal:AbortSignal.timeout(timeoutMs)});
+    const r=await fetch(provider.endpoint+"/models/"+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:options.test?{temperature:0,maxOutputTokens:256,thinkingConfig:{thinkingLevel:"low"}}:{temperature:0.2,maxOutputTokens:maxTokens}}),signal:AbortSignal.timeout(timeoutMs)});
     const d=await r.json().catch(()=>({}));if(!r.ok)throw providerError(r,"Gemini",d);
     const text=d?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("");
     if(!text)throw new Error("Gemini returned an empty or unsupported response.");
@@ -1456,7 +1953,7 @@ async function callProvider(env, id, messages, options={}) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.10.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.11.0"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(url.pathname.startsWith("/api/freebuff/runner/"))return handleFreebuffRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
@@ -1485,6 +1982,8 @@ async function handle(request, env) {
   if(!supplied||!await authorizeToken(supplied,env))return json({error:"Unauthorized."},401);
   const extrasResponse=await hubExtras.handle(request,env,url);
   if(extrasResponse)return extrasResponse;
+  const wave1Response=await hubWave1.handle(request,env,url);
+  if(wave1Response)return wave1Response;
   if(url.pathname==="/api/logout"&&request.method==="POST"){await deleteSession(supplied,env);return json({ok:true});}
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
     const storedJobs=await getCronJobs(env);
@@ -1655,7 +2154,7 @@ async function handle(request, env) {
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.10.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.11.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -1706,21 +2205,17 @@ async function handle(request, env) {
     const body=await request.json().catch(()=>null);const task=String(body?.task||"").trim();const provider=String(body?.provider||"workers-ai");
     if(!task||task.length>12000)return json({error:"Provide a task between 1 and 12,000 characters."},400);
     if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
-    const system="You are a specialist agent in a coordinated AI workflow. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done.";
+    const system="You are a specialist agent in a coordinated AI workflow. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done."+await hubWave1.memoryPrompt(env);
     let roles=DEFAULT_AGENTS;
     try{const rawCfg=await env.VAULT.get("agents:config");if(rawCfg){const parsed=JSON.parse(rawCfg);if(Array.isArray(parsed.agents)&&parsed.agents.length)roles=parsed.agents;}}catch{}
-    const configuredIds=[];
-    for(const p of getCredentialProviders())if(await env.VAULT.get("provider:"+p.id))configuredIds.push(p.id);
-    const order=getProviderOrder(provider,configuredIds);
-    if(!order.length)return json({error:"No configured providers are available."},400);
     const outputs=[];
     for(const agent of roles){
       const notes=outputs.length?"\n\nPrior agent notes:\n"+outputs.map(x=>x.agent+" ("+x.provider+"): "+x.output).join("\n\n"):"";
       const toolNote=agent.tools&&agent.tools.length?" Tools configured for this role: "+agent.tools.join(", ")+". Only claim tool results you actually received in the notes.":"";
       const messages=[{role:"system",content:system+" Your role ("+agent.role+"): "+agent.instruction+toolNote},{role:"user",content:task+notes}];
-      const agentOrder=agent.provider&&agent.provider!=="auto"&&getProvider(agent.provider)?[agent.provider,...order.filter(id=>id!==agent.provider)]:order;
-      const executed=await runWithFallback(agentOrder, id=>callProvider(env,id,messages));
-      outputs.push({agent:agent.role,provider:executed.provider,model:getDefaultModel(executed.provider),tools:agent.tools||[],output:executed.result});
+      const stepProvider=agent.provider&&agent.provider!=="auto"&&getProvider(agent.provider)?agent.provider:provider;
+      const executed=await hubWave1.callRouted(env,{provider:stepProvider,taskText:task,messages,fallback:true,kind:"agents:"+agent.role});
+      outputs.push({agent:agent.role,provider:executed.provider,model:getDefaultModel(executed.provider),tools:agent.tools||[],attempts:executed.attempts,routerReason:executed.router.reason,output:executed.result});
     }
     const providersUsed=[...new Set(outputs.map(x=>x.provider))];
     return json({provider:provider==="auto"?"auto":provider,providersUsed,model:providersUsed.length===1?getDefaultModel(providersUsed[0]):"multiple free providers",outputs,note:"Five sequential specialist passes; Auto may use different configured providers for different passes. Fallback occurs only for rate-limit, network or server failures; it does not switch after authentication/validation errors. This is not independent-model consensus."});
@@ -1728,14 +2223,9 @@ async function handle(request, env) {
   return json({error:"Not found."},404);
 }
 async function callJobModel(env,provider,messages){
-  if(provider==="auto"){
-    const configuredIds=[];for(const p of getCredentialProviders())if(await env.VAULT.get("provider:"+p.id))configuredIds.push(p.id);
-    const order=getProviderOrder("auto",configuredIds);
-    if(!order.length)throw new Error("No configured providers are available.");
-    const executed=await runWithFallback(order,id=>callProvider(env,id,messages));
-    return {provider:executed.provider,result:executed.result};
-  }
-  return {provider,result:await callProvider(env,provider,messages)};
+  const taskText=messages.filter(m=>m.role==="user").map(m=>m.content).join("\n").slice(0,2000);
+  const executed=await hubWave1.callRouted(env,{provider,taskText,messages,fallback:true,kind:"job"});
+  return {provider:executed.provider,result:executed.result,attempts:executed.attempts,router:executed.router};
 }
 const forge3dBridge = createForge3DBridge({
   readToken: readIntegrationToken,
@@ -1758,6 +2248,16 @@ const hubExtras = createHubExtras({
   integrationStatus,
   sendTelegramText,
   findTelegramPrivateChats
+});
+const hubWave1 = createHubWave1({
+  json,
+  PROVIDERS,
+  getProvider,
+  getDefaultModel,
+  callProvider,
+  recordActivity,
+  plainError,
+  DEFAULT_AGENTS
 });
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
@@ -1788,9 +2288,10 @@ async function runToolEnabledJob(env,job){
 async function executeCronJob(env,job,trigger="scheduled"){
   const startedAt=new Date().toISOString();
   try{
+    const memory=await hubWave1.memoryPrompt(env);
     const executed=job.useIntegrations
-      ? await runToolEnabledJob(env,job)
-      : await callJobModel(env,job.provider,[{role:"system",content:"You are a scheduled AI agent. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done. You cannot browse the web, use external connectors, change accounts, make purchases, or perform actions. Return a useful result for the task."},{role:"user",content:job.prompt}]);
+      ? await runToolEnabledJob(env,{...job,prompt:job.prompt+memory})
+      : await callJobModel(env,job.provider,[{role:"system",content:"You are a scheduled AI agent. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done. You cannot browse the web, use external connectors, change accounts, make purchases, or perform actions. Return a useful result for the task."+memory},{role:"user",content:job.prompt}]);
     const record={id:crypto.randomUUID(),jobId:job.id,trigger,startedAt,finishedAt:new Date().toISOString(),ok:true,provider:executed.provider,providersUsed:executed.providersUsed||[executed.provider],toolsUsed:executed.toolsUsed||[],model:getDefaultModel(executed.provider),output:String(executed.result).slice(0,12000)};
     await env.VAULT.put("cron:history:"+job.id+":"+Date.now()+":"+record.id,JSON.stringify(record),{expirationTtl:2592000});
     job.lastRunAt=record.finishedAt;job.lastStatus="success";job.updatedAt=record.finishedAt;
@@ -1926,7 +2427,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.10.0"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.11.0"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");

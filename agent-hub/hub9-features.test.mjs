@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const src = await readFile(new URL('./cloudflare-worker.js', import.meta.url), 'utf8');
-test('v1.10.0 wires hub-extras routes, health schedule, notify hooks', () => {
-  assert.match(src, /version:"1\.10\.0"/);
+test('v1.11.0 wires hub-extras routes, health schedule, notify hooks', () => {
+  assert.match(src, /version:"1\.11\.0"/);
   assert.match(src, /hubExtras\.handle\(request,env,url\)/);
   assert.match(src, /getUTCMinutes\(\)===7/);
   assert.match(src, /runProviderHealth/);
@@ -25,5 +25,5 @@ test('new UI sections present, zero password fields', () => {
 test('agents run uses saved config with per-agent provider', () => {
   assert.match(src, /agents:config/);
   assert.match(src, /DEFAULT_AGENTS/);
-  assert.match(src, /agentOrder/);
+  assert.match(src, /stepProvider/);
 });
