@@ -19,9 +19,9 @@ A Minecraft Bedrock add-on for phones and tablets. Spend XP levels to spin three
 3. **Command**: `/scriptevent slot:open`.
 
 ## What happens when you join
-- The **Slot Ticket** goes in your first hotbar slot. If that slot holds something, it goes in the next empty slot.
+- The **Slot Ticket** always goes in your first hotbar slot. If that slot holds an item, the item moves to the next free slot. If every slot is full, the item drops at your feet.
+- Two chat lines show: one says the Slot Ticket is in hotbar slot 1, the other says how many items the pool holds.
 - A title says **Tap and hold it, then tap Use**.
-- One chat line says how many items the pool holds.
 
 ## If nothing happens
 1. Check both packs are turned on in that world: **Slot Machine** in Behaviour Packs, **Slot Machine Resources** in Resource Packs.
