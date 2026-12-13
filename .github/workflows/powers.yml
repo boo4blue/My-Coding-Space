@@ -1,0 +1,62 @@
+name: Build Minecraft power add-ons
+
+# Builds the fixed superpower pack, downloads the Air pack, and attaches both
+# to the minecraft-powers-v1.0.0 release so each one has a single tap link.
+on:
+  push:
+    paths:
+      - 'addons/minecraft-powers/**'
+      - '.github/workflows/powers.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pack the fixed superpower add-on
+        working-directory: addons/minecraft-powers/source
+        run: zip -r -X "$GITHUB_WORKSPACE/Type_Any_Superpower_fixed.mcaddon" Superpowers_BP
+
+      - name: Download the Air pack and check it
+        run: |
+          curl -fL --retry 3 -o cmdcorp_Air-v3.0.1.mcpack \
+            https://github.com/cmdcorp6534/MCBE-Air/releases/download/v3.0.1/cmdcorp_Air-v3.0.1.mcpack
+          echo "0caf06e6751b8677a9870514e8bd00edef11ed0fc7b52613a75d2c8eca71915a  cmdcorp_Air-v3.0.1.mcpack" | sha256sum -c -
+
+      - name: Check both files
+        run: |
+          unzip -tq Type_Any_Superpower_fixed.mcaddon
+          unzip -tq cmdcorp_Air-v3.0.1.mcpack
+          ls -l Type_Any_Superpower_fixed.mcaddon cmdcorp_Air-v3.0.1.mcpack
+
+      - name: Create the release if it is missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view minecraft-powers-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create minecraft-powers-v1.0.0 \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Minecraft power add-ons v1.0.0" \
+              --notes "Two Minecraft Bedrock power add-ons for a phone.
+
+**Download**
+- `Type_Any_Superpower_fixed.mcaddon` - 28 powers. Type `!power list` in chat.
+- `cmdcorp_Air-v3.0.1.mcpack` - flight helper. Use `/cmdcorp_air:airstick`.
+
+Tap a file, choose Minecraft, then accept the import. Turn the pack on in **Behaviour Packs** in your world settings.
+
+Works with Bedrock 1.21.90 and newer. The superpower pack is rebuilt by `.github/workflows/powers.yml` from `addons/minecraft-powers/source/`. The Air pack is downloaded from its author's GitHub release."
+
+      - name: Attach both files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload minecraft-powers-v1.0.0 \
+            Type_Any_Superpower_fixed.mcaddon cmdcorp_Air-v3.0.1.mcpack \
+            --clobber --repo "$GITHUB_REPOSITORY"
