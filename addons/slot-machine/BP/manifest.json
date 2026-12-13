@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Slot Machine",
+    "description": "Spend XP levels to spin for random items.",
+    "uuid": "d7d17b2c-6a02-415d-b317-5d54fa53ee06",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 90]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "cc62b052-9de6-4b3a-aec9-0124865b72b8",
+      "version": [1, 0, 0]
+    },
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "86ab510e-6f57-40da-a6c8-381989235444",
+      "version": [1, 0, 0],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server", "version": "2.0.0" },
+    { "module_name": "@minecraft/server-ui", "version": "2.0.0" },
+    { "uuid": "4755958c-4e8f-4027-9d1e-f92269e6dca9", "version": [1, 0, 0] }
+  ]
+}

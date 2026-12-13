@@ -1,0 +1,42 @@
+name: Build slot machine add-on
+
+# Builds slot-machine.mcaddon from the two packs and attaches it to the release.
+on:
+  push:
+    paths:
+      - 'addons/slot-machine/BP/**'
+      - 'addons/slot-machine/RP/**'
+      - 'addons/slot-machine/tools/**'
+      - '.github/workflows/addon.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Draw the pictures
+        working-directory: addons/slot-machine
+        run: node tools/make-art.mjs
+
+      - name: Pack the two folders
+        working-directory: addons/slot-machine
+        run: zip -r -X "$GITHUB_WORKSPACE/slot-machine.mcaddon" BP RP
+
+      - name: Show the package
+        run: |
+          ls -l slot-machine.mcaddon
+          unzip -l slot-machine.mcaddon | head -20
+
+      - name: Attach the file to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload slot-machine-v1.0.0 slot-machine.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
