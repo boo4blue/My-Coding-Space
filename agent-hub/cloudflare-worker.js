@@ -4,11 +4,12 @@ import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIn
 import { createForge3DBridge } from "./forge3d-bridge.mjs";
 import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
-import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile, sendTelegramText, findTelegramPrivateChats } from "./telegram-storage.mjs";
+import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile, sendTelegramText, findTelegramPrivateChats, uploadTelegramBytes } from "./telegram-storage.mjs";
 import { createHubExtras, DEFAULT_AGENTS } from "./hub-extras.mjs";
 import { createHubWave1 } from "./hub-wave1.mjs";
 import { createHubWave2, isRotatable, summarizeUsage } from "./hub-wave2.mjs";
 import { createHubWave3, SERVICE_WORKER_JS } from "./hub-wave3.mjs";
+import { createHubWave4 } from "./hub-wave4.mjs";
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
@@ -621,11 +622,101 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <p class="muted small" style="margin-top:0;line-height:1.5">Files stored in your private Telegram channel. Downloads stream through the bot — Telegram limits bot downloads to 20 MB, so bigger files stay stored but cannot download this way.</p>
 <label for="vaultSearch" style="margin-top:0">Search files</label>
 <div class="row"><input id="vaultSearch" placeholder="Type part of a filename…" style="flex:1;min-width:0"><button id="vaultSearchBtn" class="secondary">Search</button></div>
-<label for="vaultUpload">Upload a file to the vault (max 50 MB)</label>
+<label for="vaultUpload">Upload a file to the vault (max 50 MB; bigger files use Big files below)</label>
 <div class="row"><input id="vaultUpload" type="file" style="flex:1;min-width:0"><button id="vaultUploadBtn" class="secondary">Upload</button></div>
+<progress id="vaultProgress" class="hidden" max="100" value="0" style="width:100%;margin-top:12px"></progress>
 <div id="vaultMsg" class="message" role="status"></div>
 <div id="vaultFiles" style="margin-top:8px"></div>
 </div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Organize &amp; share</h2><span class="badge">Wave 4</span></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Folders, tags and favorites live on top of your vault index — the files themselves stay in Telegram. Share links are signed, expire on time, and can be revoked; anyone with the link can download that one file until it expires, so treat it like a key.</p>
+<label for="w4FolderName" style="margin-top:0">New folder</label>
+<div class="row"><input id="w4FolderName" maxlength="60" placeholder="e.g. Photos" style="flex:1;min-width:0"><button id="w4FolderCreate" class="secondary">Create folder</button></div>
+<label for="w4Filter">Show</label>
+<select id="w4Filter"><option value="">All files</option><option value="fav">Favorites only</option></select>
+<div id="w4Msg" class="message" role="status"></div>
+<div id="w4Files" style="margin-top:8px"></div>
+</div>
+<details class="card section" id="w4SharesCard">
+<summary><span>Share links</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Create a link from a file above. Files over 20 MB cannot be shared this way — Telegram's bot download limit — split those with Big files. Revoking can take up to about a minute to reach every edge location.</p>
+<div id="w4Shares"></div>
+</details>
+<details class="card section" id="bigFilesCard">
+<summary><span>Big files — split &amp; rejoin</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Files too big for one Telegram upload are split into chunks of at most 19 MB (so every chunk stays under the 20 MB bot download limit), each stored with a SHA-256 in a manifest. Downloading rejoins the chunks and verifies every hash before serving. One upload is capped at 100 MB — that is the Worker's memory limit, stated plainly. Deleting a manifest does not delete the chunks in Telegram.</p>
+<label for="bigFileInput" style="margin-top:0">Big file (up to 100 MB)</label>
+<div class="row"><input id="bigFileInput" type="file" style="flex:1;min-width:0"><button id="bigFileUpload" class="secondary">Split &amp; store</button></div>
+<progress id="bigProgress" class="hidden" max="100" value="0" style="width:100%;margin-top:12px"></progress>
+<div id="bigMsg" class="message" role="status"></div>
+<div id="bigList" style="margin-top:8px"></div>
+</details>
+</div>
+<div class="section">
+<div class="section-head"><h2>Media studio</h2><span class="badge">Workers AI free lane</span></div>
+<details class="card" id="imgGenCard">
+<summary><span>Image generation</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">FLUX.1 schnell on Workers AI (free daily neurons, shared with chat). If that lane is down, a keyless Pollinations fallback is used and labeled. No key needed. Results save to the vault under Generated images.</p>
+<label for="imgPrompt" style="margin-top:0">Describe the image</label>
+<textarea id="imgPrompt" maxlength="1000" placeholder="e.g. a blue onion mascot with twin tails, sticker style"></textarea>
+<button id="imgGenBtn" class="bigbtn" style="margin-top:12px">Generate image</button>
+<div id="imgMsg" class="message" role="status"></div>
+<img id="imgResult" class="hidden" alt="Generated image" style="width:100%;border-radius:12px;margin-top:12px">
+</details>
+<details class="card section" id="imgEditCard">
+<summary><span>Image edit</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Real edits in your browser: resize/upscale (smooth interpolation — not AI super-resolution), remove a uniform background (best on white/plain backdrops), brightness/contrast/sharpen cleanup. AI background removal is not in the free lane, so it is not faked here.</p>
+<label for="editInput" style="margin-top:0">Image to edit</label>
+<input id="editInput" type="file" accept="image/*">
+<canvas id="editCanvas" style="width:100%;border-radius:12px;margin-top:12px;background:repeating-conic-gradient(var(--surface3) 0% 25%,var(--surface2) 0% 50%) 0 0/24px 24px"></canvas>
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="editBg" class="secondary">Remove uniform background</button>
+<button id="editUp" class="secondary">Upscale 2x</button>
+<button id="editClean" class="secondary">Cleanup enhance</button>
+<button id="editReset" class="secondary">Reset</button>
+</div>
+<div class="row" style="margin-top:12px">
+<button id="editSave" style="flex:1">Save edited to vault</button>
+<button id="editDownload" class="secondary">Download PNG</button>
+</div>
+<div id="editMsg" class="message" role="status"></div>
+</details>
+<details class="card section" id="ttsCard">
+<summary><span>Text to speech</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">MeloTTS on Workers AI. Play it here or save it as a voice note in the vault.</p>
+<label for="ttsText" style="margin-top:0">Text to speak (up to 1000 characters)</label>
+<textarea id="ttsText" maxlength="1000" placeholder="Type something to hear it spoken"></textarea>
+<div class="row" style="margin-top:12px"><button id="ttsBtn" style="flex:1">Speak</button><button id="ttsSaveBtn" class="secondary">Speak &amp; save to vault</button></div>
+<audio id="ttsAudio" controls class="hidden" style="width:100%;margin-top:12px"></audio>
+<div id="ttsMsg" class="message" role="status"></div>
+</details>
+<details class="card section" id="transcribeCard">
+<summary><span>Transcribe audio</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Whisper large-v3-turbo on Workers AI. Audio up to 20 MB.</p>
+<label for="transcribeInput" style="margin-top:0">Audio file</label>
+<div class="row"><input id="transcribeInput" type="file" accept="audio/*" style="flex:1;min-width:0"><button id="transcribeBtn" class="secondary">Transcribe</button></div>
+<pre id="transcribeOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:14px;margin-top:12px"></pre>
+<div id="transcribeMsg" class="message" role="status"></div>
+</details>
+<details class="card section" id="ocrCard">
+<summary><span>OCR — photo to text</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">A vision model reads the text (Workers AI, or your saved Gemini/Groq free key if connected). Great on clear print; handwriting and tiny text can be misread — check before trusting. Images up to 10 MB.</p>
+<label for="ocrInput" style="margin-top:0">Photo or screenshot</label>
+<div class="row"><input id="ocrInput" type="file" accept="image/*" style="flex:1;min-width:0"><button id="ocrBtn" class="secondary">Read text</button></div>
+<pre id="ocrOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:14px;margin-top:12px"></pre>
+<div id="ocrMsg" class="message" role="status"></div>
+</details>
+<details class="card section" id="voiceCard">
+<summary><span>Voice chat — talk to the hub</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Tap, speak, tap again to send. Your browser will ask for microphone permission — nothing records until you allow it, and the recording goes only to this hub for transcription. The reply is spoken back.</p>
+<button id="voiceBtn" class="bigbtn">Start recording</button>
+<div id="voiceMsg" class="message" role="status"></div>
+<div id="voiceLog" style="margin-top:8px"></div>
+<audio id="voiceAudio" controls class="hidden" style="width:100%;margin-top:12px"></audio>
+</details>
 </div>
 <div class="section">
 <div class="section-head"><h2>Private data analysis</h2><span class="badge" id="analysisBadge">DuckDB</span></div>
@@ -1447,12 +1538,11 @@ $("vaultUploadBtn").onclick=async()=>{
   const b=$("vaultUploadBtn");b.disabled=true;b.textContent="Uploading…";
   try{
     const form=new FormData();form.append("file",file,file.name);
-    const r=await fetch("/api/telegram/files",{method:"POST",headers:auth(),body:form});
-    const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(d.error||"Upload failed");
+    await xhrUpload("/api/vault/upload",form,$("vaultProgress"));
     $("vaultMsg").textContent="Stored "+file.name+" in the vault.";input.value="";
-    toast("File stored in vault.");await loadVaultFiles();await loadOverview();
+    toast("File stored in vault.");await loadVaultFiles();if(typeof loadWave4==="function")loadWave4();await loadOverview();
   }catch(e){$("vaultMsg").textContent=e.message;}
+  $("vaultProgress").classList.add("hidden");
   b.disabled=false;b.textContent="Upload";
 };
 async function loadAnalysisJobs(){
@@ -1619,7 +1709,7 @@ function renderExtras(){
       ?"Free usage: "+(fb.meter.hoursLeft!=null?"about "+fb.meter.hoursLeft+"h left":"")+(fb.meter.raw?(fb.meter.hoursLeft!=null?" · ":"")+fb.meter.raw+" used":"")+" (checked "+relTime(fb.meter.at)+")"
       :"Free usage: not reported yet — shows after the next task runs.";
   }
-  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();if(typeof loadWave3==="function")loadWave3();
+  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();if(typeof loadWave3==="function")loadWave3();if(typeof loadWave4==="function")loadWave4();
 }
 $("fbQueue").onclick=async()=>{
   const title=$("fbTitle").value.trim(),prompt=$("fbPrompt").value.trim(),model=$("fbModel").value;
@@ -2807,6 +2897,354 @@ $("quietFlush").onclick=async()=>{
   }catch(e){$("quietMsg").textContent=e.message;}
 };
 
+/* ---- wave 4 UI (v1.14.0): vault organize/share, big files, media studio, voice ---- */
+let wave4Data=null;
+function w4El(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function w4Item(){const d=document.createElement("div");d.style.borderTop="1px solid var(--border)";d.style.padding="12px 0";return d;}
+function xhrUpload(path,form,progressEl){
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open("POST",path);
+    xhr.setRequestHeader("Authorization","Bearer "+token);
+    xhr.upload.onprogress=e=>{
+      if(progressEl&&e.lengthComputable){progressEl.classList.remove("hidden");progressEl.value=Math.round(e.loaded/e.total*100);}
+    };
+    xhr.onload=()=>{
+      let d={};try{d=JSON.parse(xhr.responseText);}catch(err){}
+      if(xhr.status>=200&&xhr.status<300)resolve(d);
+      else reject(new Error(d.error||("Upload failed ("+xhr.status+")")));
+    };
+    xhr.onerror=()=>reject(new Error("Upload failed — connection dropped. The file was not stored."));
+    xhr.send(form);
+  });
+}
+async function loadWave4(){
+  try{
+    const filter=$("w4Filter").value;
+    const q=filter==="fav"?"?fav=1":filter?"?folder="+encodeURIComponent(filter):"";
+    const d=await api("/api/vault/files"+q);
+    wave4Data=d;
+    const sel=$("w4Filter");const keep=sel.value;
+    sel.replaceChildren();
+    sel.add(new Option("All files",""));
+    sel.add(new Option("Favorites only","fav"));
+    for(const f of d.folders)sel.add(new Option("Folder: "+f,f));
+    sel.value=keep;
+    const wrap=$("w4Files");wrap.replaceChildren();
+    if(!d.files.length)wrap.append(w4El("div","muted small","No files here yet. Upload one above, then organize it."));
+    for(const f of d.files){
+      const item=w4Item();
+      const head=w4El("div","row");
+      const name=w4El("span","",f.filename);
+      name.style.fontWeight="600";name.style.flex="1";name.style.minWidth="0";name.style.overflowWrap="anywhere";
+      const fav=w4El("button","secondary small",f.fav?"Favorited":"Favorite");
+      fav.onclick=async()=>{await api("/api/vault/meta",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileId:f.id,fav:!f.fav})});toast(f.fav?"Removed from favorites.":"Added to favorites.");loadWave4();};
+      head.append(name,fav);item.append(head);
+      const meta=w4El("div","prov-meta",fmtBytes(f.size)+" · "+relTime(f.uploadedAt)+(f.folder?" · "+f.folder:"")+(f.tags.length?" · tags: "+f.tags.join(", "):""));
+      item.append(meta);
+      const row=w4El("div","row");row.style.marginTop="8px";row.style.flexWrap="wrap";
+      const folderSel=document.createElement("select");folderSel.style.flex="1";folderSel.style.minWidth="120px";
+      folderSel.add(new Option("No folder",""));
+      for(const fo of d.folders)folderSel.add(new Option(fo,fo));
+      folderSel.value=f.folder||"";
+      folderSel.onchange=async()=>{await api("/api/vault/meta",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileId:f.id,folder:folderSel.value||null})});toast("Moved to "+(folderSel.value||"no folder")+".");loadWave4();};
+      const tagInput=document.createElement("input");
+      tagInput.placeholder="tags, comma separated";tagInput.value=f.tags.join(", ");
+      tagInput.style.flex="1";tagInput.style.minWidth="140px";
+      const tagBtn=w4El("button","secondary small","Save tags");
+      tagBtn.onclick=async()=>{await api("/api/vault/meta",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileId:f.id,tags:tagInput.value})});toast("Tags saved.");loadWave4();};
+      const shareBtn=w4El("button","secondary small","Share link");
+      if(f.size>20*1024*1024){shareBtn.disabled=true;shareBtn.title="Over Telegram's 20 MB bot download limit";}
+      shareBtn.onclick=()=>w4Share(f);
+      row.append(folderSel,tagInput,tagBtn,shareBtn);
+      item.append(row);
+      wrap.append(item);
+    }
+    await loadWave4Shares();
+    await loadBigFiles();
+  }catch(e){$("w4Msg").textContent=e.message;}
+}
+function w4Share(f){
+  sheet("Share "+f.filename,panel=>{
+    panel.append(w4El("p","muted small","Anyone with this link can download this one file until it expires. You can revoke it any time from Share links."));
+    const label=w4El("label","","Link expires in");
+    const sel=document.createElement("select");
+    sel.add(new Option("1 hour","60"));
+    sel.add(new Option("1 day","1440"));
+    sel.add(new Option("7 days","10080"));
+    sel.add(new Option("30 days","43200"));
+    sel.value="1440";
+    const btn=w4El("button","bigbtn","Create share link");btn.style.marginTop="16px";
+    const out=document.createElement("input");out.readOnly=true;out.className="hidden";out.style.marginTop="12px";
+    const msg=w4El("div","message");
+    btn.onclick=async()=>{
+      btn.disabled=true;btn.textContent="Creating…";
+      try{
+        const d=await api("/api/vault/share",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileId:f.id,ttlMinutes:Number(sel.value)})});
+        out.value=d.url;out.classList.remove("hidden");out.select();
+        msg.textContent="Expires "+new Date(d.expiresAt).toLocaleString()+". Copy it now — it is shown once here (revoke it any time below).";
+        if(navigator.clipboard&&navigator.clipboard.writeText){try{await navigator.clipboard.writeText(d.url);msg.textContent+=" Copied to clipboard.";}catch(e){}}
+        loadWave4Shares();
+      }catch(e){msg.textContent=e.message;}
+      btn.disabled=false;btn.textContent="Create share link";
+    };
+    panel.append(label,sel,btn,out,msg);
+  });
+}
+async function loadWave4Shares(){
+  try{
+    const d=await api("/api/vault/share");
+    const wrap=$("w4Shares");wrap.replaceChildren();
+    if(!d.shares.length){wrap.append(w4El("div","muted small","No share links yet."));return;}
+    for(const s of d.shares){
+      const item=w4Item();
+      const head=w4El("div","row");
+      const name=w4El("span","",s.filename);
+      name.style.fontWeight="600";name.style.flex="1";name.style.minWidth="0";name.style.overflowWrap="anywhere";
+      const badge=w4El("span","badge "+(s.state==="active"?"working":"failing"),s.state);
+      head.append(name,badge);item.append(head);
+      item.append(w4El("div","prov-meta",fmtBytes(s.size)+" · "+s.downloads+" download(s) · expires "+new Date(s.exp).toLocaleString()));
+      if(s.state==="active"){
+        const row=w4El("div","row");row.style.marginTop="8px";
+        const revoke=w4El("button","danger small","Revoke link");
+        revoke.onclick=async()=>{
+          await api("/api/vault/share/"+s.id,{method:"DELETE"});
+          toast("Share link revoked.",async()=>{
+            await api("/api/vault/share/"+s.id+"/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+            toast("Share link restored.");loadWave4Shares();
+          });
+          loadWave4Shares();
+        };
+        row.append(revoke);item.append(row);
+      }
+      wrap.append(item);
+    }
+  }catch(e){$("w4Msg").textContent=e.message;}
+}
+$("w4FolderCreate").onclick=async()=>{
+  const name=$("w4FolderName").value.trim();
+  if(!name){$("w4Msg").textContent="Name the folder first.";return;}
+  try{
+    await api("/api/vault/meta",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"create-folder",name})});
+    $("w4FolderName").value="";toast("Folder created.");loadWave4();
+  }catch(e){$("w4Msg").textContent=e.message;}
+};
+$("w4Filter").onchange=loadWave4;
+async function loadBigFiles(){
+  try{
+    const d=await api("/api/bigfiles");
+    const wrap=$("bigList");wrap.replaceChildren();
+    if(!d.bigfiles.length){wrap.append(w4El("div","muted small","No big files stored yet."));return;}
+    for(const m of d.bigfiles){
+      const item=w4Item();
+      const head=w4El("div","row");
+      const name=w4El("span","",m.filename);
+      name.style.fontWeight="600";name.style.flex="1";name.style.minWidth="0";name.style.overflowWrap="anywhere";
+      const dl=w4El("button","secondary small","Download rejoined");
+      dl.onclick=async()=>{
+        dl.disabled=true;dl.textContent="Rejoining…";
+        try{
+          const r=await fetch("/api/bigfiles/"+m.id+"/download",{headers:auth()});
+          if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.error||"Download failed");}
+          const blob=await r.blob();const a=document.createElement("a");
+          a.href=URL.createObjectURL(blob);a.download=m.filename;a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+          toast("Downloaded "+m.filename+" (hash verified).");
+        }catch(e){toast(e.message);}
+        dl.disabled=false;dl.textContent="Download rejoined";
+      };
+      head.append(name,dl);item.append(head);
+      item.append(w4El("div","prov-meta",fmtBytes(m.size)+" · "+m.chunkCount+" chunks · sha256 "+m.sha256.slice(0,16)+"… · "+relTime(m.createdAt)));
+      const row=w4El("div","row");row.style.marginTop="8px";
+      const del=w4El("button","danger small","Delete manifest");
+      del.onclick=async()=>{
+        const d2=await api("/api/bigfiles/"+m.id,{method:"DELETE"});
+        toast("Manifest deleted. Chunks stay in Telegram.",async()=>{
+          await api("/api/bigfiles/"+m.id+"/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({manifest:d2.manifest})});
+          toast("Manifest restored.");loadBigFiles();
+        });
+        loadBigFiles();
+      };
+      row.append(del);item.append(row);
+      wrap.append(item);
+    }
+  }catch(e){$("bigMsg").textContent=e.message;}
+}
+$("bigFileUpload").onclick=async()=>{
+  const input=$("bigFileInput");const file=input.files&&input.files[0];
+  if(!file){$("bigMsg").textContent="Choose a file first.";return;}
+  if(file.size>100*1024*1024){$("bigMsg").textContent="One upload is capped at 100 MB (Worker memory). Split it on your device first for anything bigger.";return;}
+  const b=$("bigFileUpload");b.disabled=true;b.textContent="Splitting & storing…";
+  const form=new FormData();form.append("file",file,file.name);
+  try{
+    const d=await xhrUpload("/api/bigfiles",form,$("bigProgress"));
+    $("bigMsg").textContent="Stored "+d.manifest.filename+" as "+d.manifest.chunks.length+" chunks. SHA-256 "+d.manifest.sha256.slice(0,16)+"…";
+    input.value="";toast("Big file stored.");loadBigFiles();loadWave4();
+  }catch(e){$("bigMsg").textContent=e.message;}
+  $("bigProgress").classList.add("hidden");
+  b.disabled=false;b.textContent="Split & store";
+};
+$("imgGenBtn").onclick=async()=>{
+  const prompt=$("imgPrompt").value.trim();
+  if(!prompt){$("imgMsg").textContent="Describe the image first.";return;}
+  const b=$("imgGenBtn");b.disabled=true;b.textContent="Generating…";
+  try{
+    const d=await api("/api/media/image",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt})});
+    const img=$("imgResult");
+    img.src="data:"+d.mimeType+";base64,"+d.imageBase64;
+    img.classList.remove("hidden");
+    $("imgMsg").textContent="Generated with "+d.source+" ("+d.model+"), "+fmtBytes(d.size)+(d.file?", saved to vault as "+d.file.filename:"")+".";
+    loadWave4();
+  }catch(e){$("imgMsg").textContent=e.message;}
+  b.disabled=false;b.textContent="Generate image";
+};
+/* image edit: real canvas ops */
+let editOriginal=null;
+function editDraw(img){
+  const canvas=$("editCanvas");
+  canvas.width=img.naturalWidth||img.width;canvas.height=img.naturalHeight||img.height;
+  canvas.getContext("2d").drawImage(img,0,0);
+}
+$("editInput").onchange=()=>{
+  const file=$("editInput").files&&$("editInput").files[0];
+  if(!file)return;
+  const img=new Image();
+  img.onload=()=>{editOriginal=img;editDraw(img);$("editMsg").textContent="Loaded "+file.name+" ("+img.naturalWidth+"x"+img.naturalHeight+"). Pick an edit.";};
+  img.onerror=()=>{$("editMsg").textContent="That image could not be loaded in this browser.";};
+  img.src=URL.createObjectURL(file);
+};
+$("editReset").onclick=()=>{if(editOriginal){editDraw(editOriginal);$("editMsg").textContent="Back to the original.";}};
+$("editUp").onclick=()=>{
+  const canvas=$("editCanvas");
+  if(!canvas.width){$("editMsg").textContent="Load an image first.";return;}
+  const copy=document.createElement("canvas");copy.width=canvas.width;copy.height=canvas.height;
+  copy.getContext("2d").drawImage(canvas,0,0);
+  canvas.width=Math.min(4096,copy.width*2);canvas.height=Math.round(copy.height*canvas.width/copy.width);
+  const ctx=canvas.getContext("2d");ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
+  ctx.drawImage(copy,0,0,canvas.width,canvas.height);
+  $("editMsg").textContent="Upscaled to "+canvas.width+"x"+canvas.height+" (smooth interpolation, not AI).";
+};
+$("editBg").onclick=()=>{
+  const canvas=$("editCanvas");
+  if(!canvas.width){$("editMsg").textContent="Load an image first.";return;}
+  const ctx=canvas.getContext("2d");
+  const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const px=data.data,w=canvas.width,h=canvas.height;
+  const corners=[[0,0],[w-1,0],[0,h-1],[w-1,h-1]];
+  let r=0,g=0,b=0;
+  for(const c of corners){const i=(c[1]*w+c[0])*4;r+=px[i];g+=px[i+1];b+=px[i+2];}
+  r/=4;g/=4;b/=4;
+  let removed=0;
+  for(let i=0;i<px.length;i+=4){
+    const dist=Math.sqrt((px[i]-r)*(px[i]-r)+(px[i+1]-g)*(px[i+1]-g)+(px[i+2]-b)*(px[i+2]-b));
+    if(dist<42){px[i+3]=0;removed++;}
+    else if(dist<80){px[i+3]=Math.round(px[i+3]*(dist-42)/38);}
+  }
+  ctx.putImageData(data,0,0);
+  $("editMsg").textContent="Removed the uniform background ("+Math.round(removed/(w*h)*100)+"% of pixels). Busy backgrounds need AI removal, which is not in the free lane.";
+};
+$("editClean").onclick=()=>{
+  const canvas=$("editCanvas");
+  if(!canvas.width){$("editMsg").textContent="Load an image first.";return;}
+  const copy=document.createElement("canvas");copy.width=canvas.width;copy.height=canvas.height;
+  const cctx=copy.getContext("2d");
+  cctx.filter="brightness(1.06) contrast(1.12) saturate(1.08)";
+  cctx.drawImage(canvas,0,0);
+  const ctx=canvas.getContext("2d");ctx.drawImage(copy,0,0);
+  $("editMsg").textContent="Cleanup enhance applied (brightness/contrast/saturation).";
+};
+function editPngBase64(){
+  return $("editCanvas").toDataURL("image/png").split(",")[1];
+}
+$("editSave").onclick=async()=>{
+  if(!$("editCanvas").width){$("editMsg").textContent="Load and edit an image first.";return;}
+  try{
+    const d=await api("/api/media/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({base64:editPngBase64(),filename:"hub-edited-"+Date.now()+".png"})});
+    $("editMsg").textContent="Saved to vault as "+d.file.filename+".";
+    toast("Edited image saved.");loadWave4();
+  }catch(e){$("editMsg").textContent=e.message;}
+};
+$("editDownload").onclick=()=>{
+  if(!$("editCanvas").width){$("editMsg").textContent="Load and edit an image first.";return;}
+  const a=document.createElement("a");a.href=$("editCanvas").toDataURL("image/png");a.download="hub-edited.png";a.click();
+};
+async function runTts(save){
+  const text=$("ttsText").value.trim();
+  if(!text){$("ttsMsg").textContent="Type something to speak first.";return;}
+  $("ttsMsg").textContent="Speaking…";
+  try{
+    const d=await api("/api/media/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,save})});
+    const audio=$("ttsAudio");
+    audio.src="data:"+d.mimeType+";base64,"+d.audioBase64;
+    audio.classList.remove("hidden");
+    audio.play().catch(()=>{});
+    $("ttsMsg").textContent="Spoken with "+d.model+", "+fmtBytes(d.size)+(d.file?", saved to vault as "+d.file.filename:"")+".";
+    if(d.file)loadWave4();
+  }catch(e){$("ttsMsg").textContent=e.message;}
+}
+$("ttsBtn").onclick=()=>runTts(false);
+$("ttsSaveBtn").onclick=()=>runTts(true);
+async function runFileTool(inputId,btnId,path,outId,msgId,busyLabel){
+  const input=$(inputId);const file=input.files&&input.files[0];
+  if(!file){$(msgId).textContent="Choose a file first.";return;}
+  const b=$(btnId);b.disabled=true;const old=b.textContent;b.textContent=busyLabel;
+  try{
+    const form=new FormData();form.append("file",file,file.name);
+    const r=await fetch(path,{method:"POST",headers:auth(),body:form});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.error||"Request failed");
+    const out=$(outId);out.textContent=d.text||"(no text)";out.classList.remove("hidden");
+    $(msgId).textContent="Done with "+d.model+(d.note?". "+d.note:"");
+  }catch(e){$(msgId).textContent=e.message;}
+  b.disabled=false;b.textContent=old;
+}
+$("transcribeBtn").onclick=()=>runFileTool("transcribeInput","transcribeBtn","/api/media/transcribe","transcribeOut","transcribeMsg","Transcribing…");
+$("ocrBtn").onclick=()=>runFileTool("ocrInput","ocrBtn","/api/media/ocr","ocrOut","ocrMsg","Reading…");
+/* voice chat */
+let voiceRecorder=null,voiceChunks=[],voiceStream=null;
+$("voiceBtn").onclick=async()=>{
+  const btn=$("voiceBtn"),msg=$("voiceMsg");
+  if(voiceRecorder&&voiceRecorder.state==="recording"){voiceRecorder.stop();return;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==="undefined"){
+    msg.textContent="This browser does not support microphone recording here. Try Chrome, or use Transcribe with an audio file instead.";
+    return;
+  }
+  try{
+    voiceStream=await navigator.mediaDevices.getUserMedia({audio:true});
+  }catch(e){
+    msg.textContent="Microphone permission was not granted, so nothing recorded. Allow the mic in your browser site settings, then tap again.";
+    return;
+  }
+  voiceChunks=[];
+  voiceRecorder=new MediaRecorder(voiceStream);
+  voiceRecorder.ondataavailable=e=>{if(e.data&&e.data.size)voiceChunks.push(e.data);};
+  voiceRecorder.onstop=async()=>{
+    voiceStream.getTracks().forEach(t=>t.stop());
+    btn.textContent="Start recording";btn.disabled=true;
+    msg.textContent="Transcribing and thinking…";
+    try{
+      const blob=new Blob(voiceChunks,{type:voiceRecorder.mimeType||"audio/webm"});
+      const form=new FormData();form.append("file",blob,"voice.webm");
+      const r=await fetch("/api/media/voice",{method:"POST",headers:auth(),body:form});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(d.error||"Voice request failed");
+      const log=$("voiceLog");
+      const you=w4Item();you.append(w4El("div","prov-meta","You said"),w4El("div","",d.transcript));
+      const hub=w4Item();hub.append(w4El("div","prov-meta","Hub replied"),w4El("div","",d.reply));
+      log.prepend(hub);log.prepend(you);
+      const audio=$("voiceAudio");
+      audio.src="data:"+d.mimeType+";base64,"+d.audioBase64;
+      audio.classList.remove("hidden");
+      audio.play().catch(()=>{});
+      msg.textContent="Heard with "+d.models.transcribe+", spoken with "+d.models.tts+".";
+    }catch(e){msg.textContent=e.message;}
+    btn.disabled=false;
+  };
+  voiceRecorder.start();
+  btn.textContent="Stop and send";
+  msg.textContent="Recording… speak now, then tap Stop and send.";
+};
+
 </script></body></html>
 `;
 
@@ -2942,11 +3380,12 @@ async function callProvider(env, id, messages, options={}) {
 }
 async function handle(request, env, ctx) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.13.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.14.0"});
   if(request.method==="GET"&&url.pathname==="/sw.js")return new Response(SERVICE_WORKER_JS,{headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/"}});
   if(request.method==="GET"&&url.pathname==="/manifest.webmanifest")return new Response(JSON.stringify({name:"AI Agent Hub",short_name:"Agent Hub",start_url:"/",display:"standalone",background_color:"#0b0f1a",theme_color:"#0b0f1a",icons:[{src:"/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]}),{headers:{"content-type":"application/manifest+json","cache-control":"no-cache"}});
   if(request.method==="GET"&&url.pathname==="/icon.svg")return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b0f1a"/><circle cx="50" cy="38" r="16" fill="none" stroke="#6ea8fe" stroke-width="6"/><path d="M28 78c6-12 14-18 22-18s16 6 22 18" fill="none" stroke="#6ea8fe" stroke-width="6" stroke-linecap="round"/></svg>',{headers:{"content-type":"image/svg+xml","cache-control":"public, max-age=86400"}});
   if(url.pathname.startsWith("/hooks/"))return hubWave3.handlePublic(request,env,url,ctx);
+  if(url.pathname.startsWith("/share/"))return hubWave4.handlePublic(request,env,url);
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(url.pathname.startsWith("/api/freebuff/runner/"))return handleFreebuffRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
@@ -2981,6 +3420,8 @@ async function handle(request, env, ctx) {
   if(wave2Response)return wave2Response;
   const wave3Response=await hubWave3.handle(request,env,url);
   if(wave3Response)return wave3Response;
+  const wave4Response=await hubWave4.handle(request,env,url);
+  if(wave4Response)return wave4Response;
   if(url.pathname==="/api/logout"&&request.method==="POST"){await deleteSession(supplied,env);return json({ok:true});}
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
     const storedJobs=await getCronJobs(env);
@@ -3140,7 +3581,7 @@ async function handle(request, env, ctx) {
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.13.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.14.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -3278,6 +3719,20 @@ hubWave3 = createHubWave3({
   },
   listActivity,
   usageSummary: async env => summarizeUsage(await hubWave2.readUsage(env), PROVIDERS)
+});
+const hubWave4 = createHubWave4({
+  json,
+  recordActivity,
+  listFiles: (env, query, limit) => listTelegramFiles(env, query, limit),
+  getFileRecord: (env, id) => getTelegramFileRecord(env, id),
+  downloadFile: (id, env) => downloadTelegramFile(id, env),
+  uploadBytes: (env, input) => uploadTelegramBytes(env, input),
+  getProviderKeys: (env, id) => hubWave2.getKeysForCall(env, id),
+  getDefaultModel,
+  callChat: async (env, messages) => {
+    const executed = await hubWave1.callRouted(env, { provider: "auto", taskText: messages.at(-1)?.content || "", messages, fallback: true, kind: "voice", maxTokens: 300 });
+    return executed.result;
+  }
 });
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
@@ -3486,7 +3941,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.13.0"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.14.0"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");

@@ -301,6 +301,52 @@ async function uploadTelegramFile(request, env) {
   }, 201);
 }
 
+// Wave 4: upload raw bytes (generated media, big-file chunks) through
+// the same bot/channel/index path as the form upload above.
+export async function uploadTelegramBytes(env, { bytes, filename, mimeType, caption }) {
+  const token = await readTelegramToken(env);
+  const channel = await channelDetails(env);
+  if (!token || !channel) throw new Error("Connect and verify the Telegram storage channel first.");
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (view.length < 1) throw new Error("The file is empty.");
+  if (view.length > MAX_UPLOAD) throw new Error("Telegram Bot API uploads are limited to 50 MB per file.");
+  const outgoing = new FormData();
+  outgoing.append("chat_id", channel.id);
+  outgoing.append("document", new Blob([view], { type: mimeType || "application/octet-stream" }), safeFilename(filename));
+  if (caption) outgoing.append("caption", String(caption).slice(0, 1024));
+  outgoing.append("disable_notification", "true");
+  const response = await fetch("https://api.telegram.org/bot" + token + "/sendDocument", {
+    method: "POST", body: outgoing, signal: AbortSignal.timeout(90000)
+  });
+  const result = await response.json().catch(() => null);
+  // Telegram reclassifies some uploads: an MP3 sent as a document comes
+  // back as `audio`, a photo as `photo[]`. Accept whichever file object
+  // it returns instead of demanding `document`.
+  const document = result?.result?.document || result?.result?.audio ||
+    result?.result?.voice || result?.result?.video ||
+    (Array.isArray(result?.result?.photo) ? result.result.photo.at(-1) : null);
+  if (!response.ok || !result || result.ok !== true || !document?.file_id) {
+    const detail = String(result?.description || "").slice(0, 180);
+    throw new Error("Telegram could not store this file. " + (detail || "Try again with a smaller file."));
+  }
+  const id = crypto.randomUUID();
+  const record = {
+    id,
+    filename: safeFilename(document.file_name || filename),
+    mimeType: document.mime_type || mimeType || "application/octet-stream",
+    size: Number(document.file_size || view.length),
+    telegramFileId: document.file_id,
+    telegramFileUniqueId: document.file_unique_id || null,
+    messageId: result.result.message_id,
+    uploadedAt: new Date().toISOString(),
+    caption: String(caption || "").slice(0, 1024)
+  };
+  await env.VAULT.put("telegram:file:" + id, JSON.stringify(record));
+  const count = Number(await env.VAULT.get("telegram:file_count") || 0) + 1;
+  await env.VAULT.put("telegram:file_count", String(count));
+  return { id, filename: record.filename, mimeType: record.mimeType, size: record.size, uploadedAt: record.uploadedAt };
+}
+
 export async function getTelegramFileRecord(env, id) {
   if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error("A valid Telegram vault file ID is required.");
   const channel = await channelDetails(env);
