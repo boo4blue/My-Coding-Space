@@ -5,6 +5,7 @@ export const PROVIDERS = [
     "requiresKey": false,
     "endpoint": "workers-binding",
     "defaultModel": "@cf/meta/llama-3.1-8b-instruct-fast",
+    "timeoutMs": 60000,
     "freeModels": [
       "@cf/meta/llama-3.1-8b-instruct-fast"
     ],
@@ -18,12 +19,13 @@ export const PROVIDERS = [
     "requiresKey": true,
     "keyUrl": "https://aistudio.google.com/app/apikey",
     "endpoint": "https://generativelanguage.googleapis.com/v1beta",
-    "defaultModel": "gemini-3.8-flash",
+    "defaultModel": "gemini-3.5-flash-lite",
     "freeModels": [
+      "gemini-3.5-flash-lite",
       "gemini-3.8-flash",
-      "gemini-3.6-flash",
-      "gemini-3.5-flash-lite"
+      "gemini-3.6-flash"
     ],
+    "timeoutMs": 90000,
     "freeAccess": "Recurring free tier for selected models; per-project/model quotas are shown in AI Studio and can change.",
     "privacy": "Google may use free-tier prompts and responses to improve its products. Do not send confidential or sensitive data under the free tier.",
     "source": "https://ai.google.dev/gemini-api/docs/pricing"
@@ -35,6 +37,7 @@ export const PROVIDERS = [
     "keyUrl": "https://console.groq.com/keys",
     "endpoint": "https://api.groq.com/openai/v1",
     "defaultModel": "openai/gpt-oss-120b",
+    "timeoutMs": 60000,
     "freeModels": [
       "openai/gpt-oss-120b",
       "openai/gpt-oss-20b",
@@ -51,6 +54,7 @@ export const PROVIDERS = [
     "keyUrl": "https://dashboard.cohere.com/api-keys",
     "endpoint": "https://api.cohere.com/v2",
     "defaultModel": "command-a-03-2025",
+    "timeoutMs": 60000,
     "freeModels": [
       "command-a-03-2025",
       "command-r7b-12-2024"
@@ -66,6 +70,7 @@ export const PROVIDERS = [
     "keyUrl": "https://build.nvidia.com/",
     "endpoint": "https://integrate.api.nvidia.com/v1",
     "defaultModel": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "timeoutMs": 90000,
     "freeModels": [
       "nvidia/nemotron-3.5-lightning-30b-a3b",
       "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -81,6 +86,7 @@ export const PROVIDERS = [
     "keyUrl": "https://openrouter.ai/settings/keys",
     "endpoint": "https://openrouter.ai/api/v1",
     "defaultModel": "openrouter/free",
+    "timeoutMs": 90000,
     "freeModels": [
       "openrouter/free"
     ],
@@ -92,3 +98,4 @@ export const PROVIDERS = [
 export function getProvider(id){return PROVIDERS.find(provider=>provider.id===id)??null;}
 export function getCredentialProviders(){return PROVIDERS.filter(provider=>provider.requiresKey);}
 export function getDefaultModel(id){return getProvider(id)?.defaultModel??null;}
+export function getProviderTimeout(id){return getProvider(id)?.timeoutMs??60000;}

@@ -27,7 +27,7 @@ export function plainError(label, error) {
     fix = "The provider is having trouble right now. Try again in a few minutes.";
   } else if (/timeout|timed out|abort/.test(lower)) {
     headline = "Timed out";
-    fix = "No answer in time. Try again; if it keeps happening the provider may be down.";
+    fix = "The provider did not answer in time — its free tier may be queued or down. Wait a minute and test again; your key may still be fine.";
   } else if (/empty or unsupported/.test(lower)) {
     headline = "Empty reply";
     fix = "The provider answered with nothing usable. Try again or pick another model.";

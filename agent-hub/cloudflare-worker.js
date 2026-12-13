@@ -10,7 +10,7 @@ import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJob
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
 import { authorizeToken, rotateAccessToken, redeemOneTimeLink, deleteSession } from "./auth.mjs";
 import { startOnionSignIn, handleOnionCallback } from "./onion-id.mjs";
-import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
+import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel, getProviderTimeout } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
 import { plainError, recordProviderTest, providerStatusList, recordActivity, listActivity } from "./status.mjs";
@@ -736,7 +736,7 @@ $("refreshBtn").onclick=async()=>{await refresh();toast("Status refreshed.");};
 
 /* provider actions */
 async function testOneProvider(p,btn){
-  const old=btn.textContent;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Testing…';
+  const old=btn.textContent;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Testing… slow providers can take up to 90s';
   try{
     const d=await api("/api/providers/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:p.id})});
     toast(p.label+" works · answered in "+(d.latencyMs>=1000?(d.latencyMs/1000).toFixed(1)+"s":d.latencyMs+" ms"));
@@ -863,7 +863,7 @@ $("token").addEventListener("keydown",e=>{if(e.key==="Enter")$("unlock").click()
 
 /* API key connect */
 $("testProvider").onclick=async()=>{
-  const provider=$("provider").value;const b=$("testProvider");b.disabled=true;b.innerHTML='<span class="spin"></span> Testing...';
+  const provider=$("provider").value;const b=$("testProvider");b.disabled=true;b.innerHTML='<span class="spin"></span> Testing… slow providers can take up to 90s';
   try{const d=await api("/api/providers/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider})});$("keyMsg").textContent="Connection successful · "+d.provider+" · "+d.model+" · "+d.latencyMs+" ms";}
   catch(e){$("keyMsg").textContent="Connection test failed: "+e.message;}
   finally{b.disabled=false;b.textContent="Test selected provider";await loadOverview();}
@@ -980,15 +980,17 @@ function providerError(response, label, payload={}) {
   error.status=response.status;
   return error;
 }
-async function callOpenAI(base, key, model, messages, extra={}) {
-  const r=await fetch(base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key,...extra},body:JSON.stringify({model,messages,temperature:0.2,max_tokens:1200}),signal:AbortSignal.timeout(60000)});
+async function callOpenAI(base, key, model, messages, extra={}, timeoutMs=60000, maxTokens=1200) {
+  const r=await fetch(base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key,...extra},body:JSON.stringify({model,messages,temperature:0.2,max_tokens:maxTokens}),signal:AbortSignal.timeout(timeoutMs)});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw providerError(r,"Provider",d);
   const content=d?.choices?.[0]?.message?.content;
   if(typeof content!=="string"||!content)throw new Error("Provider returned an empty or unsupported chat response.");
   return content;
 }
-async function callProvider(env, id, messages) {
+async function callProvider(env, id, messages, options={}) {
+  const timeoutMs=getProviderTimeout(id);
+  const maxTokens=options.test?256:1200;
   const provider=getProvider(id);if(!provider)throw new Error("Unknown provider.");
   if(id==="workers-ai"){
     const result=await env.AI.run(provider.defaultModel,{messages, max_tokens:1200});
@@ -998,14 +1000,14 @@ async function callProvider(env, id, messages) {
   if(id==="gemini"){
     const prompt=messages.map(m=>m.role.toUpperCase()+": "+m.content).join("\n\n");
     const model=getDefaultModel(id);
-    const r=await fetch(provider.endpoint+"/models/"+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:1200}}),signal:AbortSignal.timeout(60000)});
+    const r=await fetch(provider.endpoint+"/models/"+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:options.test?{temperature:0,maxOutputTokens:256,thinkingConfig:{thinkingLevel:"low"}}:{temperature:0.2,maxOutputTokens:1200}}),signal:AbortSignal.timeout(timeoutMs)});
     const d=await r.json().catch(()=>({}));if(!r.ok)throw providerError(r,"Gemini",d);
     const text=d?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("");
     if(!text)throw new Error("Gemini returned an empty or unsupported response.");
     return text;
   }
   if(id==="cohere"){
-    const r=await fetch(provider.endpoint+"/chat",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key},body:JSON.stringify({model:getDefaultModel(id),messages,temperature:0.2,max_tokens:1200}),signal:AbortSignal.timeout(60000)});
+    const r=await fetch(provider.endpoint+"/chat",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key},body:JSON.stringify({model:getDefaultModel(id),messages,temperature:0.2,max_tokens:maxTokens}),signal:AbortSignal.timeout(timeoutMs)});
     const d=await r.json().catch(()=>({}));if(!r.ok)throw providerError(r,"Cohere",d);
     const text=d?.message?.content?.map(p=>p.text||"").join("");
     if(!text)throw new Error("Cohere returned an empty or unsupported response.");
@@ -1013,13 +1015,13 @@ async function callProvider(env, id, messages) {
   }
   if(["groq","nvidia","openrouter"].includes(id)){
     const extra=id==="openrouter"?{"HTTP-Referer":"https://free-ai-agent-hub.blueblazer82.workers.dev","X-Title":"Private Free AI Agent Hub"}:{};
-    return callOpenAI(provider.endpoint,key,provider.defaultModel,messages,extra);
+    return callOpenAI(provider.endpoint,key,provider.defaultModel,messages,extra,timeoutMs,maxTokens);
   }
   throw new Error("Unsupported provider.");
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.3"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.4"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const [lastTick,lastErrorRaw,jobs]=await Promise.all([
@@ -1190,7 +1192,7 @@ async function handle(request, env) {
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.9.3",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,activity,scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.9.4",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,activity,scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -1201,7 +1203,7 @@ async function handle(request, env) {
     if(!provider)return json({error:"Unsupported provider."},400);
     const start=Date.now();
     try{
-      await callProvider(env,provider.id,[{role:"user",content:"Reply with exactly: OK"}]);
+      await callProvider(env,provider.id,[{role:"user",content:"Reply with exactly: OK"}],{test:true});
       const latencyMs=Date.now()-start;
       const lastTest=await recordProviderTest(env,provider.id,{ok:true,latencyMs,model:provider.defaultModel,label:provider.label});
       await recordActivity(env,{kind:"provider-test",title:provider.label+" test passed",detail:provider.defaultModel+" · "+latencyMs+" ms",ok:true});
@@ -1443,7 +1445,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.9.3"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.9.4"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");
