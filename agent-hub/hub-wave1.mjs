@@ -34,12 +34,12 @@ const UUID_RE = /^[a-f0-9-]{36}$/i;
 
 // Task-type affinity bonus per provider (free-tier strengths, 0-18).
 export const TASK_AFFINITY = Object.freeze({
-  code: { groq: 16, nvidia: 12, gemini: 12, openrouter: 8, "workers-ai": 4, cohere: 2 },
-  reasoning: { gemini: 16, groq: 12, nvidia: 10, openrouter: 8, cohere: 6, "workers-ai": 2 },
-  writing: { cohere: 16, gemini: 12, openrouter: 8, groq: 6, "workers-ai": 6, nvidia: 4 },
-  research: { gemini: 16, cohere: 10, groq: 8, openrouter: 8, nvidia: 6, "workers-ai": 4 },
-  chat: { groq: 14, cohere: 12, "workers-ai": 10, gemini: 10, openrouter: 6, nvidia: 0 },
-  general: { gemini: 10, groq: 10, cohere: 8, "workers-ai": 8, openrouter: 6, nvidia: 4 }
+  code: { groq: 16, cerebras: 14, nvidia: 12, gemini: 12, mistral: 10, openrouter: 8, "workers-ai": 4, pollinations: 4, cohere: 2 },
+  reasoning: { gemini: 16, groq: 12, mistral: 10, nvidia: 10, openrouter: 8, cohere: 6, pollinations: 4, "workers-ai": 2, cerebras: 2 },
+  writing: { cohere: 16, gemini: 12, mistral: 10, openrouter: 8, groq: 6, "workers-ai": 6, pollinations: 6, nvidia: 4, cerebras: 2 },
+  research: { gemini: 16, cohere: 10, groq: 8, openrouter: 8, mistral: 8, nvidia: 6, "workers-ai": 4, pollinations: 4, cerebras: 2 },
+  chat: { groq: 14, cerebras: 12, cohere: 12, "workers-ai": 10, gemini: 10, mistral: 8, pollinations: 8, openrouter: 6, nvidia: 0 },
+  general: { gemini: 10, groq: 10, cohere: 8, mistral: 8, "workers-ai": 8, cerebras: 6, openrouter: 6, pollinations: 6, nvidia: 4 }
 });
 
 export function classifyTask(text) {

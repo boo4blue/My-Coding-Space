@@ -16,6 +16,9 @@ export function plainError(label, error) {
   } else if (status === 401 || status === 403 || /unauthorized|forbidden|authentication/.test(lower)) {
     headline = "Key rejected";
     fix = "The provider refused this key. Create a new key and paste it below.";
+  } else if (/free limit reached/.test(lower)) {
+    headline = "Free limit reached";
+    fix = "This lane's free daily allowance is used up. It resets at 00:00 UTC; the router falls back to other providers meanwhile.";
   } else if (status === 402 || /payment/.test(lower)) {
     headline = "Payment required";
     fix = "This provider now wants a payment method. The hub stays free-only, so use another provider.";

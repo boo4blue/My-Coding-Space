@@ -285,7 +285,7 @@ export function createHubExtras(deps) {
   }
 
   async function isProviderConfigured(env, provider) {
-    if (provider.id === "workers-ai") return true;
+    if (!provider.requiresKey) return true; // keyless lanes are always configured
     return Boolean(await env.VAULT.get("provider:" + provider.id));
   }
 

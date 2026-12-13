@@ -7,6 +7,7 @@ import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile, sendTelegramText, findTelegramPrivateChats } from "./telegram-storage.mjs";
 import { createHubExtras, DEFAULT_AGENTS } from "./hub-extras.mjs";
 import { createHubWave1 } from "./hub-wave1.mjs";
+import { createHubWave2, isRotatable } from "./hub-wave2.mjs";
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
@@ -320,6 +321,9 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 .fact-row .grow{flex:1;min-width:0;overflow-wrap:break-word;line-height:1.5}
 .rank-row{display:flex;gap:8px;align-items:center;border-top:1px solid var(--border);padding:10px 0;min-width:0}
 .rank-row .grow{flex:1;min-width:0}
+.meter-bar{height:10px;border-radius:999px;background:var(--surface3);border:1px solid var(--border);margin-top:8px;overflow:hidden}
+.meter-fill{height:100%;background:var(--accent);border-radius:999px;transition:width .3s ease}
+.meter-fill.warm{background:#e8a13a}.meter-fill.hot{background:#e5484d}
 .spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;vertical-align:-3px;animation:rot .7s linear infinite}
 @keyframes rot{to{transform:rotate(360deg)}}
 </style></head><body>
@@ -345,6 +349,8 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <symbol id="i-memory" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></symbol>
 <symbol id="i-scale" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 21h14M12 6H5m7 0h7M5 6l-2.5 6a3.5 3.5 0 0 0 5 0L5 6zm14 0l-2.5 6a3.5 3.5 0 0 0 5 0L19 6z"/></symbol>
 <symbol id="i-route" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="5" r="2.4"/><path d="M7.4 19H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h.6"/></symbol>
+<symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1.6"/></symbol>
+<symbol id="i-trophy" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v4M8 21h8M12 18v3"/></symbol>
 <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></symbol>
 </defs></svg>
 <main>
@@ -457,6 +463,34 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div class="prov-meta" id="healthStatus">Checking…</div>
 <div id="healthList" style="margin-top:8px"></div>
 </div>
+<div class="card section">
+<div class="section-head" style="margin:0"><h2 style="font-size:17px">Cost meter — free-tier usage</h2><button id="costRefresh" class="secondary small">Refresh</button></div>
+<p class="muted small" style="line-height:1.5" id="costNote">Counting real hub calls…</p>
+<div id="costList"></div>
+</div>
+<div class="card section">
+<div class="section-head" style="margin:0"><h2 style="font-size:17px">Provider latency</h2></div>
+<p class="muted small" style="line-height:1.5">Reply time over time from the hourly health checks plus your real calls. Drawn from recorded data only.</p>
+<label for="latencyProvider">Provider</label><select id="latencyProvider"></select>
+<div id="latencyChart" style="margin-top:12px;color:var(--muted)"></div>
+<div class="prov-meta" id="latencyMeta"></div>
+</div>
+<div class="card section">
+<div class="section-head" style="margin:0"><h2 style="font-size:17px">Provider leaderboard</h2></div>
+<p class="muted small" style="line-height:1.5" id="leaderNote">Ranking from recorded hub calls…</p>
+<div id="leaderList"></div>
+</div>
+<details class="card section" id="keysCard">
+<summary><span>Key rotation — backup keys per provider</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Save up to 5 keys per provider. When a key hits a rate limit or gets rejected, the hub automatically tries the next saved key. Keys are encrypted, shown only by their last 4 characters, and never returned by the API.</p>
+<div id="keysList"></div>
+<label for="keysProvider">Provider</label><select id="keysProvider"></select>
+<label for="keysLabel">Label (optional)</label><input id="keysLabel" maxlength="40" placeholder="e.g. backup account">
+<label for="keysInput">API key</label>
+<input id="keysInput" class="secret-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste key here">
+<button id="keysAdd" class="bigbtn" style="margin-top:12px">Encrypt and add to rotation</button>
+<div id="keysMsg" class="message" role="status"></div>
+</details>
 <details class="card section" id="keyCard">
 <summary><span>Connect an API key</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
 <p class="muted small" style="line-height:1.5">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving.</p>
@@ -1461,7 +1495,7 @@ function renderExtras(){
       ?"Free usage: "+(fb.meter.hoursLeft!=null?"about "+fb.meter.hoursLeft+"h left":"")+(fb.meter.raw?(fb.meter.hoursLeft!=null?" · ":"")+fb.meter.raw+" used":"")+" (checked "+relTime(fb.meter.at)+")"
       :"Free usage: not reported yet — shows after the next task runs.";
   }
-  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();
+  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();
 }
 $("fbQueue").onclick=async()=>{
   const title=$("fbTitle").value.trim(),prompt=$("fbPrompt").value.trim(),model=$("fbModel").value;
@@ -1883,6 +1917,204 @@ $("memoryClear").onclick=async()=>{
   }catch(e){$("memoryMsg").textContent=e.message;}
 };
 
+/* ---- wave 2 UI (v1.12.0): cost meter, latency chart, leaderboard, key rotation ---- */
+function fmtMs(ms){if(ms===null||ms===undefined)return "—";return ms>=1000?(ms/1000).toFixed(1)+"s":Math.round(ms)+" ms";}
+function fmtCountdown(iso){
+  if(!iso)return "";
+  const diff=Date.parse(iso)-Date.now();
+  if(diff<=0)return "reset due";
+  const h=Math.floor(diff/3600000),d=Math.floor(h/24);
+  if(d>=1)return "resets in "+d+"d "+(h%24)+"h";
+  if(h>=1)return "resets in "+h+"h "+Math.floor((diff%3600000)/60000)+"m";
+  return "resets in "+Math.max(1,Math.floor(diff/60000))+"m";
+}
+async function loadCostMeter(){
+  const wrap=$("costList");if(!wrap)return;
+  try{
+    const d=await api("/api/usage");
+    $("costNote").textContent=d.trackingSince
+      ?"Counting real hub calls since "+new Date(d.trackingSince).toLocaleString()+" ("+d.recordedCalls+" recorded, last "+d.cap+" kept). Token counts appear only where the provider reports usage; otherwise requests are counted and labeled. Limits marked unknown are not guessed."
+      :"No calls recorded yet — the meter starts counting with the next provider call. Token counts appear only where the provider reports usage.";
+    wrap.replaceChildren();
+    for(const r of d.rows){
+      const item=document.createElement("div");item.style.borderTop="1px solid var(--border)";item.style.padding="12px 0";
+      const head=document.createElement("div");head.className="row";
+      const name=document.createElement("span");name.style.fontWeight="700";name.style.flex="1";name.style.minWidth="0";name.textContent=r.label;
+      const badge=document.createElement("span");
+      badge.className="badge "+(r.quota.known==="published"?"working":r.quota.known==="estimated"?"slow":"untested");
+      badge.textContent=r.quota.known==="published"?"limit published":r.quota.known==="estimated"?"limit estimated":"limit unknown";
+      head.append(name,badge);item.append(head);
+      const meta=document.createElement("div");meta.className="prov-meta";
+      let text="Today: "+r.today.requests+" requests ("+r.today.ok+" ok, "+r.today.failed+" failed, incl. "+r.today.tests+" health tests)";
+      text+=" · This month: "+r.month.requests+" requests";
+      if(r.month.callsWithUsage>0)text+=" · Tokens reported: "+r.month.tokensTotal.toLocaleString()+" over "+r.month.callsWithUsage+" calls";
+      else text+=" · Tokens: not reported by this provider";
+      if(r.quota.limit!==null&&r.quota.unit==="requests")text+=" · Recorded limit: "+r.quota.limit.toLocaleString()+" requests/"+r.quota.window;
+      else if(r.quota.limit!==null)text+=" · Recorded limit: "+r.quota.limit.toLocaleString()+" "+r.quota.unit+"/"+r.quota.window+" (not measurable from hub counts)";
+      if(r.quota.resetAt)text+=" · "+fmtCountdown(r.quota.resetAt);
+      meta.textContent=text;item.append(meta);
+      if(r.quota.pct!==null){
+        const bar=document.createElement("div");bar.className="meter-bar";
+        const fill=document.createElement("div");fill.className="meter-fill"+(r.quota.pct>=80?" hot":r.quota.pct>=50?" warm":"");
+        fill.style.width=Math.max(2,r.quota.pct)+"%";bar.append(fill);item.append(bar);
+        const pct=document.createElement("div");pct.className="prov-meta";pct.textContent=r.quota.pct+"% of the recorded "+r.quota.window+" limit used by this hub.";
+        item.append(pct);
+      }
+      const note=document.createElement("div");note.className="prov-meta";note.textContent=r.quota.note+(r.quota.resetNote?" "+r.quota.resetNote:"");
+      item.append(note);
+      if(r.quota.warning){const w=document.createElement("div");w.className="prov-error";w.textContent=r.quota.warning;item.append(w);}
+      wrap.append(item);
+    }
+  }catch(e){$("costNote").textContent=e.message;}
+}
+async function loadLatency(){
+  const wrap=$("latencyChart");if(!wrap)return;
+  try{
+    const d=await api("/api/latency");
+    const sel=$("latencyProvider");
+    if(sel&&!sel.options.length){
+      for(const s of d.series){const o=document.createElement("option");o.value=s.id;o.textContent=s.label;sel.append(o);}
+      const firstWithData=d.series.find(s=>s.samples>0);
+      if(firstWithData)sel.value=firstWithData.id;
+      sel.onchange=()=>loadLatency();
+    }
+    const series=d.series.find(s=>s.id===(sel?sel.value:""))||d.series.find(s=>s.samples>0)||d.series[0];
+    if(sel&&series)sel.value=series.id;
+    wrap.replaceChildren();
+    if(!series||!series.points.length){
+      const p=document.createElement("div");p.className="prov-meta";
+      p.textContent="No latency points yet for this provider — hourly health checks and real calls will draw the chart.";
+      wrap.append(p);$("latencyMeta").textContent="";return;
+    }
+    const pts=series.points;
+    const W=640,H=180,PAD=28;
+    const t0=Date.parse(pts[0].at),t1=Date.parse(pts[pts.length-1].at);
+    const maxMs=Math.max(1000,...pts.map(p=>p.ms))*1.1;
+    const x=at=>PAD+(t1===t0?0.5:(Date.parse(at)-t0)/(t1-t0))*(W-PAD*2);
+    const y=ms=>H-PAD-(ms/maxMs)*(H-PAD*2);
+    const NS="http://www.w3.org/2000/svg";
+    const svg=document.createElementNS(NS,"svg");
+    svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.setAttribute("width","100%");
+    svg.setAttribute("role","img");svg.setAttribute("aria-label","Latency chart for "+series.label);
+    const axis=document.createElementNS(NS,"line");
+    axis.setAttribute("x1",PAD);axis.setAttribute("x2",W-PAD);
+    axis.setAttribute("y1",H-PAD);axis.setAttribute("y2",H-PAD);
+    axis.setAttribute("stroke","currentColor");axis.setAttribute("stroke-opacity","0.35");
+    svg.append(axis);
+    const okPts=pts.filter(p=>p.ok);
+    if(okPts.length>1){
+      const line=document.createElementNS(NS,"polyline");
+      line.setAttribute("points",okPts.map(p=>x(p.at).toFixed(1)+","+y(p.ms).toFixed(1)).join(" "));
+      line.setAttribute("fill","none");line.setAttribute("stroke","var(--accent)");
+      line.setAttribute("stroke-width","2.5");line.setAttribute("stroke-linejoin","round");
+      svg.append(line);
+    }
+    for(const p of pts){
+      const c=document.createElementNS(NS,"circle");
+      c.setAttribute("cx",x(p.at).toFixed(1));c.setAttribute("cy",y(p.ms).toFixed(1));
+      c.setAttribute("r",p.source==="call"?4:3);
+      c.setAttribute("fill",p.ok?"var(--accent)":"var(--danger,#e5484d)");
+      const title=document.createElementNS(NS,"title");
+      title.textContent=new Date(p.at).toLocaleString()+" · "+fmtMs(p.ms)+" · "+(p.ok?"ok":"failed")+" · "+p.source;
+      c.append(title);svg.append(c);
+    }
+    const maxLabel=document.createElementNS(NS,"text");
+    maxLabel.setAttribute("x",PAD);maxLabel.setAttribute("y",16);
+    maxLabel.setAttribute("fill","currentColor");maxLabel.setAttribute("font-size","12");
+    maxLabel.textContent="top of chart: "+fmtMs(maxMs);
+    svg.append(maxLabel);
+    wrap.append(svg);
+    $("latencyMeta").textContent=series.label+" · "+series.model+" · "+series.samples+" points (dots: health checks, bigger dots: real calls, red: failed) · median "+fmtMs(series.p50Ms)+" · fastest "+fmtMs(series.fastestMs)+".";
+  }catch(e){$("latencyMeta").textContent=e.message;}
+}
+async function loadLeaderboard(){
+  const wrap=$("leaderList");if(!wrap)return;
+  try{
+    const d=await api("/api/leaderboard");
+    $("leaderNote").textContent=d.scoring;
+    wrap.replaceChildren();
+    for(const r of d.rows){
+      const item=document.createElement("div");item.className="rank-row";
+      const rank=document.createElement("span");rank.className="badge "+(r.rank===1?"working":r.ranked?"untested":"failing");
+      rank.textContent=r.ranked?"#"+r.rank:"—";
+      const grow=document.createElement("div");grow.className="grow";
+      const name=document.createElement("div");name.style.fontWeight="700";
+      name.textContent=r.label+(r.score!==null?" · "+r.score+"/100":"");
+      const meta=document.createElement("div");meta.className="prov-meta";
+      meta.textContent=r.ranked
+        ?("Success "+(r.successRate===null?"—":Math.round(r.successRate*100)+"%")+" ("+r.okCalls+"/"+r.calls+" calls) · median "+fmtMs(r.p50Ms)+" · compare votes "+r.votes+" · router picks "+r.routerPicks+" · "+r.sampleNote)
+        :r.sampleNote;
+      grow.append(name,meta);item.append(rank,grow);wrap.append(item);
+    }
+  }catch(e){$("leaderNote").textContent=e.message;}
+}
+async function loadKeys(){
+  const wrap=$("keysList");if(!wrap)return;
+  try{
+    const d=await api("/api/keys");
+    const sel=$("keysProvider");
+    if(sel&&!sel.options.length){
+      for(const p of d.providers){const o=document.createElement("option");o.value=p.id;o.textContent=p.label;sel.append(o);}
+    }
+    wrap.replaceChildren();
+    for(const p of d.providers){
+      const item=document.createElement("div");item.style.borderTop="1px solid var(--border)";item.style.padding="10px 0";
+      const head=document.createElement("div");head.className="row";
+      const name=document.createElement("span");name.style.fontWeight="700";name.style.flex="1";name.style.minWidth="0";name.textContent=p.label;
+      const badge=document.createElement("span");
+      badge.className="badge "+(p.configured?"working":"failing");
+      badge.textContent=p.configured?p.keys.length+" key"+(p.keys.length===1?"":"s")+" saved":"needs key";
+      head.append(name,badge);item.append(head);
+      if(!p.configured){
+        const meta=document.createElement("div");meta.className="prov-meta";
+        meta.textContent="No key saved — this lane stays off until you paste one below.";
+        item.append(meta);
+      }
+      for(const k of p.keys){
+        const row=document.createElement("div");row.className="rank-row";
+        const grow=document.createElement("div");grow.className="grow";
+        const title=document.createElement("div");title.style.fontWeight="600";
+        title.textContent=k.label+" · "+k.hint+(k.primary?" · tried first":"");
+        const meta=document.createElement("div");meta.className="prov-meta";
+        meta.textContent="Health: "+k.health.okCount+" ok, "+k.health.failCount+" failed"
+          +(k.health.lastOkAt?" · last ok "+relTime(k.health.lastOkAt):"")
+          +(k.health.lastError?" · last error: "+k.health.lastError:"");
+        grow.append(title,meta);
+        const del=document.createElement("button");del.className="danger small";del.textContent="Remove";
+        del.onclick=()=>{
+          let undone=false;
+          toast("Removed "+k.label+" for "+p.label+".",()=>{undone=true;});
+          row.classList.add("hidden");
+          setTimeout(async()=>{
+            if(undone){row.classList.remove("hidden");return;}
+            try{
+              await api("/api/keys?provider="+encodeURIComponent(p.id)+"&id="+encodeURIComponent(k.id),{method:"DELETE"});
+              await loadOverview();
+            }catch(e){toast(e.message);row.classList.remove("hidden");}
+          },6600);
+        };
+        row.append(grow,del);item.append(row);
+      }
+      wrap.append(item);
+    }
+  }catch(e){$("keysMsg").textContent=e.message;}
+}
+$("keysAdd").onclick=async()=>{
+  const provider=$("keysProvider").value;
+  const apiKey=$("keysInput").value.trim();
+  const label=$("keysLabel").value.trim();
+  if(!apiKey){$("keysMsg").textContent="Paste a key first.";return;}
+  try{
+    await api("/api/keys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey,label})});
+    $("keysInput").value="";$("keysLabel").value="";
+    $("keysMsg").textContent="Key encrypted and added to the rotation. The field has been cleared. Tap Test on the provider card to verify.";
+    toast("Key added to rotation.");
+    await loadOverview();
+  }catch(e){$("keysMsg").textContent=e.message;}
+};
+$("costRefresh").onclick=()=>{loadCostMeter();loadLatency();loadLeaderboard();loadKeys();};
+function loadWave2(){loadCostMeter();loadLatency();loadLeaderboard();loadKeys();}
+
 </script></body></html>
 `;
 
@@ -1890,45 +2122,63 @@ const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
 const fromB64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const equal = (a,b) => { if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a[i]^b[i];return d===0; };
 
-async function readKey(env, provider) {
-  const saved = await env.VAULT.get("provider:" + provider);
-  if (!saved) return null;
-  const item = JSON.parse(saved);
+async function decryptValue(env, item) {
   const raw = fromB64(env.MASTER_KEY);
   const key = await crypto.subtle.importKey("raw", raw, {name:"AES-GCM"}, false, ["decrypt"]);
   const plain = await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(item.iv)}, key, fromB64(item.data));
   return new TextDecoder().decode(plain);
 }
-async function saveKey(env, provider, value) {
+async function encryptValue(env, value) {
   const raw = fromB64(env.MASTER_KEY);
   const key = await crypto.subtle.importKey("raw", raw, {name:"AES-GCM"}, false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv}, key, new TextEncoder().encode(value));
-  await env.VAULT.put("provider:" + provider, JSON.stringify({iv:b64(iv),data:b64(new Uint8Array(cipher))}));
+  return {iv:b64(iv),data:b64(new Uint8Array(cipher))};
 }
+let hubWave2 = null; // assigned below; callProvider uses it for usage + rotation
 function providerError(response, label, payload={}) {
   const detail=String(payload?.error?.message||payload?.message||"").replace(/(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,})/g,"[redacted]").slice(0,240);
   const error=new Error(label+" request failed (HTTP "+response.status+")"+(detail?": "+detail:". Check the key, model, quota and account settings."));
   error.status=response.status;
   return error;
 }
+function usageFromOpenAI(d) {
+  const u=d?.usage;
+  if(!u||typeof u!=="object")return null;
+  const tokensIn=Number(u.prompt_tokens),tokensOut=Number(u.completion_tokens);
+  const tokensTotal=Number(u.total_tokens)||((tokensIn||0)+(tokensOut||0));
+  if(!Number.isFinite(tokensTotal)||tokensTotal<=0)return null;
+  return {tokensIn:Number.isFinite(tokensIn)?tokensIn:null,tokensOut:Number.isFinite(tokensOut)?tokensOut:null,tokensTotal};
+}
 async function callOpenAI(base, key, model, messages, extra={}, timeoutMs=60000, maxTokens=1200) {
-  const r=await fetch(base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key,...extra},body:JSON.stringify({model,messages,temperature:0.2,max_tokens:maxTokens}),signal:AbortSignal.timeout(timeoutMs)});
+  const headers={"content-type":"application/json",...extra};
+  if(key)headers.authorization="Bearer "+key;
+  const r=await fetch(base+"/chat/completions",{method:"POST",headers,body:JSON.stringify({model,messages,temperature:0.2,max_tokens:maxTokens}),signal:AbortSignal.timeout(timeoutMs)});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw providerError(r,"Provider",d);
   const content=d?.choices?.[0]?.message?.content;
   if(typeof content!=="string"||!content)throw new Error("Provider returned an empty or unsupported chat response.");
-  return content;
+  return {text:content,usage:usageFromOpenAI(d)};
 }
-async function callProvider(env, id, messages, options={}) {
+// One attempt with one key (or keyless). Returns {text, usage|null}.
+async function callProviderOnce(env, id, key, messages, options={}) {
   const timeoutMs=getProviderTimeout(id);
   const maxTokens=options.test?256:(options.maxTokens||1200);
   const provider=getProvider(id);if(!provider)throw new Error("Unknown provider.");
   if(id==="workers-ai"){
     const result=await env.AI.run(provider.defaultModel,{messages, max_tokens:maxTokens});
-    return result?.response||result?.result?.response||JSON.stringify(result);
+    const text=result?.response||result?.result?.response||JSON.stringify(result);
+    return {text,usage:usageFromOpenAI(result)};
   }
-  const key=await readKey(env,id);if(!key)throw new Error(provider.label+" key is not configured.");
+  if(id==="pollinations"){
+    // Genuinely keyless anonymous lane (OpenAI-compatible POST, no auth).
+    const r=await fetch(provider.endpoint+"/openai",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({model:provider.defaultModel,messages,temperature:0.2,max_tokens:maxTokens}),signal:AbortSignal.timeout(timeoutMs)});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw providerError(r,"Pollinations",d);
+    const content=d?.choices?.[0]?.message?.content;
+    if(typeof content!=="string"||!content)throw new Error("Pollinations returned an empty or unsupported chat response.");
+    return {text:content,usage:usageFromOpenAI(d)};
+  }
   if(id==="gemini"){
     const prompt=messages.map(m=>m.role.toUpperCase()+": "+m.content).join("\n\n");
     const model=getDefaultModel(id);
@@ -1936,24 +2186,66 @@ async function callProvider(env, id, messages, options={}) {
     const d=await r.json().catch(()=>({}));if(!r.ok)throw providerError(r,"Gemini",d);
     const text=d?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("");
     if(!text)throw new Error("Gemini returned an empty or unsupported response.");
-    return text;
+    const um=d?.usageMetadata;
+    const usage=um?{tokensIn:Number(um.promptTokenCount)||null,tokensOut:Number(um.candidatesTokenCount)||null,tokensTotal:Number(um.totalTokenCount)||null}:null;
+    return {text,usage:usage&&usage.tokensTotal?usage:null};
   }
   if(id==="cohere"){
     const r=await fetch(provider.endpoint+"/chat",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+key},body:JSON.stringify({model:getDefaultModel(id),messages,temperature:0.2,max_tokens:maxTokens}),signal:AbortSignal.timeout(timeoutMs)});
     const d=await r.json().catch(()=>({}));if(!r.ok)throw providerError(r,"Cohere",d);
     const text=d?.message?.content?.map(p=>p.text||"").join("");
     if(!text)throw new Error("Cohere returned an empty or unsupported response.");
-    return text;
+    const t=d?.usage?.tokens;
+    const usage=t?{tokensIn:Number(t.input_tokens)||null,tokensOut:Number(t.output_tokens)||null,tokensTotal:(Number(t.input_tokens)||0)+(Number(t.output_tokens)||0)}:null;
+    return {text,usage:usage&&usage.tokensTotal?usage:null};
   }
-  if(["groq","nvidia","openrouter"].includes(id)){
+  if(["groq","nvidia","openrouter","mistral","cerebras"].includes(id)){
     const extra=id==="openrouter"?{"HTTP-Referer":"https://free-ai-agent-hub.blueblazer82.workers.dev","X-Title":"Private Free AI Agent Hub"}:{};
     return callOpenAI(provider.endpoint,key,provider.defaultModel,messages,extra,timeoutMs,maxTokens);
   }
   throw new Error("Unsupported provider.");
 }
+// Key rotation: try saved keys in order, moving to the next only on
+// auth/rate-limit failure (that key's problem, not the provider's).
+// Every attempt lands in the Wave 2 usage log (cost meter + latency).
+async function callProvider(env, id, messages, options={}) {
+  const provider=getProvider(id);if(!provider)throw new Error("Unknown provider.");
+  const kind=options.test?"test":"call";
+  const record=async(ok,latencyMs,usage,error)=>{
+    if(hubWave2)await hubWave2.recordUsage(env,{provider:id,model:provider.defaultModel,ok,latencyMs,kind,
+      usageReported:Boolean(usage),tokensIn:usage?.tokensIn,tokensOut:usage?.tokensOut,tokensTotal:usage?.tokensTotal,
+      errorHeadline:error?plainError(provider.label,error).headline:null}).catch(()=>{});
+  };
+  if(!provider.requiresKey){
+    const start=Date.now();
+    try{
+      const r=await callProviderOnce(env,id,null,messages,options);
+      await record(true,Date.now()-start,r.usage,null);
+      return r.text;
+    }catch(error){await await record(false,Date.now()-start,null,error);throw error;}
+  }
+  const keys=hubWave2?await hubWave2.getKeysForCall(env,id):[];
+  if(!keys.length)throw new Error(provider.label+" key is not configured.");
+  let lastError=null;
+  for(const entry of keys){
+    const start=Date.now();
+    try{
+      const r=await callProviderOnce(env,id,entry.value,messages,options);
+      await record(true,Date.now()-start,r.usage,null);
+      if(hubWave2)await hubWave2.markKeyResult(env,id,entry.id,true,null);
+      return r.text;
+    }catch(error){
+      lastError=error;
+      await record(false,Date.now()-start,null,error);
+      if(hubWave2)await hubWave2.markKeyResult(env,id,entry.id,false,plainError(provider.label,error).headline);
+      if(!isRotatable(Number(error?.status||0)))throw error;
+    }
+  }
+  throw lastError||new Error(provider.label+" request failed.");
+}
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.11.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.12.0"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(url.pathname.startsWith("/api/freebuff/runner/"))return handleFreebuffRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
@@ -1984,6 +2276,8 @@ async function handle(request, env) {
   if(extrasResponse)return extrasResponse;
   const wave1Response=await hubWave1.handle(request,env,url);
   if(wave1Response)return wave1Response;
+  const wave2Response=await hubWave2.handle(request,env,url);
+  if(wave2Response)return wave2Response;
   if(url.pathname==="/api/logout"&&request.method==="POST"){await deleteSession(supplied,env);return json({ok:true});}
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
     const storedJobs=await getCronJobs(env);
@@ -2154,7 +2448,7 @@ async function handle(request, env) {
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.11.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.12.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -2181,18 +2475,12 @@ async function handle(request, env) {
   if(request.method==="POST"&&url.pathname==="/api/credentials"){
     const body=await request.json().catch(()=>null);
     if(!body||!getCredentialProviders().some(p=>p.id===body.provider)||typeof body.apiKey!=="string"||body.apiKey.trim().length<8||body.apiKey.length>4096)return json({error:"Provide a supported provider and a valid API key."},400);
-    await saveKey(env,body.provider,body.apiKey.trim());
-    await env.VAULT.delete("provider:last_test:"+body.provider);
-    await recordActivity(env,{kind:"key",title:(getProvider(body.provider)?.label||body.provider)+" key saved",detail:"Encrypted in the vault. Run Test to verify it.",ok:true});
-    return json({saved:true,provider:body.provider});
+    return json(await hubWave2.setPrimaryKey(env,body.provider,body.apiKey));
   }
   if(request.method==="DELETE"&&url.pathname==="/api/credentials"){
     const provider=url.searchParams.get("provider");
     if(!getCredentialProviders().some(p=>p.id===provider))return json({error:"Unsupported provider."},400);
-    await env.VAULT.delete("provider:"+provider);
-    await env.VAULT.delete("provider:last_test:"+provider);
-    await recordActivity(env,{kind:"key",title:(getProvider(provider)?.label||provider)+" key removed",detail:"",ok:true});
-    return json({deleted:true,provider});
+    return json(await hubWave2.removeAllKeys(env,provider));
   }
   if(request.method==="POST"&&url.pathname==="/api/forge3d/improve"){
     const len=Number(request.headers.get("content-length")||0);if(len>16000)return json({error:"Request too large."},413);
@@ -2258,6 +2546,15 @@ const hubWave1 = createHubWave1({
   recordActivity,
   plainError,
   DEFAULT_AGENTS
+});
+hubWave2 = createHubWave2({
+  json,
+  PROVIDERS,
+  getProvider,
+  recordActivity,
+  encryptValue,
+  decryptValue,
+  plainError
 });
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
@@ -2427,7 +2724,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.11.0"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.12.0"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");

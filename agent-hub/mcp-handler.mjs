@@ -69,7 +69,7 @@ const tools = [
     description: 'Send a minimal test prompt to one provider and return only success, model and latency. Never returns API keys or test response content.',
     inputSchema: {
       type: 'object',
-      properties: { provider: { type: 'string', enum: ['workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter'] } },
+      properties: { provider: { type: 'string', enum: ['workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter', 'pollinations', 'mistral', 'cerebras'] } },
       required: ['provider'],
       additionalProperties: false
     }
@@ -82,7 +82,7 @@ const tools = [
       type: 'object',
       properties: {
         task: { type: 'string', minLength: 1, maxLength: 12000, description: 'The task for the specialist team.' },
-        provider: { type: 'string', enum: ['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter'], default: 'workers-ai' }
+        provider: { type: 'string', enum: ['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter', 'pollinations', 'mistral', 'cerebras', 'pollinations', 'mistral', 'cerebras'], default: 'workers-ai' }
       },
       required: ['task'],
       additionalProperties: false
@@ -252,7 +252,7 @@ const tools = [
         task: { type: 'string', minLength: 8, maxLength: 3000 },
         paths: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', minLength: 5, maxLength: 180 } },
         base: { type: 'string', enum: ['feature/silly-cartoon-character', 'main'] },
-        provider: { type: 'string', enum: ['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter'] }
+        provider: { type: 'string', enum: ['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter', 'pollinations', 'mistral', 'cerebras', 'pollinations', 'mistral', 'cerebras'] }
       },
       required: ['task', 'paths'],
       additionalProperties: false
@@ -363,7 +363,7 @@ export async function handleMcp(request, deps) {
       }
       if (name === 'test_provider_connection') {
         const provider = args.provider;
-        if (!['workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter'].includes(provider)) throw new Error('Unsupported provider.');
+        if (!['workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter', 'pollinations', 'mistral', 'cerebras'].includes(provider)) throw new Error('Unsupported provider.');
         const result = await deps.testProvider({ provider });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
@@ -371,7 +371,7 @@ export async function handleMcp(request, deps) {
         const task = typeof args.task === 'string' ? args.task.trim() : '';
         const provider = args.provider || 'workers-ai';
         if (!task || task.length > 12000) throw new Error('Task must contain between 1 and 12,000 characters.');
-        if (!['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter'].includes(provider)) throw new Error('Unsupported provider.');
+        if (!['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter', 'pollinations', 'mistral', 'cerebras', 'pollinations', 'mistral', 'cerebras'].includes(provider)) throw new Error('Unsupported provider.');
         const result = await deps.runAgents({ task, provider });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
@@ -468,7 +468,7 @@ export async function handleMcp(request, deps) {
         const provider = args.provider || 'workers-ai';
         if (task.length < 8 || task.length > 3000 || paths.length < 1 || paths.length > 3 || paths.some(path => typeof path !== 'string' || path.length > 180)) throw new Error('Provide a task and 1–3 valid Forge3D source/test paths.');
         if (!['feature/silly-cartoon-character', 'main'].includes(base)) throw new Error('Unsupported Forge3D base branch.');
-        if (!['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter'].includes(provider)) throw new Error('Unsupported free AI provider.');
+        if (!['auto', 'workers-ai', 'gemini', 'groq', 'cohere', 'nvidia', 'openrouter', 'pollinations', 'mistral', 'cerebras', 'pollinations', 'mistral', 'cerebras'].includes(provider)) throw new Error('Unsupported free AI provider.');
         const result = await deps.forge3dRunImprovement({ task, paths, base, provider });
         return response({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
       }
