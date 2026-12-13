@@ -41,6 +41,12 @@ export const FREEBUFF_MODELS = [
   { id: 'DeepSeek V4.1 Flash Fast', label: 'DeepSeek V4.1 Flash Fast', cost: '3x', warn: true }
 ];
 
+let queueSeqCounter = 0;
+function nextQueueSeq() {
+  // Monotonic within the isolate so same-millisecond creates keep order.
+  return Date.now() * 1000 + (queueSeqCounter++ % 1000);
+}
+
 function fail(message, status = 400) {
   const error = new Error(message);
   error.status = status;
@@ -89,6 +95,7 @@ export async function createFreebuffJob(env, input) {
   if (!prompt || prompt.length > FREEBUFF_PROMPT_MAX) throw fail('Describe the task (1-' + FREEBUFF_PROMPT_MAX + ' characters). Generic tasks only - Freebuff sees the prompt and code.');
   if (sandbox && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(sandbox)) throw fail('Sandbox name must be lowercase letters, numbers and dashes (max 40).');
   const model = input?.model == null || String(input.model).trim() === '' ? 'auto' : String(input.model).trim();
+  const priority = sanitizePriority(input?.priority);
   if (!FREEBUFF_MODELS.some(m => m.id === model)) throw fail('Pick a model from the list: ' + FREEBUFF_MODELS.map(m => m.id).join(', ') + '.');
   const jobs = await expireStale(env, await loadJobs(env));
   const active = jobs.filter(j => j.status === 'queued' || j.status === 'running').length;
@@ -96,7 +103,8 @@ export async function createFreebuffJob(env, input) {
   const id = crypto.randomUUID();
   if (!sandbox) sandbox = 'hub-' + id.slice(0, 8);
   const job = {
-    id, title, prompt, sandbox, model,
+    id, title, prompt, sandbox, model, priority,
+    queueSeq: nextQueueSeq(),
     status: 'queued',
     createdAt: new Date().toISOString(),
     claimedAt: null, finishedAt: null,
@@ -106,9 +114,72 @@ export async function createFreebuffJob(env, input) {
   return job;
 }
 
+// Wave 6 queue order: highest priority first, then Blaze's manual
+// reorder (queueSeq), then oldest first. The runner claims through
+// claimNextFreebuffJob, so this ordering is the real claim order.
+export function sanitizePriority(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(5, Math.max(-5, Math.round(n)));
+}
+export function sortFreebuffQueue(jobs) {
+  return (Array.isArray(jobs) ? jobs : [])
+    .filter(j => j.status === 'queued')
+    .sort((a, b) =>
+      sanitizePriority(b.priority) - sanitizePriority(a.priority) ||
+      (Number(a.queueSeq) || Date.parse(a.createdAt) || 0) -
+        (Number(b.queueSeq) || Date.parse(b.createdAt) || 0) ||
+      String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+function withQueuePositions(jobs) {
+  const order = sortFreebuffQueue(jobs);
+  const positions = new Map(order.map((job, i) => [job.id, i + 1]));
+  for (const job of jobs) {
+    job.priority = sanitizePriority(job.priority);
+    job.queuePosition = positions.get(job.id) || null;
+  }
+  return jobs;
+}
+
 export async function listFreebuffJobs(env, limit = 20) {
-  const jobs = await expireStale(env, await loadJobs(env));
+  const jobs = withQueuePositions(await expireStale(env, await loadJobs(env)));
   return jobs.slice(-limit).reverse();
+}
+
+export async function reorderFreebuffJobs(env, orderedIds) {
+  const jobs = await expireStale(env, await loadJobs(env));
+  const byId = new Map(jobs.map(j => [j.id, j]));
+  // KV list() lags writes: a task queued seconds ago may be missing
+  // from loadJobs. Fetch requested ids by key and merge them in.
+  for (const id of Array.isArray(orderedIds) ? orderedIds : []) {
+    if (byId.has(id) || typeof id !== 'string') continue;
+    const job = await getFreebuffJob(env, id);
+    if (job) { jobs.push(job); byId.set(job.id, job); }
+  }
+  const queued = new Map(jobs.filter(j => j.status === 'queued').map(j => [j.id, j]));
+  const base = Math.max(Date.now() * 1000,
+    ...jobs.map(j => (Number(j.queueSeq) || 0) + 1000));
+  let seq = 0;
+  for (const id of Array.isArray(orderedIds) ? orderedIds : []) {
+    const job = queued.get(id);
+    if (!job) continue;
+    job.queueSeq = base + seq++;
+    await env.VAULT.put(JOB_PREFIX + job.id, JSON.stringify(job), { expirationTtl: RECORD_TTL_SECONDS });
+  }
+  // Return the in-memory order: re-listing now would hit the same lag.
+  return withQueuePositions(jobs)
+    .filter(j => j.status === 'queued')
+    .sort((a, b) => a.queuePosition - b.queuePosition);
+}
+
+export async function setFreebuffPriority(env, id, priority) {
+  const job = await getFreebuffJob(env, id);
+  if (!job) throw fail('Freebuff task not found.', 404);
+  if (job.status !== 'queued') throw fail('Only a queued task can change priority.', 409);
+  job.priority = sanitizePriority(priority);
+  await env.VAULT.put(JOB_PREFIX + job.id, JSON.stringify(job), { expirationTtl: RECORD_TTL_SECONDS });
+  const [view] = withQueuePositions([job]);
+  return view;
 }
 
 export async function getFreebuffJob(env, id) {
@@ -135,7 +206,7 @@ export async function claimNextFreebuffJob(env) {
   await env.VAULT.put(RUNNER_SEEN_KEY, new Date().toISOString());
   const jobs = await expireStale(env, await loadJobs(env));
   const now = Date.now();
-  const next = jobs.find(j => j.status === 'queued')
+  const next = sortFreebuffQueue(jobs)[0]
     || jobs.find(j => j.status === 'running' && j.claimedAt && now - Date.parse(j.claimedAt) > FREEBUFF_CLAIM_LEASE_MS);
   if (!next) return null;
   next.status = 'running';

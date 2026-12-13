@@ -18,7 +18,7 @@ test('Worker exports a scheduled handler and records trigger metadata', () => {
   assert.match(source, /async scheduled\(controller,env,ctx\)/);
   assert.match(source, /controller\.cron/);
   assert.match(source, /async scheduled\(controller,env,ctx\)\{const previousRaw=await env\.VAULT\.get\("system:cron:last_tick"\)/);
-  assert.ok(source.indexOf('await runDueCronJobs(controller,env,ctx,previous);await hubWave3.tick(env,Number(controller.scheduledTime||Date.now()));await recordCronTick(controller,env);') > 0);
+  assert.ok(source.indexOf('await runDueCronJobs(controller,env,ctx,previous);await hubWave3.tick(env,Number(controller.scheduledTime||Date.now()));await hubWave6.tick(env,Number(controller.scheduledTime||Date.now()));await recordCronTick(controller,env);') > 0);
   assert.match(source, /controller\.scheduledTime/);
   assert.match(source, /version:"1\.\d+\.\d+"/);
   assert.match(source, /system:cron:last_tick/);

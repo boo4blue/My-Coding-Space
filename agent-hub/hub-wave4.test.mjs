@@ -342,7 +342,7 @@ test("worker wires wave4: public share route before auth, UI cards, v1.15.0", as
     "editCanvas", "ttsText", "transcribeInput", "ocrInput", "voiceBtn"]) {
     assert.ok(worker.includes('id="' + id + '"'), "UI has " + id);
   }
-  assert.ok(worker.includes('version:"1.15.0"'));
+  assert.ok(worker.includes('version:"1.16.0"'));
   assert.ok(!worker.includes('type="password"'));
   assert.ok(worker.includes("getUserMedia"), "mic uses real getUserMedia");
   assert.ok(worker.includes("XMLHttpRequest"), "upload progress uses XHR");

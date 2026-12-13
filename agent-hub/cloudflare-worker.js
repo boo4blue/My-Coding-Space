@@ -11,6 +11,8 @@ import { createHubWave2, isRotatable, summarizeUsage } from "./hub-wave2.mjs";
 import { createHubWave3, SERVICE_WORKER_JS } from "./hub-wave3.mjs";
 import { createHubWave4 } from "./hub-wave4.mjs";
 import { createHubWave5 } from "./hub-wave5.mjs";
+import { createHubWave6, diffLines, jsonPathLite, runRegexTests, convertUnit, generatePassword, enqueueOffline } from "./hub-wave6.mjs";
+import { QR_LIB_JS } from "./qr-lib.mjs";
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
@@ -19,7 +21,7 @@ import { startOnionSignIn, handleOnionCallback } from "./onion-id.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel, getProviderTimeout } from "./provider-registry.mjs";
 import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
 import { plainError, recordProviderTest, providerStatusList, recordActivity, listActivity } from "./status.mjs";
-import { verifyFreebuffRunnerToken, createFreebuffJob, listFreebuffJobs, getFreebuffJob, cancelFreebuffJob, claimNextFreebuffJob, completeFreebuffJob, failFreebuffJob, freebuffStatus } from "./freebuff-jobs.mjs";
+import { verifyFreebuffRunnerToken, createFreebuffJob, listFreebuffJobs, getFreebuffJob, cancelFreebuffJob, claimNextFreebuffJob, completeFreebuffJob, failFreebuffJob, freebuffStatus, reorderFreebuffJobs, setFreebuffPriority } from "./freebuff-jobs.mjs";
 const WORKFLOW_DAILY_STEP_BUDGET = 2700;
 const KV_SAFE_DAILY_SCHEDULED_RUNS = 40;
 const analysisStorage = createAnalysisStorageAdapter({ getFileRecord: getTelegramFileRecord, downloadFile: downloadTelegramFile });
@@ -163,7 +165,7 @@ const headers = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",
-  "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 };
 
 const html = `<!doctype html>
@@ -355,6 +357,7 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <symbol id="i-route" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="5" r="2.4"/><path d="M7.4 19H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h.6"/></symbol>
 <symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1.6"/></symbol>
 <symbol id="i-trophy" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v4M8 21h8M12 18v3"/></symbol>
+<symbol id="i-life" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.3-9.3-9A5.2 5.2 0 0 1 12 6.4 5.2 5.2 0 0 1 21.3 11C19 15.7 12 20 12 20z"/></symbol>
 <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></symbol>
 </defs></svg>
 <main>
@@ -1024,6 +1027,296 @@ return squares.reduce((a, b) => a + b, 0);</textarea>
 </details>
 </section>
 <!-- MORE -->
+<!-- LIFE (Wave 6) -->
+<section class="view" id="view-life">
+<div class="section-head" style="margin-top:8px"><h2>Life</h2><span class="badge">Wave 6</span></div>
+<p class="muted small" style="margin:0 0 16px;line-height:1.5">Everyday admin on your hub: weather and a morning brief, reminders, notes, bookmarks, price watches, and small tools that run right in your browser. Limits are stated on each card — nothing here fakes a result.</p>
+<div id="offlineBar" class="card hidden" style="margin-bottom:16px">
+<h3>Offline queue</h3>
+<p class="muted small" style="line-height:1.5">Notes, reminders and bookmarks you create while offline wait here on this device and sync when you are back online and open the hub. Only those three create actions queue — everything else needs a connection.</p>
+<div id="offlineList" class="prov-meta"></div>
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="offlineSync" class="secondary" style="flex:1">Sync now</button>
+<button id="offlineClear" class="ghost" style="flex:1">Discard queued</button>
+</div>
+<div id="offlineMsg" class="message" role="status"></div>
+</div>
+
+<details class="card" id="weatherCard" open>
+<summary><span>Weather and morning brief</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Live forecast from Open-Meteo (keyless). Default is Burkburnett, Texas. The morning brief bundles weather, reminders due, jobs coming up and price drops, and can send itself daily through the notification gate (quiet hours respected).</p>
+<div id="weatherNow" class="prov-meta">Loading weather...</div>
+<div id="weatherDays" style="margin-top:8px"></div>
+<label for="weatherSearch">Change location</label>
+<div class="row"><input id="weatherSearch" maxlength="80" placeholder="Type a town or city" style="flex:1;min-width:0"><button id="weatherSearchBtn" class="secondary">Search</button></div>
+<div id="weatherPlaces" style="margin-top:8px"></div>
+<label class="checkline" for="briefEnabled"><input id="briefEnabled" type="checkbox"><span>Send my morning brief every day</span></label>
+<label for="briefTime">Brief time (local to the weather location)</label>
+<input id="briefTime" type="time" value="07:00">
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="briefSave" class="secondary" style="flex:1">Save brief schedule</button>
+<button id="briefShow" style="flex:1">Show today's brief</button>
+<button id="briefSend" class="ghost" style="flex:1">Send brief now</button>
+</div>
+<pre id="briefOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:14px;margin-top:12px"></pre>
+<div id="weatherMsg" class="message" role="status"></div>
+</details>
+
+<details class="card section" id="remindersCard">
+<summary><span>Reminders</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Reminders fire through the hub notification gate, so quiet hours hold them for the morning bundle. If no Telegram or push channel is set up yet, the fire is still recorded here honestly.</p>
+<label for="remText" style="margin-top:0">Remind me to</label>
+<input id="remText" maxlength="300" placeholder="e.g. Take the trash out">
+<label for="remDue">When</label>
+<input id="remDue" type="datetime-local">
+<label for="remRepeat">Repeat</label>
+<select id="remRepeat"><option value="none">Once</option><option value="daily">Every day</option><option value="weekly">Every week</option></select>
+<button id="remAdd" class="bigbtn" style="margin-top:16px">Set reminder</button>
+<div id="remMsg" class="message" role="status"></div>
+<div id="remList" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="notesCard">
+<summary><span>Quick notes</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Notes live on your hub and are searchable. Notion sync is optional per note and works once a Notion page is shared with the hub integration; until then notes stay local and say so.</p>
+<label for="noteTitle" style="margin-top:0">Title (optional)</label>
+<input id="noteTitle" maxlength="120" placeholder="First line becomes the title if blank">
+<label for="noteText">Note</label>
+<textarea id="noteText" maxlength="20000" rows="4" placeholder="Write it down..."></textarea>
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="noteAdd" style="flex:1">Save note</button>
+</div>
+<label for="noteSearch">Search notes</label>
+<input id="noteSearch" maxlength="120" placeholder="Search title, text or tags">
+<div id="noteMsg" class="message" role="status"></div>
+<div id="noteList" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="bookmarksCard">
+<summary><span>Bookmarks</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Save a link and the hub reads the page, writes a short summary and tags it. If a page cannot be read, the link still saves and says why there is no summary.</p>
+<label for="bmUrl" style="margin-top:0">Link</label>
+<input id="bmUrl" maxlength="2000" placeholder="https://example.com/article" autocapitalize="off" autocorrect="off" spellcheck="false">
+<button id="bmAdd" class="bigbtn" style="margin-top:16px">Save bookmark with summary</button>
+<label for="bmSearch">Search bookmarks</label>
+<input id="bmSearch" maxlength="120" placeholder="Search title, summary or tags">
+<div id="bmMsg" class="message" role="status"></div>
+<div id="bmList" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="priceCard">
+<summary><span>Price watch</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Watch a product page and get alerted when the price drops or hits your target. The hub reads structured price data first; pages that render prices with JavaScript or block bots may return no price — that is reported, never guessed. Checks run on the schedule you pick (every 6 hours by default).</p>
+<label for="priceUrl" style="margin-top:0">Product page link</label>
+<input id="priceUrl" maxlength="2000" placeholder="https://shop.example.com/item" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label for="priceLabel">Name (optional)</label>
+<input id="priceLabel" maxlength="80" placeholder="e.g. Blue headphones">
+<label for="priceTarget">Alert at or below (optional)</label>
+<input id="priceTarget" type="number" min="0" step="0.01" placeholder="e.g. 49.99">
+<button id="priceAdd" class="bigbtn" style="margin-top:16px">Watch this price</button>
+<div id="priceMsg" class="message" role="status"></div>
+<div id="priceList" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="regexCard">
+<summary><span>Regex builder</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Describe what you want to match and the hub writes the regex with test cases. Tests run right in your browser — edit anything and re-run instantly.</p>
+<label for="regexDescribe" style="margin-top:0">Describe the match</label>
+<input id="regexDescribe" maxlength="1000" placeholder="e.g. US phone numbers like 555-123-4567">
+<button id="regexBuild" class="bigbtn" style="margin-top:16px">Build regex</button>
+<label for="regexPattern">Pattern</label>
+<input id="regexPattern" maxlength="500" placeholder="Pattern appears here" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">
+<label for="regexFlags">Flags</label>
+<input id="regexFlags" maxlength="8" value="g" autocapitalize="off" autocorrect="off" spellcheck="false">
+<div id="regexExplain" class="prov-meta" style="margin-top:8px"></div>
+<label for="regexTests">Test inputs (one per line; start a line with ! for should-not-match)</label>
+<textarea id="regexTests" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px"></textarea>
+<button id="regexRun" class="secondary" style="margin-top:12px;width:100%">Run tests in browser</button>
+<div id="regexMsg" class="message" role="status"></div>
+<div id="regexOut" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="cronCard">
+<summary><span>Cron builder</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Pick a schedule visually and get the cron expression plus the next run times. Hub schedules run in UTC — the preview shows UTC and your local time.</p>
+<label for="cronFreq" style="margin-top:0">How often</label>
+<select id="cronFreq">
+<option value="daily">Every day</option>
+<option value="weekdays">Weekdays (Mon-Fri)</option>
+<option value="weekly">Once a week</option>
+<option value="monthly">Once a month</option>
+<option value="hourly">Every hour</option>
+<option value="minutes">Every N minutes</option>
+</select>
+<div id="cronDayWrap" class="hidden">
+<label for="cronDay">Day</label>
+<select id="cronDay"><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select>
+</div>
+<div id="cronDomWrap" class="hidden">
+<label for="cronDom">Day of month</label>
+<input id="cronDom" type="number" min="1" max="31" value="1">
+</div>
+<div id="cronMinWrap" class="hidden">
+<label for="cronEveryMin">Every how many minutes</label>
+<input id="cronEveryMin" type="number" min="1" max="59" value="15">
+</div>
+<div id="cronTimeWrap">
+<label for="cronTime">Time (UTC)</label>
+<input id="cronTime" type="time" value="14:00">
+</div>
+<label for="cronExpr">Cron expression</label>
+<input id="cronExpr" maxlength="80" value="0 14 * * *" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace">
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="cronPreview" style="flex:1">Preview next runs</button>
+<button id="cronCopy" class="secondary" style="flex:1">Copy expression</button>
+</div>
+<div id="cronMsg" class="message" role="status"></div>
+<div id="cronOut" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="diffCard">
+<summary><span>Diff viewer</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Paste or upload two texts and see line-by-line additions and removals. Runs in your browser; capped at 3,000 lines per side.</p>
+<label for="diffA" style="margin-top:0">Original</label>
+<textarea id="diffA" rows="6" spellcheck="false" autocapitalize="off" autocorrect="off" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px"></textarea>
+<input id="diffFileA" type="file" accept="text/*,.md,.json,.js,.py,.csv" style="margin-top:8px">
+<label for="diffB">Changed</label>
+<textarea id="diffB" rows="6" spellcheck="false" autocapitalize="off" autocorrect="off" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px"></textarea>
+<input id="diffFileB" type="file" accept="text/*,.md,.json,.js,.py,.csv" style="margin-top:8px">
+<button id="diffRun" class="bigbtn" style="margin-top:16px">Compare</button>
+<div id="diffMsg" class="message" role="status"></div>
+<div id="diffOut" style="margin-top:8px;overflow-x:auto"></div>
+</details>
+
+<details class="card section" id="jsonCard">
+<summary><span>JSON tools</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Format, validate and query JSON in your browser. Query is JSONPath-lite: $.items[0].name, $.items[*].id, $.* — filters are not supported and say so.</p>
+<label for="jsonInput" style="margin-top:0">JSON</label>
+<textarea id="jsonInput" rows="7" spellcheck="false" autocapitalize="off" autocorrect="off" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px" placeholder="Paste JSON here"></textarea>
+<label for="jsonPath">Query (optional)</label>
+<input id="jsonPath" maxlength="300" placeholder="$.items[*].name" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="jsonFormat" style="flex:1">Format</button>
+<button id="jsonMinify" class="secondary" style="flex:1">Minify</button>
+<button id="jsonQuery" class="secondary" style="flex:1">Run query</button>
+</div>
+<div id="jsonMsg" class="message" role="status"></div>
+<pre id="jsonOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:13px;margin-top:12px;max-height:420px;overflow:auto"></pre>
+</details>
+
+<details class="card section" id="qrCard">
+<summary><span>QR tools</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Make a QR code or read one from an image — both run in your browser with vendored libraries. Nothing is uploaded.</p>
+<label for="qrText" style="margin-top:0">Text or link for the QR code</label>
+<input id="qrText" maxlength="1000" placeholder="https://example.com">
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="qrMake" style="flex:1">Make QR code</button>
+<button id="qrDownload" class="secondary" style="flex:1" disabled>Download PNG</button>
+</div>
+<div id="qrCanvasWrap" style="margin-top:16px;text-align:center"></div>
+<label for="qrFile">Read a QR code from an image</label>
+<input id="qrFile" type="file" accept="image/*">
+<div id="qrMsg" class="message" role="status"></div>
+<pre id="qrOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:14px;margin-top:12px"></pre>
+</details>
+
+<details class="card section" id="passwordCard">
+<summary><span>Password generator</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5"><b>Client-side only.</b> Passwords are generated in your browser with crypto.getRandomValues and are never sent to the hub or anywhere else — the server has no password endpoint. Copy it straight into your password manager.</p>
+<label for="pwLength" style="margin-top:0">Length</label>
+<input id="pwLength" type="number" min="8" max="128" value="20">
+<label class="checkline" for="pwLower"><input id="pwLower" type="checkbox" checked><span>Lowercase letters</span></label>
+<label class="checkline" for="pwUpper"><input id="pwUpper" type="checkbox" checked><span>Uppercase letters</span></label>
+<label class="checkline" for="pwDigits"><input id="pwDigits" type="checkbox" checked><span>Digits</span></label>
+<label class="checkline" for="pwSymbols"><input id="pwSymbols" type="checkbox" checked><span>Symbols</span></label>
+<button id="pwGen" class="bigbtn" style="margin-top:16px">Generate password</button>
+<label for="pwOut">Your password (only on this device)</label>
+<input id="pwOut" readonly autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px">
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="pwCopy" class="secondary" style="flex:1">Copy password</button>
+</div>
+<div id="pwMsg" class="message" role="status"></div>
+</details>
+
+<details class="card section" id="convertCard">
+<summary><span>Unit and currency converter</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Units convert in your browser. Currency uses Frankfurter / European Central Bank daily reference rates (keyless) — a daily fix with its date shown, not a live trading price.</p>
+<label for="convValue" style="margin-top:0">Amount</label>
+<input id="convValue" type="number" step="any" value="1">
+<label for="convFrom">From</label>
+<select id="convFrom"></select>
+<label for="convTo">To</label>
+<select id="convTo"></select>
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="convRun" style="flex:1">Convert</button>
+<button id="convSwap" class="secondary" style="flex:1">Swap</button>
+</div>
+<div id="convMsg" class="message" role="status"></div>
+<div id="convOut" class="prov-meta" style="margin-top:8px;font-size:16px"></div>
+</details>
+
+<details class="card section" id="avatarsCard">
+<summary><span>Agent avatars</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Each specialist gets a drawn avatar, a name and a personality. Edit them here; the roles and their instructions stay in Specialist agents setup.</p>
+<div id="avatarList" style="margin-top:8px"></div>
+<div id="avatarMsg" class="message" role="status"></div>
+</details>
+
+<details class="card section" id="activityCard">
+<summary><span>Activity graph</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Runs, successes and failures per day from real hub activity and scheduled-job history (latest 300 events, kept 30 days).</p>
+<label for="graphDays" style="margin-top:0">Range</label>
+<select id="graphDays"><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="30">Last 30 days</option></select>
+<button id="graphRun" class="secondary" style="margin-top:12px;width:100%">Draw graph</button>
+<div id="graphOut" style="margin-top:12px;overflow-x:auto"></div>
+<div id="graphMsg" class="message" role="status"></div>
+</details>
+
+<details class="card section" id="auditCard">
+<summary><span>Audit log</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Every mutating hub API call is recorded from v1.16.0 on. Older entries marked backfill were reconstructed from the activity feed — labeled, not invented. Search and export as JSON or CSV.</p>
+<label for="auditSearch" style="margin-top:0">Search audit log</label>
+<input id="auditSearch" maxlength="120" placeholder="e.g. reminders, POST, 401">
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="auditRun" style="flex:1">Search</button>
+<button id="auditExportJson" class="secondary" style="flex:1">Export JSON</button>
+<button id="auditExportCsv" class="secondary" style="flex:1">Export CSV</button>
+</div>
+<div id="auditMsg" class="message" role="status"></div>
+<div id="auditOut" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="fbQueueCard">
+<summary><span>Freebuff queue order</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">The runner claims highest priority first, then your manual order, then oldest. Move queued tasks up or down and set priority here.</p>
+<button id="fbQueueRefresh" class="secondary" style="width:100%">Refresh queue</button>
+<div id="fbQueueMsg" class="message" role="status"></div>
+<div id="fbQueueList" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="fbFilesCard">
+<summary><span>Freebuff result files</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Browse finished Freebuff tasks: files changed, diff and summary. The hub stores names, diff and summary — the actual sandbox files live on your computer. Download the bundle or send it to your vault.</p>
+<button id="fbFilesRefresh" class="secondary" style="width:100%">Refresh results</button>
+<div id="fbFilesMsg" class="message" role="status"></div>
+<div id="fbFilesList" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="fbTemplatesCard">
+<summary><span>Freebuff task templates</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">One-tap coding tasks: pick a template, add your details, queue it. Generic tasks only — Freebuff sees the prompt and code, never send credentials or private projects.</p>
+<label for="fbTplDetails" style="margin-top:0">Your details (code, bug, feature...)</label>
+<textarea id="fbTplDetails" maxlength="2000" rows="4" placeholder="Paste the generic code or describe the task"></textarea>
+<div id="fbTplList" style="margin-top:8px"></div>
+<label for="fbTplName">Save your own template</label>
+<input id="fbTplName" maxlength="60" placeholder="Template name">
+<label for="fbTplPrompt">Template prompt</label>
+<textarea id="fbTplPrompt" maxlength="3500" rows="3" placeholder="Prompt sent to Freebuff; your details are appended"></textarea>
+<button id="fbTplSave" class="secondary" style="margin-top:12px;width:100%">Save template</button>
+<div id="fbTplMsg" class="message" role="status"></div>
+</details>
+</section>
+
 <section class="view" id="view-more">
 <div class="section-head" style="margin-top:8px"><h2>Run specialist agents</h2></div>
 <div class="card">
@@ -1109,6 +1402,7 @@ return squares.reduce((a, b) => a + b, 0);</textarea>
 <button data-view="jobs"><svg><use href="#i-clock"/></svg>Jobs</button>
 <button data-view="vault"><svg><use href="#i-vault"/></svg>Vault</button>
 <button data-view="tools"><svg><use href="#i-wrench"/></svg>Tools</button>
+<button data-view="life"><svg><use href="#i-life"/></svg>Life</button>
 <button data-view="more"><svg><use href="#i-grid"/></svg>More</button>
 </nav>
 <div id="toastSlot"></div>
@@ -1887,7 +2181,7 @@ function renderExtras(){
       ?"Free usage: "+(fb.meter.hoursLeft!=null?"about "+fb.meter.hoursLeft+"h left":"")+(fb.meter.raw?(fb.meter.hoursLeft!=null?" · ":"")+fb.meter.raw+" used":"")+" (checked "+relTime(fb.meter.at)+")"
       :"Free usage: not reported yet — shows after the next task runs.";
   }
-  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();if(typeof loadWave3==="function")loadWave3();if(typeof loadWave4==="function")loadWave4();if(typeof loadWave5==="function")loadWave5();
+  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();if(typeof loadWave3==="function")loadWave3();if(typeof loadWave4==="function")loadWave4();if(typeof loadWave5==="function")loadWave5();if(typeof loadWave6==="function")loadWave6();
 }
 $("fbQueue").onclick=async()=>{
   const title=$("fbTitle").value.trim(),prompt=$("fbPrompt").value.trim(),model=$("fbModel").value;
@@ -4055,6 +4349,856 @@ async function w5LoadErrors(){
     }
   }catch(e){wrap.textContent=e.message;}
 }
+/* ---- wave 6 UI (v1.16.0): life/admin ---- */
+let wave6Overview=null;
+function w6El(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function w6Item(){const d=document.createElement("div");d.style.borderTop="1px solid var(--border)";d.style.padding="12px 0";return d;}
+async function w6Busy(btn,label,fn){
+  const old=btn.textContent;btn.disabled=true;btn.innerHTML='<span class="spin"></span> '+label;
+  try{return await fn();}finally{btn.disabled=false;btn.textContent=old;}
+}
+function w6DeleteBtn(label,path,restorePath,after){
+  const b=w6El("button","danger small",label);
+  b.onclick=async()=>{
+    try{
+      const d=await api(path,{method:"DELETE"});
+      toast(label+" done.",async()=>{
+        try{await api(restorePath,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({item:d.item})});toast("Restored.");after();}
+        catch(e){toast(e.message);}
+      });
+      after();
+    }catch(e){toast(e.message);}
+  };
+  return b;
+}
+${diffLines.toString().replace('function diffLines','function w6DiffLines')}
+${jsonPathLite.toString().replace('function jsonPathLite','function w6JsonPathLite')}
+${runRegexTests.toString().replace('function runRegexTests','function w6RunRegexTests')}
+${convertUnit.toString().replace('function convertUnit','function w6ConvertUnit')}
+${generatePassword.toString().replace('function generatePassword','function w6GeneratePassword')}
+${enqueueOffline.toString().replace('function enqueueOffline','function w6EnqueueOffline')}
+
+/* offline queue: notes/reminders/bookmarks creates only */
+const W6_OFFLINE_KEY="agent_hub_offline_queue";
+const W6_OFFLINE_PATHS={note:"/api/life/notes",reminder:"/api/life/reminders",bookmark:"/api/life/bookmarks"};
+function w6OfflineRead(){try{const v=JSON.parse(localStorage.getItem(W6_OFFLINE_KEY)||"[]");return Array.isArray(v)?v:[];}catch(e){return[];}}
+function w6OfflineWrite(q){localStorage.setItem(W6_OFFLINE_KEY,JSON.stringify(q));w6RenderOffline();}
+function w6RenderOffline(){
+  const q=w6OfflineRead();
+  const bar=$("offlineBar");if(!bar)return;
+  bar.classList.toggle("hidden",q.length===0);
+  const list=$("offlineList");list.replaceChildren();
+  if(q.length)list.textContent=q.length+" queued: "+q.map(i=>i.type).join(", ")+(navigator.onLine?" — ready to sync.":" — waiting for connection.");
+}
+async function w6Submit(type,payload){
+  const path=W6_OFFLINE_PATHS[type];
+  if(!navigator.onLine){
+    const q=w6EnqueueOffline(w6OfflineRead(),{clientId:"c"+Date.now()+"-"+Math.random().toString(36).slice(2,8),type:type,payload:payload,queuedAt:new Date().toISOString()});
+    w6OfflineWrite(q);
+    return {queuedOffline:true};
+  }
+  try{
+    return await api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  }catch(e){
+    if(e instanceof TypeError){
+      const q=w6EnqueueOffline(w6OfflineRead(),{clientId:"c"+Date.now()+"-"+Math.random().toString(36).slice(2,8),type:type,payload:payload,queuedAt:new Date().toISOString()});
+      w6OfflineWrite(q);
+      return {queuedOffline:true};
+    }
+    throw e;
+  }
+}
+async function w6SyncOffline(){
+  let q=w6OfflineRead();
+  if(!q.length){$("offlineMsg").textContent="Nothing queued.";return {synced:0,left:0};}
+  let synced=0;
+  const remaining=[];
+  for(const item of q){
+    try{
+      await api(W6_OFFLINE_PATHS[item.type],{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(item.payload)});
+      synced++;
+    }catch(e){item.tries=(item.tries||0)+1;remaining.push(item);}
+  }
+  w6OfflineWrite(remaining);
+  $("offlineMsg").textContent="Synced "+synced+" item(s)."+(remaining.length?" "+remaining.length+" still queued (server refused or still offline).":"");
+  if(synced)loadWave6();
+  return {synced:synced,left:remaining.length};
+}
+window.addEventListener("online",()=>{w6RenderOffline();w6SyncOffline();});
+window.addEventListener("offline",w6RenderOffline);
+
+async function loadWave6(){
+  w6RenderOffline();
+  try{
+    const d=await api("/api/wave6/overview");
+    wave6Overview=d;
+    w6RenderPrices(d.prices);w6RenderReminders(d.reminders);
+    w6RenderNotes(d.notes);w6RenderBookmarks(d.bookmarks);
+    w6RenderAvatars(d.avatars);w6RenderTemplates(d.templates);
+    $("briefEnabled").checked=d.weather.brief.enabled;
+    $("briefTime").value=d.weather.brief.time;
+    w6LoadWeather();w6LoadFbQueue();w6LoadFbFiles();
+  }catch(e){/* life cards report their own errors */}
+}
+
+/* weather */
+async function w6LoadWeather(){
+  try{
+    const d=await api("/api/life/weather");
+    const w=d.weather;
+    $("weatherNow").textContent=d.location.name+": "+w.current.label+", "+Math.round(w.current.temperatureF)+"F (feels "+Math.round(w.current.feelsLikeF)+"F), humidity "+Math.round(w.current.humidity)+"%, wind "+Math.round(w.current.windMph)+" mph. Today high "+Math.round(w.today.highF)+"F / low "+Math.round(w.today.lowF)+"F, rain chance "+Math.round(w.today.precipChance)+"%. Source: "+w.source+".";
+    const days=$("weatherDays");days.replaceChildren();
+    for(const day of w.days){
+      const row=w6Item();
+      row.append(w6El("div","",day.date+" — "+day.label+", "+Math.round(day.lowF)+"–"+Math.round(day.highF)+"F, rain "+Math.round(day.precipChance||0)+"%"));
+      days.append(row);
+    }
+  }catch(e){$("weatherMsg").textContent=e.message;}
+}
+$("weatherSearchBtn").onclick=async()=>{
+  const q=$("weatherSearch").value.trim();
+  if(q.length<2){$("weatherMsg").textContent="Type at least 2 letters.";return;}
+  await w6Busy($("weatherSearchBtn"),"Searching...",async()=>{
+    try{
+      const d=await api("/api/life/weather/search?q="+encodeURIComponent(q));
+      const wrap=$("weatherPlaces");wrap.replaceChildren();
+      if(!d.places.length)wrap.append(w6El("div","prov-meta","No places found for that name."));
+      for(const place of d.places){
+        const row=w6Item();const b=w6El("button","secondary small","Use "+place.name);
+        b.onclick=async()=>{
+          try{
+            await api("/api/life/weather/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({location:place})});
+            toast("Weather location set to "+place.name+".");
+            wrap.replaceChildren();w6LoadWeather();loadWave6();
+          }catch(e){toast(e.message);}
+        };
+        row.append(b);wrap.append(row);
+      }
+    }catch(e){$("weatherMsg").textContent=e.message;}
+  });
+};
+$("briefSave").onclick=async()=>{
+  await w6Busy($("briefSave"),"Saving...",async()=>{
+    try{
+      const d=await api("/api/life/weather/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({brief:{enabled:$("briefEnabled").checked,time:$("briefTime").value}})});
+      $("weatherMsg").textContent=d.note+" Schedule: "+(d.brief.enabled?"daily at "+d.brief.time:"off")+".";
+    }catch(e){$("weatherMsg").textContent=e.message;}
+  });
+};
+$("briefShow").onclick=async()=>{
+  await w6Busy($("briefShow"),"Building...",async()=>{
+    try{
+      const d=await api("/api/life/brief");
+      const out=$("briefOut");out.classList.remove("hidden");out.textContent=d.brief;
+    }catch(e){$("weatherMsg").textContent=e.message;}
+  });
+};
+$("briefSend").onclick=async()=>{
+  await w6Busy($("briefSend"),"Sending...",async()=>{
+    try{
+      const d=await api("/api/life/brief/send",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+      const out=$("briefOut");out.classList.remove("hidden");out.textContent=d.brief;
+      $("weatherMsg").textContent=d.note;
+    }catch(e){$("weatherMsg").textContent=e.message;}
+  });
+};
+
+/* reminders */
+function w6RenderReminders(items){
+  const wrap=$("remList");wrap.replaceChildren();
+  if(!items||!items.length){wrap.append(w6El("div","prov-meta","No reminders yet."));return;}
+  for(const r of items){
+    const row=w6Item();
+    const head=w6El("div","row");head.style.justifyContent="space-between";
+    head.append(w6El("strong","",r.text),w6El("span","badge"+(r.status==="pending"?" working":""),r.status));
+    row.append(head);
+    row.append(w6El("div","prov-meta","Due "+new Date(r.dueAt).toLocaleString()+(r.repeat!=="none"?" · repeats "+r.repeat:"")+(r.snoozedUntil?" · snoozed until "+new Date(r.snoozedUntil).toLocaleString():"")+(r.lastNotify?" · last fire: "+(r.lastNotify.queued?"held by quiet hours":r.lastNotify.delivered?"delivered":"no channel reached"):"")));
+    const actions=w6El("div","row");actions.style.marginTop="8px";actions.style.flexWrap="wrap";
+    if(r.status==="pending"){
+      const snooze=w6El("button","secondary small","Snooze 1h");
+      snooze.onclick=async()=>{try{await api("/api/life/reminders/"+r.id+"/snooze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({minutes:60})});toast("Snoozed for an hour.");loadWave6();}catch(e){toast(e.message);}};
+      const done=w6El("button","secondary small","Done");
+      done.onclick=async()=>{try{await api("/api/life/reminders/"+r.id+"/done",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});toast("Marked done.");loadWave6();}catch(e){toast(e.message);}};
+      actions.append(snooze,done);
+    }
+    actions.append(w6DeleteBtn("Delete","/api/life/reminders/"+r.id,"/api/life/reminders/"+r.id+"/restore",loadWave6));
+    row.append(actions);wrap.append(row);
+  }
+}
+$("remAdd").onclick=async()=>{
+  const text=$("remText").value.trim(),due=$("remDue").value;
+  if(!text||!due){$("remMsg").textContent="Write the reminder and pick when.";return;}
+  await w6Busy($("remAdd"),"Setting...",async()=>{
+    try{
+      const d=await w6Submit("reminder",{text:text,dueAt:new Date(due).toISOString(),repeat:$("remRepeat").value});
+      $("remMsg").textContent=d.queuedOffline?"Offline — queued on this device, will sync when you are back.":d.note;
+      $("remText").value="";if(!d.queuedOffline)loadWave6();
+    }catch(e){$("remMsg").textContent=e.message;}
+  });
+};
+
+/* notes */
+function w6RenderNotes(items){
+  const wrap=$("noteList");wrap.replaceChildren();
+  if(!items||!items.length){wrap.append(w6El("div","prov-meta","No notes yet."));return;}
+  for(const n of items){
+    const row=w6Item();
+    const head=w6El("div","row");head.style.justifyContent="space-between";
+    head.append(w6El("strong","",(n.pinned?"Pinned · ":"")+n.title),
+      w6El("span","badge",n.notion?"In Notion":"Local"));
+    row.append(head);
+    row.append(w6El("div","prov-meta",n.text.slice(0,240)+(n.text.length>240?"...":"")));
+    row.append(w6El("div","prov-meta","Updated "+relTime(n.updatedAt)+((n.tags&&n.tags.length)?" · tags: "+n.tags.join(", "):"")));
+    const actions=w6El("div","row");actions.style.marginTop="8px";actions.style.flexWrap="wrap";
+    const pin=w6El("button","secondary small",n.pinned?"Unpin":"Pin");
+    pin.onclick=async()=>{try{await api("/api/life/notes/"+n.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({pinned:!n.pinned})});loadWave6();}catch(e){toast(e.message);}};
+    const sync=w6El("button","secondary small","Sync to Notion");
+    sync.onclick=async()=>{
+      await w6Busy(sync,"Syncing...",async()=>{
+        try{const d=await api("/api/life/notes/"+n.id+"/notion",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});toast(d.note);loadWave6();}
+        catch(e){toast(e.message);}
+      });
+    };
+    actions.append(pin,sync,w6DeleteBtn("Delete","/api/life/notes/"+n.id,"/api/life/notes/"+n.id+"/restore",loadWave6));
+    row.append(actions);wrap.append(row);
+  }
+}
+$("noteAdd").onclick=async()=>{
+  const text=$("noteText").value.trim();
+  if(!text){$("noteMsg").textContent="Write the note first.";return;}
+  await w6Busy($("noteAdd"),"Saving...",async()=>{
+    try{
+      const d=await w6Submit("note",{title:$("noteTitle").value.trim(),text:text});
+      $("noteMsg").textContent=d.queuedOffline?"Offline — queued on this device, will sync when you are back.":d.note;
+      $("noteText").value="";$("noteTitle").value="";if(!d.queuedOffline)loadWave6();
+    }catch(e){$("noteMsg").textContent=e.message;}
+  });
+};
+let w6NoteSearchTimer=null;
+$("noteSearch").addEventListener("input",()=>{
+  clearTimeout(w6NoteSearchTimer);
+  w6NoteSearchTimer=setTimeout(async()=>{
+    try{const d=await api("/api/life/notes?q="+encodeURIComponent($("noteSearch").value.trim()));w6RenderNotes(d.items);}
+    catch(e){$("noteMsg").textContent=e.message;}
+  },300);
+});
+
+/* bookmarks */
+function w6RenderBookmarks(items){
+  const wrap=$("bmList");wrap.replaceChildren();
+  if(!items||!items.length){wrap.append(w6El("div","prov-meta","No bookmarks yet."));return;}
+  for(const b of items){
+    const row=w6Item();
+    const link=w6El("a","",b.title);link.href=b.url;link.target="_blank";link.rel="noopener noreferrer";
+    link.style.fontWeight="700";link.style.overflowWrap="break-word";
+    row.append(link);
+    if(b.summary)row.append(w6El("div","prov-meta",b.summary));
+    row.append(w6El("div","prov-meta",b.url+((b.tags&&b.tags.length)?" · tags: "+b.tags.join(", "):"")+(b.summarySource?" · "+b.summarySource:"")));
+    const actions=w6El("div","row");actions.style.marginTop="8px";
+    actions.append(w6DeleteBtn("Delete","/api/life/bookmarks/"+b.id,"/api/life/bookmarks/"+b.id+"/restore",loadWave6));
+    row.append(actions);wrap.append(row);
+  }
+}
+$("bmAdd").onclick=async()=>{
+  const url=$("bmUrl").value.trim();
+  if(!url){$("bmMsg").textContent="Paste a link first.";return;}
+  await w6Busy($("bmAdd"),"Reading page...",async()=>{
+    try{
+      const d=await w6Submit("bookmark",{url:url});
+      $("bmMsg").textContent=d.queuedOffline?"Offline — queued on this device; summary runs after sync.":"Saved: "+d.item.title;
+      $("bmUrl").value="";if(!d.queuedOffline)loadWave6();
+    }catch(e){$("bmMsg").textContent=e.message;}
+  });
+};
+let w6BmSearchTimer=null;
+$("bmSearch").addEventListener("input",()=>{
+  clearTimeout(w6BmSearchTimer);
+  w6BmSearchTimer=setTimeout(async()=>{
+    try{const d=await api("/api/life/bookmarks?q="+encodeURIComponent($("bmSearch").value.trim()));w6RenderBookmarks(d.items);}
+    catch(e){$("bmMsg").textContent=e.message;}
+  },300);
+});
+
+/* price watch */
+function w6RenderPrices(items){
+  const wrap=$("priceList");wrap.replaceChildren();
+  if(!items||!items.length){wrap.append(w6El("div","prov-meta","No price watches yet."));return;}
+  for(const p of items){
+    const row=w6Item();
+    const head=w6El("div","row");head.style.justifyContent="space-between";
+    head.append(w6El("strong","",p.label),
+      w6El("span","badge"+(p.lastPrice!=null?" working":""),p.lastPrice!=null?(p.currency+" "+p.lastPrice):"no price yet"));
+    row.append(head);
+    const hist=(p.history||[]).slice(-5).map(h=>h.price).join(" → ");
+    row.append(w6El("div","prov-meta",p.url+(p.targetPrice?" · alert at/below "+p.targetPrice:"")+" · checks every "+p.intervalHours+"h"+(p.lastCheckedAt?" · checked "+relTime(p.lastCheckedAt):"")+(hist?" · history: "+hist:"")+(p.priceSource?" · via "+p.priceSource:"")));
+    if(p.lastError)row.append(w6El("div","prov-meta","Last check: "+p.lastError));
+    const actions=w6El("div","row");actions.style.marginTop="8px";actions.style.flexWrap="wrap";
+    const check=w6El("button","secondary small","Check now");
+    check.onclick=async()=>{
+      await w6Busy(check,"Checking...",async()=>{
+        try{const d=await api("/api/life/prices/"+p.id+"/check",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});toast(d.note);loadWave6();}
+        catch(e){toast(e.message);}
+      });
+    };
+    actions.append(check,w6DeleteBtn("Delete","/api/life/prices/"+p.id,"/api/life/prices/"+p.id+"/restore",loadWave6));
+    row.append(actions);wrap.append(row);
+  }
+}
+$("priceAdd").onclick=async()=>{
+  const url=$("priceUrl").value.trim();
+  if(!url){$("priceMsg").textContent="Paste the product page link.";return;}
+  await w6Busy($("priceAdd"),"Checking price...",async()=>{
+    try{
+      const d=await api("/api/life/prices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:url,label:$("priceLabel").value.trim(),targetPrice:$("priceTarget").value?Number($("priceTarget").value):null})});
+      $("priceMsg").textContent=d.note||"Watching.";
+      $("priceUrl").value="";$("priceLabel").value="";$("priceTarget").value="";
+      loadWave6();
+    }catch(e){$("priceMsg").textContent=e.message;}
+  });
+};
+
+/* regex builder */
+function w6RegexTestsFromUi(){
+  return $("regexTests").value.split("\\n").filter(l=>l.length).map(l=>
+    l.startsWith("!")?{input:l.slice(1),shouldMatch:false}:{input:l,shouldMatch:true});
+}
+function w6RenderRegexRun(run){
+  const wrap=$("regexOut");wrap.replaceChildren();
+  if(!run.ok){$("regexMsg").textContent=run.error;return;}
+  $("regexMsg").textContent="Passed "+run.passed+" of "+run.total+" test(s) in your browser.";
+  for(const r of run.results){
+    const row=w6Item();
+    row.append(w6El("div","",(r.pass?"PASS":"FAIL")+" — "+(r.shouldMatch?"should match":"should not match")+": "+r.input));
+    if(r.matches.length)row.append(w6El("div","prov-meta","Matches: "+r.matches.map(m=>JSON.stringify(m.match)+" at "+m.index).join(", ")));
+    wrap.append(row);
+  }
+}
+$("regexBuild").onclick=async()=>{
+  const describe=$("regexDescribe").value.trim();
+  if(!describe){$("regexMsg").textContent="Describe what to match.";return;}
+  await w6Busy($("regexBuild"),"Building...",async()=>{
+    try{
+      const d=await api("/api/life/regex",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({describe:describe})});
+      $("regexPattern").value=d.pattern;$("regexFlags").value=d.flags;
+      $("regexExplain").textContent=d.explanation+" (via "+d.provider+") "+d.note;
+      $("regexTests").value=d.tests.map(t=>(t.shouldMatch===false?"!":"")+t.input).join("\\n");
+      w6RenderRegexRun(w6RunRegexTests(d.pattern,d.flags,w6RegexTestsFromUi()));
+    }catch(e){$("regexMsg").textContent=e.message;}
+  });
+};
+$("regexRun").onclick=()=>{
+  w6RenderRegexRun(w6RunRegexTests($("regexPattern").value,$("regexFlags").value,w6RegexTestsFromUi()));
+};
+
+/* cron builder */
+function w6CronFromPicker(){
+  const freq=$("cronFreq").value;
+  const time=($("cronTime").value||"14:00").split(":");
+  const minute=Number(time[1]||0),hour=Number(time[0]||0);
+  if(freq==="daily")return minute+" "+hour+" * * *";
+  if(freq==="weekdays")return minute+" "+hour+" * * 1-5";
+  if(freq==="weekly")return minute+" "+hour+" * * "+$("cronDay").value;
+  if(freq==="monthly")return minute+" "+hour+" "+Math.min(31,Math.max(1,Number($("cronDom").value)||1))+" * *";
+  if(freq==="hourly")return minute+" * * * *";
+  if(freq==="minutes")return "*/"+Math.min(59,Math.max(1,Number($("cronEveryMin").value)||15))+" * * * *";
+  return "0 14 * * *";
+}
+function w6CronPickerChanged(){
+  const freq=$("cronFreq").value;
+  $("cronDayWrap").classList.toggle("hidden",freq!=="weekly");
+  $("cronDomWrap").classList.toggle("hidden",freq!=="monthly");
+  $("cronMinWrap").classList.toggle("hidden",freq!=="minutes");
+  $("cronTimeWrap").classList.toggle("hidden",freq==="minutes");
+  $("cronExpr").value=w6CronFromPicker();
+}
+["cronFreq","cronDay","cronDom","cronEveryMin","cronTime"].forEach(id=>{
+  $(id).addEventListener("change",w6CronPickerChanged);
+  $(id).addEventListener("input",w6CronPickerChanged);
+});
+$("cronPreview").onclick=async()=>{
+  await w6Busy($("cronPreview"),"Previewing...",async()=>{
+    try{
+      const d=await api("/api/life/cron-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cron:$("cronExpr").value.trim(),count:5})});
+      const wrap=$("cronOut");wrap.replaceChildren();
+      wrap.append(w6El("div","",d.description));
+      for(const run of d.nextRuns){
+        wrap.append(w6El("div","prov-meta",run.replace("T"," ").slice(0,16)+" UTC · your time "+new Date(run).toLocaleString()));
+      }
+      $("cronMsg").textContent="Use this expression in Jobs when creating a scheduled job.";
+    }catch(e){$("cronMsg").textContent=e.message;}
+  });
+};
+$("cronCopy").onclick=async()=>{
+  try{await navigator.clipboard.writeText($("cronExpr").value);toast("Cron expression copied.");}
+  catch(e){$("cronExpr").select();toast("Select and copy the expression.");}
+};
+
+/* diff viewer */
+function w6LoadDiffFile(input,target){
+  input.addEventListener("change",()=>{
+    const file=input.files&&input.files[0];if(!file)return;
+    file.text().then(t=>{$(target).value=t.slice(0,200000);$("diffMsg").textContent="Loaded "+file.name+".";})
+      .catch(e=>{$("diffMsg").textContent="Could not read that file: "+e.message;});
+  });
+}
+w6LoadDiffFile($("diffFileA"),"diffA");w6LoadDiffFile($("diffFileB"),"diffB");
+$("diffRun").onclick=()=>{
+  try{
+    const d=w6DiffLines($("diffA").value,$("diffB").value);
+    $("diffMsg").textContent="Added "+d.stats.added+" line(s), removed "+d.stats.removed+", unchanged "+d.stats.same+".";
+    const wrap=$("diffOut");wrap.replaceChildren();
+    const pre=w6El("pre");pre.style.fontSize="13px";pre.style.lineHeight="1.5";
+    for(const op of d.ops){
+      const line=w6El("div","",(op.type==="add"?"+ ":op.type==="del"?"- ":"  ")+op.text);
+      line.style.whiteSpace="pre-wrap";line.style.wordBreak="break-word";
+      if(op.type==="add"){line.style.background="var(--ok-bg)";line.style.color="var(--ok)";}
+      if(op.type==="del"){line.style.background="var(--bad-bg)";line.style.color="var(--bad)";}
+      pre.append(line);
+    }
+    wrap.append(pre);
+  }catch(e){$("diffMsg").textContent=e.message;}
+};
+
+/* JSON tools */
+function w6ParseJsonUi(){
+  try{return {value:JSON.parse($("jsonInput").value)};}
+  catch(e){return {error:"Invalid JSON: "+e.message};}
+}
+$("jsonFormat").onclick=()=>{
+  const r=w6ParseJsonUi();
+  if(r.error){$("jsonMsg").textContent=r.error;return;}
+  $("jsonInput").value=JSON.stringify(r.value,null,2);
+  $("jsonMsg").textContent="Valid JSON, formatted.";
+};
+$("jsonMinify").onclick=()=>{
+  const r=w6ParseJsonUi();
+  if(r.error){$("jsonMsg").textContent=r.error;return;}
+  $("jsonInput").value=JSON.stringify(r.value);
+  $("jsonMsg").textContent="Valid JSON, minified to "+$("jsonInput").value.length+" characters.";
+};
+$("jsonQuery").onclick=()=>{
+  const r=w6ParseJsonUi();
+  if(r.error){$("jsonMsg").textContent=r.error;return;}
+  try{
+    const results=w6JsonPathLite(r.value,$("jsonPath").value.trim()||"$");
+    const out=$("jsonOut");out.classList.remove("hidden");
+    out.textContent=JSON.stringify(results,null,2);
+    $("jsonMsg").textContent=results.length+" result(s) for "+($("jsonPath").value.trim()||"$")+".";
+  }catch(e){$("jsonMsg").textContent=e.message;}
+};
+
+/* QR tools (vendored lib, lazy-loaded, browser only) */
+let w6QrLibPromise=null;
+function w6LoadQrLib(){
+  if(window.qrcode&&window.jsQR)return Promise.resolve();
+  if(!w6QrLibPromise){
+    w6QrLibPromise=new Promise((resolve,reject)=>{
+      const s=document.createElement("script");
+      s.src="/vendor/qr.js";s.onload=resolve;
+      s.onerror=()=>reject(new Error("QR library failed to load."));
+      document.head.append(s);
+    });
+  }
+  return w6QrLibPromise;
+}
+let w6QrCanvas=null;
+async function w6MakeQr(text){
+  await w6LoadQrLib();
+  const qr=window.qrcode(0,"M");qr.addData(text);qr.make();
+  const n=qr.getModuleCount(),scale=8,quiet=4,size=(n+quiet*2)*scale;
+  const canvas=document.createElement("canvas");canvas.width=size;canvas.height=size;
+  canvas.style.maxWidth="280px";canvas.style.width="100%";canvas.style.height="auto";
+  canvas.style.borderRadius="12px";canvas.setAttribute("role","img");
+  canvas.setAttribute("aria-label","QR code for "+text.slice(0,60));
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#ffffff";ctx.fillRect(0,0,size,size);
+  ctx.fillStyle="#000000";
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    if(qr.isDark(y,x))ctx.fillRect((x+quiet)*scale,(y+quiet)*scale,scale,scale);
+  }
+  return canvas;
+}
+$("qrMake").onclick=async()=>{
+  const text=$("qrText").value.trim();
+  if(!text){$("qrMsg").textContent="Type the text or link first.";return;}
+  await w6Busy($("qrMake"),"Making...",async()=>{
+    try{
+      w6QrCanvas=await w6MakeQr(text);
+      const wrap=$("qrCanvasWrap");wrap.replaceChildren(w6QrCanvas);
+      $("qrDownload").disabled=false;
+      $("qrMsg").textContent="QR code made in your browser. Nothing was uploaded.";
+    }catch(e){$("qrMsg").textContent="Could not make that QR code: "+e.message+" (very long text may not fit).";}
+  });
+};
+$("qrDownload").onclick=()=>{
+  if(!w6QrCanvas)return;
+  w6QrCanvas.toBlob(blob=>{
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;a.download="agent-hub-qr.png";
+    document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+  },"image/png");
+};
+async function w6ReadQrFile(file){
+  await w6LoadQrLib();
+  const bitmap=await createImageBitmap(file);
+  const maxSide=1600;
+  const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
+  const ctx=canvas.getContext("2d");
+  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  const image=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const found=window.jsQR(image.data,canvas.width,canvas.height);
+  return found?found.data:null;
+}
+$("qrFile").addEventListener("change",async()=>{
+  const file=$("qrFile").files&&$("qrFile").files[0];if(!file)return;
+  $("qrMsg").textContent="Reading image in your browser...";
+  try{
+    const data=await w6ReadQrFile(file);
+    const out=$("qrOut");
+    if(data){out.classList.remove("hidden");out.textContent=data;$("qrMsg").textContent="QR code read. Nothing was uploaded.";}
+    else{out.classList.add("hidden");$("qrMsg").textContent="No QR code found in that image. Try a sharper, straighter photo.";}
+  }catch(e){$("qrMsg").textContent="Could not read that image: "+e.message;}
+});
+
+/* password generator: client-side only, no network */
+$("pwGen").onclick=()=>{
+  try{
+    const result=w6GeneratePassword({
+      length:Number($("pwLength").value)||20,
+      lower:$("pwLower").checked,upper:$("pwUpper").checked,
+      digits:$("pwDigits").checked,symbols:$("pwSymbols").checked
+    });
+    $("pwOut").value=result.password;
+    $("pwMsg").textContent="About "+result.entropyBits+" bits of entropy from a "+result.poolSize+
+      "-character pool. Generated on this device only — never sent anywhere.";
+  }catch(e){$("pwMsg").textContent=e.message;}
+};
+$("pwCopy").onclick=async()=>{
+  if(!$("pwOut").value){$("pwMsg").textContent="Generate one first.";return;}
+  try{await navigator.clipboard.writeText($("pwOut").value);toast("Password copied.");}
+  catch(e){$("pwOut").select();toast("Select and copy the password.");}
+};
+
+/* converter */
+const W6_UNIT_GROUPS=[
+  ["Length",["m","km","cm","mm","mi","yd","ft","in"]],
+  ["Mass",["kg","g","mg","lb","oz","t"]],
+  ["Volume",["l","ml","gal","qt","cup","floz"]],
+  ["Speed",["m/s","km/h","mph","kn"]],
+  ["Data",["B","KB","MB","GB","TB","KiB","MiB","GiB"]],
+  ["Time",["s","min","h","day","week"]],
+  ["Area",["m2","km2","ft2","acre","ha"]],
+  ["Temperature",["C","F","K"]]
+];
+const W6_CURRENCIES=["USD","EUR","GBP","JPY","CAD","AUD","CHF","CNY","INR","MXN","BRL","KRW"];
+function w6FillConvert(){
+  for(const id of ["convFrom","convTo"]){
+    const sel=$(id);sel.replaceChildren();
+    for(const pair of W6_UNIT_GROUPS){
+      const group=document.createElement("optgroup");group.label=pair[0];
+      for(const unit of pair[1])group.append(new Option(unit,unit));
+      sel.append(group);
+    }
+    const money=document.createElement("optgroup");money.label="Currency (ECB daily)";
+    for(const code of W6_CURRENCIES)money.append(new Option(code,code));
+    sel.append(money);
+  }
+  $("convFrom").value="mi";$("convTo").value="km";
+}
+w6FillConvert();
+$("convSwap").onclick=()=>{
+  const from=$("convFrom").value;$("convFrom").value=$("convTo").value;$("convTo").value=from;
+};
+$("convRun").onclick=async()=>{
+  const value=Number($("convValue").value),from=$("convFrom").value,to=$("convTo").value;
+  if(!Number.isFinite(value)){$("convMsg").textContent="Enter a number.";return;}
+  const fromMoney=W6_CURRENCIES.includes(from),toMoney=W6_CURRENCIES.includes(to);
+  if(fromMoney!==toMoney){$("convMsg").textContent="Currency converts to currency; units convert to units.";return;}
+  if(!fromMoney){
+    try{
+      const result=w6ConvertUnit(value,from,to);
+      $("convOut").textContent=value+" "+from+" = "+Number(result.toPrecision(10))+" "+to;
+      $("convMsg").textContent="Converted in your browser.";
+    }catch(e){$("convMsg").textContent=e.message;}
+    return;
+  }
+  await w6Busy($("convRun"),"Getting rates...",async()=>{
+    try{
+      const d=await api("/api/life/currency?base="+from);
+      const rate=from===to?1:d.rates[to];
+      if(!rate)throw new Error("No "+to+" rate in the "+d.date+" fix.");
+      $("convOut").textContent=value+" "+from+" = "+Number((value*rate).toPrecision(10))+" "+to;
+      $("convMsg").textContent="Rate 1 "+from+" = "+rate+" "+to+". "+d.source+" Fix date: "+d.date+(d.cached?" (cached)":"")+".";
+    }catch(e){$("convMsg").textContent=e.message;}
+  });
+};
+
+/* avatars */
+function w6RenderAvatars(avatars){
+  const wrap=$("avatarList");wrap.replaceChildren();
+  if(!avatars)return;
+  for(const a of avatars){
+    const row=w6Item();
+    const head=w6El("div","row");head.style.alignItems="flex-start";
+    const pic=w6El("div");pic.innerHTML=a.svg;
+    pic.style.width="64px";pic.style.height="64px";pic.style.flexShrink="0";
+    pic.firstChild.style.width="64px";pic.firstChild.style.height="64px";
+    const body=w6El("div");body.style.flex="1";body.style.minWidth="0";
+    body.append(w6El("strong","",a.name+" · "+a.role));
+    body.append(w6El("div","prov-meta",a.personality));
+    head.append(pic,body);row.append(head);
+    const name=w6El("input");name.value=a.name;name.maxLength=40;name.setAttribute("aria-label",a.role+" name");
+    name.style.marginTop="12px";
+    const personality=w6El("textarea");personality.value=a.personality;personality.maxLength=400;
+    personality.rows=2;personality.style.marginTop="8px";
+    personality.setAttribute("aria-label",a.role+" personality");
+    const hue=w6El("input");hue.type="range";hue.min="0";hue.max="360";hue.value=String(a.hue);
+    hue.style.marginTop="8px";hue.setAttribute("aria-label",a.role+" color");
+    const style=w6El("select");style.style.marginTop="8px";
+    for(const s of ["rings","orbit","blocks","shield","check"])style.append(new Option(s,s));
+    style.value=a.style;
+    const actions=w6El("div","row");actions.style.marginTop="12px";actions.style.flexWrap="wrap";
+    const save=w6El("button","secondary small","Save "+a.role);
+    save.onclick=async()=>{
+      await w6Busy(save,"Saving...",async()=>{
+        try{
+          const d=await api("/api/life/avatars/"+a.role,{method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({name:name.value,personality:personality.value,hue:Number(hue.value),style:style.value})});
+          w6RenderAvatars(d.avatars);toast(a.role+" avatar saved.");
+        }catch(e){toast(e.message);}
+      });
+    };
+    const reset=w6El("button","ghost small","Reset");
+    reset.onclick=async()=>{
+      try{
+        const d=await api("/api/life/avatars/"+a.role,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reset:true})});
+        w6RenderAvatars(d.avatars);toast(a.role+" avatar reset.");
+      }catch(e){toast(e.message);}
+    };
+    actions.append(save,reset);
+    row.append(name,personality,hue,style,actions);
+    wrap.append(row);
+  }
+}
+
+/* activity graph (drawn SVG from real data) */
+$("graphRun").onclick=async()=>{
+  await w6Busy($("graphRun"),"Drawing...",async()=>{
+    try{
+      const d=await api("/api/life/activity-graph?days="+$("graphDays").value);
+      const wrap=$("graphOut");wrap.replaceChildren();
+      const max=Math.max(1,...d.days.map(day=>day.ok+day.fail));
+      const barW=26,gap=8,height=150,width=d.days.length*(barW+gap)+gap;
+      let svg='<svg viewBox="0 0 '+width+' '+(height+34)+'" width="'+width+'" height="'+(height+34)+'" role="img" aria-label="Activity graph">';
+      d.days.forEach((day,i)=>{
+        const x=gap+i*(barW+gap);
+        const okH=Math.round(day.ok/max*height),failH=Math.round(day.fail/max*height);
+        svg+='<rect x="'+x+'" y="'+(height-okH)+'" width="'+barW+'" height="'+okH+'" rx="4" fill="var(--ok)"><title>'+day.day+": "+day.ok+" ok</title></rect>";
+        if(failH)svg+='<rect x="'+x+'" y="'+(height-okH-failH)+'" width="'+barW+'" height="'+failH+'" rx="4" fill="var(--bad)"><title>'+day.day+": "+day.fail+" failed</title></rect>";
+        svg+='<text x="'+(x+barW/2)+'" y="'+(height+16)+'" text-anchor="middle" font-size="9" fill="var(--muted)">'+day.day.slice(5)+"</text>";
+        const total=day.ok+day.fail;
+        if(total)svg+='<text x="'+(x+barW/2)+'" y="'+(height-okH-failH-4)+'" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text)">'+total+"</text>";
+      });
+      svg+="</svg>";
+      const holder=w6El("div");holder.innerHTML=svg;wrap.append(holder);
+      const kinds=Object.entries(d.byKind).sort((a,b)=>b[1]-a[1]).map(pair=>pair[0]+" "+pair[1]).join(" · ");
+      wrap.append(w6El("div","prov-meta",d.total+" events: "+d.okTotal+" ok, "+d.failTotal+" failed. By kind: "+(kinds||"none")+". "+d.note));
+      $("graphMsg").textContent="";
+    }catch(e){$("graphMsg").textContent=e.message;}
+  });
+};
+
+/* audit log */
+async function w6LoadAudit(){
+  const q=$("auditSearch").value.trim();
+  const d=await api("/api/life/audit"+(q?"?q="+encodeURIComponent(q):""));
+  const wrap=$("auditOut");wrap.replaceChildren();
+  wrap.append(w6El("div","prov-meta",d.entries.length+" shown of "+d.total+" recorded. "+d.note));
+  for(const e of d.entries.slice(0,60)){
+    const row=w6Item();
+    row.append(w6El("div","",e.method+" "+e.path+" → "+e.status+(e.source==="backfill-activity"?" (backfill)":"")));
+    row.append(w6El("div","prov-meta",new Date(e.at).toLocaleString()+(e.detail?" · "+e.detail:"")));
+    wrap.append(row);
+  }
+  return d;
+}
+$("auditRun").onclick=async()=>{
+  await w6Busy($("auditRun"),"Searching...",async()=>{
+    try{await w6LoadAudit();$("auditMsg").textContent="";}
+    catch(e){$("auditMsg").textContent=e.message;}
+  });
+};
+async function w6AuditExport(format){
+  const q=$("auditSearch").value.trim();
+  const r=await fetch("/api/life/audit/export?format="+format+(q?"&q="+encodeURIComponent(q):""),{headers:auth()});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||"Export failed.");}
+  const blob=await r.blob();
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");a.href=url;a.download="agent-hub-audit."+format;
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+$("auditExportJson").onclick=async()=>{try{await w6AuditExport("json");toast("Audit JSON downloaded.");}catch(e){toast(e.message);}};
+$("auditExportCsv").onclick=async()=>{try{await w6AuditExport("csv");toast("Audit CSV downloaded.");}catch(e){toast(e.message);}};
+
+/* Freebuff queue order */
+async function w6LoadFbQueue(){
+  try{
+    const d=await api("/api/life/freebuff/queue");
+    const wrap=$("fbQueueList");wrap.replaceChildren();
+    wrap.append(w6El("div","prov-meta",d.note));
+    if(!d.queued.length)wrap.append(w6El("div","prov-meta","Queue is empty. Queue a task on Home or from a template below."));
+    d.queued.forEach((job,index)=>{
+      const row=w6Item();
+      const head=w6El("div","row");head.style.justifyContent="space-between";
+      head.append(w6El("strong","","#"+job.queuePosition+" "+job.title),
+        w6El("span","badge","priority "+job.priority));
+      row.append(head);
+      row.append(w6El("div","prov-meta","Queued "+relTime(job.createdAt)+" · sandbox "+job.sandbox+" · model "+job.model));
+      const actions=w6El("div","row");actions.style.marginTop="8px";actions.style.flexWrap="wrap";
+      const up=w6El("button","secondary small","Move up");up.disabled=index===0;
+      const down=w6El("button","secondary small","Move down");down.disabled=index===d.queued.length-1;
+      async function move(dir){
+        const ids=d.queued.map(j=>j.id);
+        const other=index+dir;
+        const tmp=ids[index];ids[index]=ids[other];ids[other]=tmp;
+        try{
+          await api("/api/life/freebuff/reorder",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderedIds:ids})});
+          toast("Queue reordered.");w6LoadFbQueue();
+        }catch(e){toast(e.message);}
+      }
+      up.onclick=()=>move(-1);down.onclick=()=>move(1);
+      const prio=w6El("select");prio.style.width="auto";prio.setAttribute("aria-label","Priority for "+job.title);
+      for(const p of [5,2,0,-2,-5])prio.append(new Option(p===5?"Highest (5)":p===2?"High (2)":p===0?"Normal (0)":p===-2?"Low (-2)":"Lowest (-5)",String(p)));
+      prio.value=String(job.priority);
+      prio.onchange=async()=>{
+        try{
+          await api("/api/life/freebuff/jobs/"+job.id+"/priority",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({priority:Number(prio.value)})});
+          toast("Priority set.");w6LoadFbQueue();
+        }catch(e){toast(e.message);}
+      };
+      actions.append(up,down,prio);
+      row.append(actions);wrap.append(row);
+    });
+  }catch(e){$("fbQueueMsg").textContent=e.message;}
+}
+$("fbQueueRefresh").onclick=()=>w6LoadFbQueue();
+
+/* Freebuff result files */
+async function w6LoadFbFiles(){
+  try{
+    const d=await api("/api/life/freebuff/files");
+    const wrap=$("fbFilesList");wrap.replaceChildren();
+    wrap.append(w6El("div","prov-meta",d.note));
+    if(!d.jobs.length)wrap.append(w6El("div","prov-meta","No finished Freebuff tasks yet."));
+    for(const job of d.jobs){
+      const row=w6Item();
+      const head=w6El("div","row");head.style.justifyContent="space-between";
+      head.append(w6El("strong","",job.title),
+        w6El("span","badge"+(job.status==="completed"?" working":" failing"),job.status));
+      row.append(head);
+      row.append(w6El("div","prov-meta","Sandbox "+job.sandbox+" · finished "+(job.finishedAt?relTime(job.finishedAt):"unknown")+
+        (job.files.length?" · files: "+job.files.join(", "):" · no files changed")));
+      if(job.summary)row.append(w6El("div","prov-meta",job.summary.slice(0,300)));
+      if(job.error)row.append(w6El("div","prov-meta","Error: "+job.error));
+      const actions=w6El("div","row");actions.style.marginTop="8px";actions.style.flexWrap="wrap";
+      async function download(kind,label){
+        const r=await fetch("/api/life/freebuff/files/"+job.id+"/download?kind="+kind,{headers:auth()});
+        if(!r.ok){const dd=await r.json().catch(()=>({}));toast(dd.error||"Download failed.");return;}
+        const blob=await r.blob();
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement("a");a.href=url;
+        a.download="freebuff-"+job.id.slice(0,8)+"-"+kind+(kind==="diff"?".patch":".md");
+        document.body.append(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),4000);
+        toast(label+" downloaded.");
+      }
+      const bundle=w6El("button","secondary small","Download bundle");
+      bundle.onclick=()=>download("bundle","Result bundle");
+      actions.append(bundle);
+      if(job.hasDiff){
+        const diff=w6El("button","secondary small","Download diff");
+        diff.onclick=()=>download("diff","Diff");
+        actions.append(diff);
+      }
+      const vault=w6El("button","secondary small","Send to vault");
+      vault.onclick=async()=>{
+        await w6Busy(vault,"Saving...",async()=>{
+          try{
+            const dd=await api("/api/life/freebuff/files/"+job.id+"/to-vault",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+            toast(dd.note);
+          }catch(e){toast(e.message);}
+        });
+      };
+      actions.append(vault);
+      row.append(actions);wrap.append(row);
+    }
+  }catch(e){$("fbFilesMsg").textContent=e.message;}
+}
+$("fbFilesRefresh").onclick=()=>w6LoadFbFiles();
+
+/* Freebuff templates */
+function w6RenderTemplates(templates){
+  const wrap=$("fbTplList");wrap.replaceChildren();
+  if(!templates)return;
+  for(const t of templates){
+    const row=w6Item();
+    const head=w6El("div","row");head.style.justifyContent="space-between";
+    head.append(w6El("strong","",t.name),w6El("span","badge",t.builtin?"built-in":"yours"));
+    row.append(head);
+    row.append(w6El("div","prov-meta",t.prompt.slice(0,180)+"..."));
+    const actions=w6El("div","row");actions.style.marginTop="8px";actions.style.flexWrap="wrap";
+    const queue=w6El("button","small","Queue "+t.name);
+    queue.onclick=async()=>{
+      await w6Busy(queue,"Queueing...",async()=>{
+        try{
+          const d=await api("/api/life/freebuff/templates/"+t.id+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({details:$("fbTplDetails").value.trim()})});
+          $("fbTplMsg").textContent=d.note+" Task: "+d.job.title+" (position "+(d.job.queuePosition||"next")+").";
+          toast("Template task queued.");w6LoadFbQueue();
+        }catch(e){$("fbTplMsg").textContent=e.message;}
+      });
+    };
+    actions.append(queue);
+    if(!t.builtin){
+      actions.append(w6DeleteBtn("Delete","/api/life/freebuff/templates/"+t.id,
+        "/api/life/freebuff/templates/"+t.id+"/restore",loadWave6));
+    }
+    row.append(actions);wrap.append(row);
+  }
+}
+$("fbTplSave").onclick=async()=>{
+  const name=$("fbTplName").value.trim(),prompt=$("fbTplPrompt").value.trim();
+  if(!name||!prompt){$("fbTplMsg").textContent="Give the template a name and a prompt.";return;}
+  await w6Busy($("fbTplSave"),"Saving...",async()=>{
+    try{
+      await api("/api/life/freebuff/templates",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:name,prompt:prompt})});
+      $("fbTplName").value="";$("fbTplPrompt").value="";
+      $("fbTplMsg").textContent="Template saved.";
+      loadWave6();
+    }catch(e){$("fbTplMsg").textContent=e.message;}
+  });
+};
+$("offlineSync").onclick=()=>w6SyncOffline();
+$("offlineClear").onclick=()=>{
+  const q=w6OfflineRead();
+  w6OfflineWrite([]);
+  toast("Discarded "+q.length+" queued item(s).",()=>{w6OfflineWrite(q);});
+};
+w6CronPickerChanged();
+
+/* proof hooks: the exact functions the cards run */
+window.__w6={
+  diffLines:w6DiffLines,jsonPathLite:w6JsonPathLite,runRegexTests:w6RunRegexTests,
+  convertUnit:w6ConvertUnit,generatePassword:w6GeneratePassword,
+  enqueueOffline:w6EnqueueOffline,makeQr:w6MakeQr,readQrFile:w6ReadQrFile,
+  submit:w6Submit,syncOffline:w6SyncOffline,offlineRead:w6OfflineRead,
+  loadWave6:loadWave6,loadAudit:w6LoadAudit
+};
+
 </script></body></html>
 `;
 
@@ -4190,10 +5334,11 @@ async function callProvider(env, id, messages, options={}) {
 }
 async function handle(request, env, ctx) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.15.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.16.0"});
   if(request.method==="GET"&&url.pathname==="/sw.js")return new Response(SERVICE_WORKER_JS,{headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/"}});
   if(request.method==="GET"&&url.pathname==="/manifest.webmanifest")return new Response(JSON.stringify({name:"AI Agent Hub",short_name:"Agent Hub",start_url:"/",display:"standalone",background_color:"#0b0f1a",theme_color:"#0b0f1a",icons:[{src:"/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]}),{headers:{"content-type":"application/manifest+json","cache-control":"no-cache"}});
   if(request.method==="GET"&&url.pathname==="/icon.svg")return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b0f1a"/><circle cx="50" cy="38" r="16" fill="none" stroke="#6ea8fe" stroke-width="6"/><path d="M28 78c6-12 14-18 22-18s16 6 22 18" fill="none" stroke="#6ea8fe" stroke-width="6" stroke-linecap="round"/></svg>',{headers:{"content-type":"image/svg+xml","cache-control":"public, max-age=86400"}});
+  if(request.method==="GET"&&url.pathname==="/vendor/qr.js")return new Response(QR_LIB_JS,{headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"public, max-age=86400","x-content-type-options":"nosniff"}});
   if(url.pathname.startsWith("/hooks/"))return hubWave3.handlePublic(request,env,url,ctx);
   if(url.pathname.startsWith("/share/"))return hubWave4.handlePublic(request,env,url);
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
@@ -4234,6 +5379,8 @@ async function handle(request, env, ctx) {
   if(wave4Response)return wave4Response;
   const wave5Response=await hubWave5.handle(request,env,url);
   if(wave5Response)return wave5Response;
+  const wave6Response=await hubWave6.handle(request,env,url);
+  if(wave6Response)return wave6Response;
   if(url.pathname==="/api/logout"&&request.method==="POST"){await deleteSession(supplied,env);return json({ok:true});}
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
     const storedJobs=await getCronJobs(env);
@@ -4393,7 +5540,7 @@ async function handle(request, env, ctx) {
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.15.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.16.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -4553,6 +5700,28 @@ const hubWave5 = createHubWave5({
   getProviderKeys: (env, id) => hubWave2.getKeysForCall(env, id),
   getDefaultModel,
   callRouted: (env, opts) => hubWave1.callRouted(env, opts)
+});
+const hubWave6 = createHubWave6({
+  json,
+  recordActivity,
+  notify: (env, text) => hubWave3.notify(env, text),
+  callRouted: (env, opts) => hubWave1.callRouted(env, opts),
+  uploadBytes: (env, input) => uploadTelegramBytes(env, input),
+  guardedFetch: (url, options) => hubWave5.guardedFetch(url, options),
+  listJobs: env => getCronJobsFast(env),
+  listActivity,
+  freebuff: {
+    list: (env, limit) => listFreebuffJobs(env, limit),
+    get: (env, id) => getFreebuffJob(env, id),
+    create: (env, input) => createFreebuffJob(env, input),
+    reorder: (env, orderedIds) => reorderFreebuffJobs(env, orderedIds),
+    setPriority: (env, id, priority) => setFreebuffPriority(env, id, priority)
+  },
+  notion: {
+    searchPages: notionSearchPages,
+    appendBlocks: notionAppendBlocks,
+    createChildPage: notionCreateChildPage
+  }
 });
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
@@ -4761,13 +5930,13 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.15.0"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.16.0"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");
   if(lastError)await env.VAULT.delete("system:cron:last_error");
 }
 export default {
-  async fetch(request,env,ctx){try{return await handle(request,env,ctx);}catch(e){return json({error:e?.message||"Request failed."},502);}},
-  async scheduled(controller,env,ctx){const previousRaw=await env.VAULT.get("system:cron:last_tick");const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;try{await runDueCronJobs(controller,env,ctx,previous);await hubWave3.tick(env,Number(controller.scheduledTime||Date.now()));await recordCronTick(controller,env);if(new Date(controller.scheduledTime||Date.now()).getUTCMinutes()===7&&ctx&&ctx.waitUntil)ctx.waitUntil(hubExtras.runProviderHealth(env).catch(()=>{}));}catch(error){const message=String(error?.message||"Cron scheduler failed.").slice(0,300);try{const raw=await env.VAULT.get("system:cron:last_error");let existing=null;try{existing=raw?JSON.parse(raw):null;}catch{}if(existing?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});}catch{}throw error;}}
+  async fetch(request,env,ctx){try{const response=await handle(request,env,ctx);try{const auditUrl=new URL(request.url);if(request.method!=="GET"&&(auditUrl.pathname.startsWith("/api/")||auditUrl.pathname==="/mcp")&&!auditUrl.pathname.startsWith("/api/freebuff/runner/")&&!auditUrl.pathname.startsWith("/api/analysis/runner/")){const auditWrite=hubWave6.audit(env,{method:request.method,path:auditUrl.pathname,status:response.status});if(ctx&&ctx.waitUntil)ctx.waitUntil(auditWrite);else await auditWrite;}}catch{}return response;}catch(e){return json({error:e?.message||"Request failed."},502);}},
+  async scheduled(controller,env,ctx){const previousRaw=await env.VAULT.get("system:cron:last_tick");const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;try{await runDueCronJobs(controller,env,ctx,previous);await hubWave3.tick(env,Number(controller.scheduledTime||Date.now()));await hubWave6.tick(env,Number(controller.scheduledTime||Date.now()));await recordCronTick(controller,env);if(new Date(controller.scheduledTime||Date.now()).getUTCMinutes()===7&&ctx&&ctx.waitUntil)ctx.waitUntil(hubExtras.runProviderHealth(env).catch(()=>{}));}catch(error){const message=String(error?.message||"Cron scheduler failed.").slice(0,300);try{const raw=await env.VAULT.get("system:cron:last_error");let existing=null;try{existing=raw?JSON.parse(raw):null;}catch{}if(existing?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});}catch{}throw error;}}
 };

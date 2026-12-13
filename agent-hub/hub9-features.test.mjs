@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const src = await readFile(new URL('./cloudflare-worker.js', import.meta.url), 'utf8');
 test('v1.15.0 wires hub-extras routes, health schedule, notify hooks', () => {
-  assert.match(src, /version:"1\.15\.0"/);
+  assert.match(src, /version:"1\.16\.0"/);
   assert.match(src, /hubExtras\.handle\(request,env,url\)/);
   assert.match(src, /getUTCMinutes\(\)===7/);
   assert.match(src, /runProviderHealth/);

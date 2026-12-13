@@ -260,7 +260,7 @@ test("unknown wave2 route returns null so other handlers still run", async () =>
 
 test("v1.15.0 worker wires wave2 routes, UI cards, zero password fields", async () => {
   const src = await readFile(new URL("./cloudflare-worker.js", import.meta.url), "utf8");
-  assert.match(src, /version:"1\.15\.0"/);
+  assert.match(src, /version:"1\.16\.0"/);
   assert.match(src, /createHubWave2/);
   assert.match(src, /hubWave2\.handle\(request,env,url\)/);
   assert.match(src, /isRotatable\(Number\(error\?\.status/);

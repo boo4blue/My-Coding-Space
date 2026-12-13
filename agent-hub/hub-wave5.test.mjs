@@ -541,7 +541,7 @@ test("worker wires wave5: routes after auth, Tools view, v1.15.0, zero password 
   const worker = await readFile(new URL("./cloudflare-worker.js", import.meta.url), "utf8");
   assert.ok(worker.includes('import { createHubWave5 } from "./hub-wave5.mjs"'));
   assert.ok(worker.includes("const wave5Response=await hubWave5.handle(request,env,url)"));
-  assert.ok(worker.includes('version:"1.15.0"'));
+  assert.ok(worker.includes('version:"1.16.0"'));
   assert.ok(worker.includes('id="view-tools"'));
   assert.ok(worker.includes('data-view="tools"'));
   for (const id of ["pdfCard", "codeCard", "apiCard", "summarizeCard", "translateCard",
