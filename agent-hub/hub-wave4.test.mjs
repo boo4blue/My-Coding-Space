@@ -333,7 +333,7 @@ test("overview reports models, limits and honest edit/share notes", async () => 
     new URL("https://hub.test/api/nope")), null);
 });
 
-test("worker wires wave4: public share route before auth, UI cards, v1.14.0", async () => {
+test("worker wires wave4: public share route before auth, UI cards, v1.15.0", async () => {
   const worker = await readFile(new URL("./cloudflare-worker.js", import.meta.url), "utf8");
   assert.ok(worker.includes('url.pathname.startsWith("/share/")'));
   assert.ok(worker.indexOf('startsWith("/share/")') < worker.indexOf("authorizeToken(supplied,env)"));
@@ -342,7 +342,7 @@ test("worker wires wave4: public share route before auth, UI cards, v1.14.0", as
     "editCanvas", "ttsText", "transcribeInput", "ocrInput", "voiceBtn"]) {
     assert.ok(worker.includes('id="' + id + '"'), "UI has " + id);
   }
-  assert.ok(worker.includes('version:"1.14.0"'));
+  assert.ok(worker.includes('version:"1.15.0"'));
   assert.ok(!worker.includes('type="password"'));
   assert.ok(worker.includes("getUserMedia"), "mic uses real getUserMedia");
   assert.ok(worker.includes("XMLHttpRequest"), "upload progress uses XHR");

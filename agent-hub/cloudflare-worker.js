@@ -10,6 +10,7 @@ import { createHubWave1 } from "./hub-wave1.mjs";
 import { createHubWave2, isRotatable, summarizeUsage } from "./hub-wave2.mjs";
 import { createHubWave3, SERVICE_WORKER_JS } from "./hub-wave3.mjs";
 import { createHubWave4 } from "./hub-wave4.mjs";
+import { createHubWave5 } from "./hub-wave5.mjs";
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
@@ -162,7 +163,7 @@ const headers = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",
-  "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 };
 
 const html = `<!doctype html>
@@ -336,6 +337,7 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
 <symbol id="i-vault" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.6"/></symbol>
 <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+<symbol id="i-wrench" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></symbol>
 <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.5 4.5l1.4 1.4M18.1 18.1l1.4 1.4M19.5 4.5l-1.4 1.4M5.9 18.1l-1.4 1.4"/></symbol>
 <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
 <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5"/></symbol>
@@ -846,6 +848,181 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 </div>
 </section>
 
+<!-- TOOLS (Wave 5) -->
+<section class="view" id="view-tools">
+<div class="section-head" style="margin-top:8px"><h2>Tools</h2><span class="badge">Wave 5</span></div>
+<p class="muted small" style="margin:0 0 16px;line-height:1.5">Everyday tools that run on your hub: PDFs, a sandboxed code runner, an API playground, summaries, translation, writing, research, charts, screenshot help and error explanations. Limits are stated on each card — nothing here fakes a result.</p>
+
+<details class="card" id="pdfCard">
+<summary><span>PDF tools — merge, split, read text</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Merge up to 10 PDFs (25 MB each, 50 MB total), extract pages like <b>1-3,5</b>, or pull the text layer out. Runs on the hub with a vendored PDF library — no outside service sees your files. Password-encrypted PDFs are refused honestly; scanned pages have no text layer (use OCR in Media studio).</p>
+<label for="pdfFiles" style="margin-top:0">PDF file(s)</label>
+<input id="pdfFiles" type="file" accept="application/pdf,.pdf" multiple>
+<div id="pdfInfo" class="prov-meta" style="margin-top:8px"></div>
+<label for="pdfPages">Pages to extract (split only, e.g. 1-3,5)</label>
+<input id="pdfPages" maxlength="120" placeholder="e.g. 1-3,5" autocapitalize="off" autocorrect="off" spellcheck="false">
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="pdfMergeBtn" style="flex:1">Merge PDFs</button>
+<button id="pdfSplitBtn" class="secondary" style="flex:1">Extract pages</button>
+<button id="pdfTextBtn" class="secondary" style="flex:1">Read text</button>
+</div>
+<div id="pdfMsg" class="message" role="status"></div>
+<div id="pdfResult" style="margin-top:8px"></div>
+<pre id="pdfTextOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:14px;margin-top:12px;max-height:420px;overflow:auto"></pre>
+</details>
+
+<details class="card section" id="codeCard">
+<summary><span>Code runner — sandboxed JavaScript</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Runs in a sealed worker in your browser: no network, no hub secrets, no files. Hard time limit (the worker is killed), output capped at 32 KB. Use <b>console.log</b> and <b>return</b> a value. Top-level await works.</p>
+<label for="codeInput" style="margin-top:0">JavaScript</label>
+<textarea id="codeInput" maxlength="20000" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">console.log("hello from the sandbox");
+const squares = [1,2,3,4,5].map(n => n * n);
+console.log("squares", squares);
+return squares.reduce((a, b) => a + b, 0);</textarea>
+<label for="codeTimeout">Time limit</label>
+<select id="codeTimeout"><option value="1000">1 second</option><option value="3000" selected>3 seconds</option><option value="5000">5 seconds</option></select>
+<div class="row" style="margin-top:12px">
+<button id="codeRunBtn" style="flex:1">Run code</button>
+<button id="codeSaveBtn" class="secondary">Save snippet</button>
+</div>
+<div id="codeMsg" class="message" role="status"></div>
+<pre id="codeOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:13px;margin-top:12px;font-family:ui-monospace,Menlo,Consolas,monospace"></pre>
+<div class="section-head" style="margin-top:20px"><h2 style="font-size:15px">Saved snippets</h2></div>
+<div id="codeSnippets" class="muted small">No snippets yet.</div>
+</details>
+
+<details class="card section" id="apiCard">
+<summary><span>API playground</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Send real requests from the hub and read the response. Private/local addresses are blocked and every redirect is re-checked. Anything you type in headers is sent to that API — only paste keys you mean to send there. Saved requests stay in your hub.</p>
+<label for="apiMethod" style="margin-top:0">Method</label>
+<select id="apiMethod"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option></select>
+<label for="apiUrl">URL</label>
+<input id="apiUrl" maxlength="1000" placeholder="https://api.example.com/v1/status" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url">
+<label for="apiHeaders">Headers (one per line, Name: value)</label>
+<textarea id="apiHeaders" maxlength="8000" rows="3" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Accept: application/json"></textarea>
+<label for="apiBody">Body (POST / PUT / PATCH)</label>
+<textarea id="apiBody" maxlength="60000" rows="4" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="{&quot;hello&quot;: &quot;world&quot;}"></textarea>
+<div class="row" style="margin-top:12px">
+<button id="apiSendBtn" style="flex:1">Send request</button>
+<button id="apiSaveBtn" class="secondary">Save request</button>
+</div>
+<div id="apiMsg" class="message" role="status"></div>
+<div id="apiResult" style="margin-top:8px"></div>
+<div class="section-head" style="margin-top:20px"><h2 style="font-size:15px">Saved requests</h2></div>
+<div id="apiSaved" class="muted small">No saved requests yet.</div>
+</details>
+
+<details class="card section" id="summarizeCard">
+<summary><span>Summarize a URL</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Fetches a public web page, pulls the readable text, and summarizes it with key points. Pages that need JavaScript to render will say so honestly instead of inventing a summary.</p>
+<label for="sumUrl" style="margin-top:0">Page URL</label>
+<input id="sumUrl" maxlength="1000" placeholder="https://example.com/article" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url">
+<label class="checkline" for="sumSave"><input id="sumSave" type="checkbox"><span>Save summary to vault</span></label>
+<button id="sumBtn" class="bigbtn" style="margin-top:12px">Summarize</button>
+<div id="sumMsg" class="message" role="status"></div>
+<div id="sumResult" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="translateCard">
+<summary><span>Translate text or document</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Translates up to 20,000 characters through your provider router. Pick a .txt/.md document to load it, then download or save the translation.</p>
+<label for="trText" style="margin-top:0">Text</label>
+<textarea id="trText" maxlength="20000" rows="6" placeholder="Type or paste text to translate"></textarea>
+<label for="trFile">Or load a document (.txt / .md)</label>
+<input id="trFile" type="file" accept=".txt,.md,text/plain,text/markdown">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<div><label for="trSource">From</label><select id="trSource"><option value="auto">Auto-detect</option></select></div>
+<div><label for="trTarget">To</label><select id="trTarget"></select></div>
+</div>
+<label class="checkline" for="trSave"><input id="trSave" type="checkbox"><span>Save translation to vault</span></label>
+<button id="trBtn" class="bigbtn" style="margin-top:12px">Translate</button>
+<div id="trMsg" class="message" role="status"></div>
+<pre id="trOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:14px;margin-top:12px;max-height:420px;overflow:auto"></pre>
+<div class="row" style="margin-top:12px"><button id="trDownload" class="secondary hidden">Download translation</button></div>
+</details>
+
+<details class="card section" id="writingCard">
+<summary><span>Writing studio</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Draft, rewrite, polish, shorten, expand or fix grammar — with tone control. Every run saves a new version; your original is always version 1, so nothing is ever lost.</p>
+<label for="wrText" style="margin-top:0">Your text (or a brief for Draft)</label>
+<textarea id="wrText" maxlength="12000" rows="7" placeholder="Paste a draft, or describe what to write"></textarea>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<div><label for="wrMode">Mode</label>
+<select id="wrMode">
+<option value="draft">Draft from brief</option>
+<option value="rewrite">Rewrite</option>
+<option value="polish" selected>Polish</option>
+<option value="shorten">Shorten</option>
+<option value="expand">Expand</option>
+<option value="fix-grammar">Fix grammar</option>
+</select></div>
+<div><label for="wrTone">Tone</label><select id="wrTone"></select></div>
+</div>
+<button id="wrBtn" class="bigbtn" style="margin-top:12px">Run writing studio</button>
+<div id="wrMsg" class="message" role="status"></div>
+<pre id="wrOut" class="hidden" style="white-space:pre-wrap;word-break:break-word;font-size:14px;margin-top:12px"></pre>
+<div class="row" style="margin-top:12px;flex-wrap:wrap">
+<button id="wrUse" class="secondary hidden">Use as my text</button>
+<button id="wrCopy" class="secondary hidden">Copy result</button>
+</div>
+<div class="section-head" style="margin-top:20px"><h2 style="font-size:15px">Documents &amp; versions</h2></div>
+<div id="wrDocs" class="muted small">No documents yet.</div>
+</details>
+
+<details class="card section" id="researchCard">
+<summary><span>Research reports</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Gathers real sources — Wikipedia, DuckDuckGo instant answers, Hacker News, plus fetched source pages — then writes a report where every claim carries a citation like [1]. Saved to your vault. It is not a full search-engine crawl, and the source list shows exactly what was used.</p>
+<label for="rsTopic" style="margin-top:0">Topic</label>
+<input id="rsTopic" maxlength="300" placeholder="e.g. how heat pumps work in cold climates">
+<button id="rsBtn" class="bigbtn" style="margin-top:12px">Research it</button>
+<div id="rsMsg" class="message" role="status"></div>
+<div id="rsResult" style="margin-top:8px"></div>
+<div class="section-head" style="margin-top:20px"><h2 style="font-size:15px">Past reports</h2></div>
+<div id="rsReports" class="muted small">No reports yet.</div>
+</details>
+
+<details class="card section" id="chartsCard">
+<summary><span>Data charts from CSV</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Paste CSV or pick a file. Numeric columns become drawn charts with real stats, plus plain-language AI insights from those exact numbers.</p>
+<label for="chCsv" style="margin-top:0">CSV data</label>
+<textarea id="chCsv" maxlength="200000" rows="6" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="month,sales&#10;Jan,120&#10;Feb,180"></textarea>
+<label for="chFile">Or load a CSV file</label>
+<input id="chFile" type="file" accept=".csv,text/csv,text/plain">
+<label for="chType">Chart type</label>
+<select id="chType"><option value="bar">Bar</option><option value="line">Line</option><option value="pie">Pie (first series)</option></select>
+<label class="checkline" for="chInsights"><input id="chInsights" type="checkbox" checked><span>AI insights from the numbers</span></label>
+<button id="chBtn" class="bigbtn" style="margin-top:12px">Build charts</button>
+<div id="chMsg" class="message" role="status"></div>
+<div id="chResult" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="shotCard">
+<summary><span>Screenshot explainer</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Upload a screenshot and a vision model explains what it shows, what any error means, and the most useful next step. It can misread tiny text — check exact numbers against the image.</p>
+<label for="shotFile" style="margin-top:0">Screenshot</label>
+<input id="shotFile" type="file" accept="image/*">
+<img id="shotPreview" class="hidden" alt="Screenshot preview" style="width:100%;border-radius:12px;margin-top:12px">
+<label for="shotQuestion">Question (optional)</label>
+<input id="shotQuestion" maxlength="500" placeholder="e.g. What went wrong here?">
+<button id="shotBtn" class="bigbtn" style="margin-top:12px">Explain screenshot</button>
+<div id="shotMsg" class="message" role="status"></div>
+<div id="shotResult" style="margin-top:8px"></div>
+</details>
+
+<details class="card section" id="errorCard">
+<summary><span>Error helper</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Paste any error message and get what it means, the likely cause, and concrete fix steps in plain language.</p>
+<label for="errText" style="margin-top:0">Error message</label>
+<textarea id="errText" maxlength="8000" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Paste the full error here"></textarea>
+<label for="errContext">What were you doing? (optional)</label>
+<input id="errContext" maxlength="1000" placeholder="e.g. installing the app on my phone">
+<button id="errBtn" class="bigbtn" style="margin-top:12px">Explain this error</button>
+<div id="errMsg" class="message" role="status"></div>
+<div id="errResult" style="margin-top:8px"></div>
+<div class="section-head" style="margin-top:20px"><h2 style="font-size:15px">Recent errors</h2></div>
+<div id="errHistory" class="muted small">Nothing yet.</div>
+</details>
+</section>
 <!-- MORE -->
 <section class="view" id="view-more">
 <div class="section-head" style="margin-top:8px"><h2>Run specialist agents</h2></div>
@@ -931,6 +1108,7 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <button data-view="providers"><svg><use href="#i-bolt"/></svg>Providers</button>
 <button data-view="jobs"><svg><use href="#i-clock"/></svg>Jobs</button>
 <button data-view="vault"><svg><use href="#i-vault"/></svg>Vault</button>
+<button data-view="tools"><svg><use href="#i-wrench"/></svg>Tools</button>
 <button data-view="more"><svg><use href="#i-grid"/></svg>More</button>
 </nav>
 <div id="toastSlot"></div>
@@ -1709,7 +1887,7 @@ function renderExtras(){
       ?"Free usage: "+(fb.meter.hoursLeft!=null?"about "+fb.meter.hoursLeft+"h left":"")+(fb.meter.raw?(fb.meter.hoursLeft!=null?" · ":"")+fb.meter.raw+" used":"")+" (checked "+relTime(fb.meter.at)+")"
       :"Free usage: not reported yet — shows after the next task runs.";
   }
-  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();if(typeof loadWave3==="function")loadWave3();if(typeof loadWave4==="function")loadWave4();
+  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();if(typeof loadWave1Once==="function")loadWave1Once();if(typeof loadWave2==="function")loadWave2();if(typeof loadWave3==="function")loadWave3();if(typeof loadWave4==="function")loadWave4();if(typeof loadWave5==="function")loadWave5();
 }
 $("fbQueue").onclick=async()=>{
   const title=$("fbTitle").value.trim(),prompt=$("fbPrompt").value.trim(),model=$("fbModel").value;
@@ -3245,6 +3423,638 @@ $("voiceBtn").onclick=async()=>{
   msg.textContent="Recording… speak now, then tap Stop and send.";
 };
 
+/* ---- wave 5 UI (v1.15.0): tools ---- */
+let wave5Overview=null;
+let wrCurrentDocId=null;
+let trLastTranslation="";
+function w5El(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function w5Item(){const d=document.createElement("div");d.style.borderTop="1px solid var(--border)";d.style.padding="12px 0";return d;}
+function w5Pre(text){const p=w5El("pre","",text);p.style.whiteSpace="pre-wrap";p.style.wordBreak="break-word";p.style.fontSize="14px";p.style.lineHeight="1.55";p.style.margin="8px 0";return p;}
+async function w5Busy(btn,label,fn){
+  const old=btn.textContent;btn.disabled=true;btn.innerHTML='<span class="spin"></span> '+label;
+  try{return await fn();}finally{btn.disabled=false;btn.textContent=old;}
+}
+function w5Download(blob,filename){
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");a.href=url;a.download=filename;
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+async function w5FetchBlob(path,form){
+  const r=await fetch(path,{method:"POST",headers:auth(),body:form});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||("Request failed ("+r.status+")"));}
+  return {blob:await r.blob(),headers:r.headers};
+}
+function w5ResultActions(wrap,blob,filename){
+  const row=w5El("div","row");row.style.marginTop="12px";row.style.flexWrap="wrap";
+  const dl=w5El("button","secondary","Download "+filename);
+  dl.onclick=()=>w5Download(blob,filename);
+  const save=w5El("button","secondary","Save to vault");
+  save.onclick=async()=>{
+    await w5Busy(save,"Saving...",async()=>{
+      try{
+        const form=new FormData();
+        form.append("file",new File([blob],filename,{type:blob.type||"application/octet-stream"}));
+        form.append("folder","Tools");
+        await xhrUpload("/api/vault/upload",form,null);
+        toast("Saved to vault under Tools.");
+        if(typeof loadWave4==="function")loadWave4();
+      }catch(e){toast(e.message);}
+    });
+  };
+  row.append(dl,save);wrap.append(row);
+}
+async function loadWave5(){
+  try{
+    const d=await api("/api/wave5/overview");
+    wave5Overview=d;
+    const src=$("trSource"),tgt=$("trTarget");
+    if(src.options.length<=1){
+      for(const lang of d.languages){src.add(new Option(lang,lang));tgt.add(new Option(lang,lang));}
+      tgt.value="Spanish";
+    }
+    const tone=$("wrTone");
+    if(!tone.options.length)for(const t of d.writingTones)tone.add(new Option(t,t));
+    await Promise.all([w5LoadSnippets(),w5LoadApiSaved(),w5LoadDocs(),w5LoadReports(),w5LoadErrors()]);
+  }catch(e){/* tools load quietly; cards report their own errors */}
+}
+
+/* PDF tools */
+$("pdfFiles").onchange=async()=>{
+  const files=[...$("pdfFiles").files];
+  const info=$("pdfInfo");info.textContent="";
+  if(!files.length)return;
+  info.textContent=files.map(f=>f.name+" ("+fmtBytes(f.size)+")").join(", ");
+  if(files.length===1){
+    try{
+      const form=new FormData();form.append("file",files[0]);
+      const d=await api("/api/pdf/info",{method:"POST",body:form});
+      info.textContent=files[0].name+" — "+d.pages+" page(s)"+(d.title?", title: "+d.title:"")+" ("+fmtBytes(d.size)+")";
+    }catch(e){info.textContent=e.message;}
+  }
+};
+$("pdfMergeBtn").onclick=async()=>{
+  const files=[...$("pdfFiles").files];
+  if(files.length<2){$("pdfMsg").textContent="Pick at least two PDFs to merge.";return;}
+  await w5Busy($("pdfMergeBtn"),"Merging...",async()=>{
+    try{
+      const form=new FormData();
+      for(const f of files)form.append("files",f);
+      const {blob,headers}=await w5FetchBlob("/api/pdf/merge",form);
+      const wrap=$("pdfResult");wrap.replaceChildren();
+      wrap.append(w5El("div","prov-meta","Merged "+files.length+" PDFs into "+headers.get("x-hub-pages")+" pages ("+fmtBytes(blob.size)+")."));
+      w5ResultActions(wrap,blob,"merged.pdf");
+      $("pdfMsg").textContent="Merged. Download it or save it to the vault.";
+    }catch(e){$("pdfMsg").textContent=e.message;}
+  });
+};
+$("pdfSplitBtn").onclick=async()=>{
+  const file=$("pdfFiles").files[0];
+  if(!file){$("pdfMsg").textContent="Pick a PDF first.";return;}
+  const pages=$("pdfPages").value.trim();
+  if(!pages){$("pdfMsg").textContent="Tell me which pages, like 1-3,5.";return;}
+  await w5Busy($("pdfSplitBtn"),"Extracting...",async()=>{
+    try{
+      const form=new FormData();form.append("file",file);form.append("pages",pages);
+      const {blob,headers}=await w5FetchBlob("/api/pdf/split",form);
+      const wrap=$("pdfResult");wrap.replaceChildren();
+      wrap.append(w5El("div","prov-meta","Extracted "+headers.get("x-hub-pages")+" of "+headers.get("x-hub-source-pages")+" pages ("+fmtBytes(blob.size)+")."));
+      w5ResultActions(wrap,blob,file.name.replace(/\\.pdf$/i,"")+"-pages.pdf");
+      $("pdfMsg").textContent="Pages extracted.";
+    }catch(e){$("pdfMsg").textContent=e.message;}
+  });
+};
+$("pdfTextBtn").onclick=async()=>{
+  const file=$("pdfFiles").files[0];
+  if(!file){$("pdfMsg").textContent="Pick a PDF first.";return;}
+  await w5Busy($("pdfTextBtn"),"Reading...",async()=>{
+    try{
+      const form=new FormData();form.append("file",file);
+      const d=await api("/api/pdf/text",{method:"POST",body:form});
+      const out=$("pdfTextOut");
+      out.textContent=d.text||"(no text layer found)";
+      out.classList.remove("hidden");
+      $("pdfMsg").textContent=d.pageCount+" page(s), "+d.chars+" characters. "+d.note;
+    }catch(e){$("pdfMsg").textContent=e.message;}
+  });
+};
+
+/* Code runner: sealed Blob worker, hard terminate timeout, output cap.
+   The worker source template comes from the hub so the exact bytes the
+   tests exercise are the bytes that run here. */
+function w5RunCode(code,timeoutMs){
+  return new Promise((resolve)=>{
+    if(!wave5Overview||!wave5Overview.runnerTemplate){
+      resolve({ok:false,error:"Runner not loaded yet — reopen Tools in a second.",output:""});
+      return;
+    }
+    const source=wave5Overview.runnerTemplate.replace("/*__USER_CODE__*/",()=>code);
+    const url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
+    const worker=new Worker(url);
+    const start=Date.now();
+    let settled=false;
+    const finish=(result)=>{
+      if(settled)return;settled=true;
+      clearTimeout(timer);worker.terminate();URL.revokeObjectURL(url);
+      result.timeMs=Date.now()-start;
+      resolve(result);
+    };
+    const timer=setTimeout(()=>finish({ok:false,timedOut:true,output:"",
+      error:"Killed at the "+(timeoutMs/1000)+"s time limit. The worker was terminated — an infinite loop cannot survive that."}),timeoutMs);
+    worker.onmessage=e=>finish(e.data||{ok:false,error:"Empty runner reply.",output:""});
+    worker.onerror=e=>finish({ok:false,output:"",error:"Runner error: "+(e.message||"unknown")});
+  });
+}
+$("codeRunBtn").onclick=async()=>{
+  const code=$("codeInput").value;
+  if(!code.trim()){$("codeMsg").textContent="Write some code first.";return;}
+  await w5Busy($("codeRunBtn"),"Running...",async()=>{
+    const result=await w5RunCode(code,Number($("codeTimeout").value)||3000);
+    const out=$("codeOut");out.classList.remove("hidden");
+    let text=result.output||"";
+    if(result.truncated)text+="\\n[output capped at 32 KB]";
+    if(result.ok&&result.result!==null&&result.result!==undefined)text+="=> "+result.result+"\\n";
+    if(!result.ok)text+=(text?"\\n":"")+(result.error||"Failed.");
+    out.textContent=text||"(no output)";
+    $("codeMsg").textContent=result.ok
+      ?"Finished in "+result.timeMs+" ms. No network was available to the code."
+      :(result.timedOut?"Timed out and killed in "+result.timeMs+" ms.":"Error after "+result.timeMs+" ms.");
+  });
+};
+$("codeSaveBtn").onclick=async()=>{
+  const code=$("codeInput").value;
+  if(!code.trim()){$("codeMsg").textContent="Write some code first.";return;}
+  const name=prompt("Snippet name:","My snippet");
+  if(name===null)return;
+  try{
+    await api("/api/code/snippets",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name:name||"Untitled snippet",code})});
+    toast("Snippet saved.");w5LoadSnippets();
+  }catch(e){$("codeMsg").textContent=e.message;}
+};
+async function w5LoadSnippets(){
+  const wrap=$("codeSnippets");if(!wrap)return;
+  try{
+    const d=await api("/api/code/snippets");
+    wrap.replaceChildren();
+    if(!d.items.length){wrap.append(w5El("div","muted small","No snippets yet."));return;}
+    for(const item of d.items){
+      const row=w5Item();
+      const head=w5El("div","row");
+      const name=w5El("span","",item.name);name.style.fontWeight="700";name.style.flex="1";name.style.minWidth="0";
+      const load=w5El("button","secondary small","Load");
+      load.onclick=()=>{$("codeInput").value=item.code;$("codeCard").open=true;$("codeInput").scrollIntoView({block:"center"});};
+      const del=w5El("button","danger small","Delete");
+      del.onclick=async()=>{
+        const removed=await api("/api/code/snippets/"+item.id,{method:"DELETE"});
+        toast("Snippet deleted.",async()=>{
+          await api("/api/code/snippets/"+item.id+"/restore",{method:"POST",
+            headers:{"Content-Type":"application/json"},body:JSON.stringify({item:removed.item})});
+          w5LoadSnippets();
+        });
+        w5LoadSnippets();
+      };
+      head.append(name,load,del);row.append(head);
+      row.append(w5El("div","prov-meta",relTime(item.createdAt)+" · "+item.code.length+" chars"));
+      wrap.append(row);
+    }
+  }catch(e){wrap.textContent=e.message;}
+}
+
+/* API playground */
+function w5ParseHeaders(text){
+  const headers={};
+  for(const line of String(text||"").split("\\n")){
+    const idx=line.indexOf(":");
+    if(idx>0)headers[line.slice(0,idx).trim()]=line.slice(idx+1).trim();
+  }
+  return headers;
+}
+function w5HeadersText(headers){
+  return Object.entries(headers||{}).map(([k,v])=>k+": "+v).join("\\n");
+}
+$("apiSendBtn").onclick=async()=>{
+  const url=$("apiUrl").value.trim();
+  if(!url){$("apiMsg").textContent="Enter a URL first.";return;}
+  await w5Busy($("apiSendBtn"),"Sending...",async()=>{
+    try{
+      const d=await api("/api/apiplay/send",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({method:$("apiMethod").value,url,
+          headers:w5ParseHeaders($("apiHeaders").value),body:$("apiBody").value})});
+      const wrap=$("apiResult");wrap.replaceChildren();
+      const badge=w5El("span","badge "+(d.status<400?"working":"failing"),d.status+" "+(d.statusText||""));
+      const head=w5El("div","row");head.append(badge,
+        w5El("span","prov-meta",d.timeMs+" ms · "+d.finalUrl));
+      wrap.append(head);
+      if(d.redirects&&d.redirects.length)
+        wrap.append(w5El("div","prov-meta","Redirects: "+d.redirects.map(r=>r.status+" -> "+r.to).join("  ")));
+      const headerText=Object.entries(d.headers).map(([k,v])=>k+": "+v).join("\\n");
+      wrap.append(w5El("div","prov-meta","Response headers"));
+      const hp=w5Pre(headerText);hp.style.fontSize="12px";wrap.append(hp);
+      wrap.append(w5El("div","prov-meta","Response body"+(d.truncated?" (cut at 512 KB)":"")));
+      const bp=w5Pre(d.prettyJson||d.body||"(empty body)");
+      bp.style.fontSize="12px";bp.style.maxHeight="420px";bp.style.overflow="auto";
+      wrap.append(bp);
+      $("apiMsg").textContent="Done in "+d.timeMs+" ms.";
+    }catch(e){$("apiMsg").textContent=e.message;}
+  });
+};
+$("apiSaveBtn").onclick=async()=>{
+  const url=$("apiUrl").value.trim();
+  if(!url){$("apiMsg").textContent="Enter a URL first.";return;}
+  const name=prompt("Request name:",$("apiMethod").value+" "+url.slice(0,40));
+  if(name===null)return;
+  try{
+    await api("/api/apiplay/requests",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name,method:$("apiMethod").value,url,
+        headers:w5ParseHeaders($("apiHeaders").value),body:$("apiBody").value})});
+    toast("Request saved.");w5LoadApiSaved();
+  }catch(e){$("apiMsg").textContent=e.message;}
+};
+async function w5LoadApiSaved(){
+  const wrap=$("apiSaved");if(!wrap)return;
+  try{
+    const d=await api("/api/apiplay/requests");
+    wrap.replaceChildren();
+    if(!d.items.length){wrap.append(w5El("div","muted small","No saved requests yet."));return;}
+    for(const item of d.items){
+      const row=w5Item();
+      const head=w5El("div","row");
+      const name=w5El("span","",item.name);name.style.fontWeight="700";name.style.flex="1";name.style.minWidth="0";
+      const load=w5El("button","secondary small","Load");
+      load.onclick=()=>{
+        $("apiMethod").value=item.method;$("apiUrl").value=item.url;
+        $("apiHeaders").value=w5HeadersText(item.headers);$("apiBody").value=item.body||"";
+        $("apiCard").open=true;$("apiUrl").scrollIntoView({block:"center"});
+      };
+      const del=w5El("button","danger small","Delete");
+      del.onclick=async()=>{
+        const removed=await api("/api/apiplay/requests/"+item.id,{method:"DELETE"});
+        toast("Saved request deleted.",async()=>{
+          await api("/api/apiplay/requests/"+item.id+"/restore",{method:"POST",
+            headers:{"Content-Type":"application/json"},body:JSON.stringify({item:removed.item})});
+          w5LoadApiSaved();
+        });
+        w5LoadApiSaved();
+      };
+      head.append(name,load,del);row.append(head);
+      row.append(w5El("div","prov-meta",item.method+" "+item.url));
+      wrap.append(row);
+    }
+  }catch(e){wrap.textContent=e.message;}
+}
+
+/* Summarize URL */
+$("sumBtn").onclick=async()=>{
+  const url=$("sumUrl").value.trim();
+  if(!url){$("sumMsg").textContent="Paste a page URL first.";return;}
+  await w5Busy($("sumBtn"),"Fetching and summarizing...",async()=>{
+    try{
+      const d=await api("/api/tools/summarize-url",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({url,save:$("sumSave").checked})});
+      const wrap=$("sumResult");wrap.replaceChildren();
+      if(d.title)wrap.append(w5El("div","",d.title)).firstChild;
+      wrap.children[0]&&(wrap.children[0].style.fontWeight="700");
+      wrap.append(w5El("div","prov-meta",d.finalUrl+" · "+d.extractedChars+" chars read · "+d.provider+(d.model?" / "+d.model:"")));
+      wrap.append(w5Pre(d.summary));
+      if(d.file)wrap.append(w5El("div","prov-meta","Saved to vault: "+d.file.filename));
+      if(d.saveError)wrap.append(w5El("div","prov-meta","Vault save failed: "+d.saveError));
+      $("sumMsg").textContent="Summary ready.";
+    }catch(e){$("sumMsg").textContent=e.message;}
+  });
+};
+
+/* Translate */
+$("trFile").onchange=async()=>{
+  const file=$("trFile").files[0];if(!file)return;
+  const text=await file.text();
+  $("trText").value=text.slice(0,20000);
+  $("trMsg").textContent="Loaded "+file.name+" ("+text.length+" chars"+(text.length>20000?", cut at 20,000":"")+").";
+};
+$("trBtn").onclick=async()=>{
+  const text=$("trText").value;
+  if(!text.trim()){$("trMsg").textContent="Type or paste text first.";return;}
+  await w5Busy($("trBtn"),"Translating...",async()=>{
+    try{
+      const d=await api("/api/tools/translate",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({text,target:$("trTarget").value,source:$("trSource").value,save:$("trSave").checked})});
+      trLastTranslation=d.translated;
+      const out=$("trOut");out.textContent=d.translated;out.classList.remove("hidden");
+      $("trDownload").classList.remove("hidden");
+      $("trMsg").textContent="Translated to "+d.target+" via "+d.provider+(d.model?" / "+d.model:"")+
+        (d.file?". Saved to vault: "+d.file.filename:"")+(d.saveError?". Vault save failed: "+d.saveError:"");
+    }catch(e){$("trMsg").textContent=e.message;}
+  });
+};
+$("trDownload").onclick=()=>{
+  if(trLastTranslation)w5Download(new Blob([trLastTranslation],{type:"text/plain"}),
+    "translation-"+$("trTarget").value.toLowerCase().replace(/[^a-z]+/g,"-")+".txt");
+};
+
+/* Writing studio */
+$("wrBtn").onclick=async()=>{
+  const text=$("wrText").value;
+  if(!text.trim()){$("wrMsg").textContent="Write or paste something first.";return;}
+  await w5Busy($("wrBtn"),"Writing...",async()=>{
+    try{
+      const d=await api("/api/tools/writing",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({text,mode:$("wrMode").value,tone:$("wrTone").value,docId:wrCurrentDocId})});
+      wrCurrentDocId=d.doc.id;
+      const out=$("wrOut");out.textContent=d.result;out.classList.remove("hidden");
+      $("wrUse").classList.remove("hidden");$("wrCopy").classList.remove("hidden");
+      $("wrMsg").textContent="Saved as version "+d.doc.versions.length+" of \\""+d.doc.title+"\\" via "+d.provider+".";
+      w5LoadDocs();
+    }catch(e){$("wrMsg").textContent=e.message;}
+  });
+};
+$("wrUse").onclick=()=>{$("wrText").value=$("wrOut").textContent;toast("Result is now your text. Run again to keep iterating.");};
+$("wrCopy").onclick=async()=>{
+  try{await navigator.clipboard.writeText($("wrOut").textContent);toast("Copied.");}
+  catch(e){toast("Copy failed — long-press the text instead.");}
+};
+async function w5LoadDocs(){
+  const wrap=$("wrDocs");if(!wrap)return;
+  try{
+    const d=await api("/api/tools/writing/docs");
+    wrap.replaceChildren();
+    if(!d.docs.length){wrap.append(w5El("div","muted small","No documents yet."));return;}
+    for(const doc of d.docs){
+      const row=w5Item();
+      const head=w5El("div","row");
+      const name=w5El("span","",doc.title);name.style.fontWeight="700";name.style.flex="1";name.style.minWidth="0";
+      const del=w5El("button","danger small","Delete");
+      del.onclick=async()=>{
+        const removed=await api("/api/tools/writing/docs/"+doc.id,{method:"DELETE"});
+        if(wrCurrentDocId===doc.id)wrCurrentDocId=null;
+        toast("Document deleted.",async()=>{
+          await api("/api/tools/writing/docs/"+doc.id+"/restore",{method:"POST",
+            headers:{"Content-Type":"application/json"},body:JSON.stringify({item:removed.item})});
+          w5LoadDocs();
+        });
+        w5LoadDocs();
+      };
+      head.append(name,del);row.append(head);
+      row.append(w5El("div","prov-meta",doc.versions.length+" version(s) · updated "+relTime(doc.updatedAt)));
+      const versions=w5El("div","row");versions.style.flexWrap="wrap";versions.style.marginTop="8px";
+      doc.versions.forEach((v,i)=>{
+        const btn=w5El("button","secondary small","v"+(i+1)+" "+v.mode);
+        btn.onclick=()=>{
+          wrCurrentDocId=doc.id;
+          $("wrText").value=v.text;
+          const out=$("wrOut");out.textContent=v.text;out.classList.remove("hidden");
+          $("wrUse").classList.remove("hidden");$("wrCopy").classList.remove("hidden");
+          $("wrMsg").textContent="Loaded version "+(i+1)+" ("+v.mode+") of \\""+doc.title+"\\". New runs add versions to this document.";
+          $("writingCard").open=true;
+        };
+        versions.append(btn);
+      });
+      row.append(versions);
+      wrap.append(row);
+    }
+  }catch(e){wrap.textContent=e.message;}
+}
+
+/* Research */
+function w5RenderReport(wrap,report){
+  wrap.replaceChildren();
+  wrap.append(w5Pre(report.report));
+  wrap.append(w5El("div","prov-meta","Sources"));
+  for(const s of report.sources){
+    const line=w5El("div","prov-meta");
+    const a=w5El("a","", "["+s.n+"] "+s.title);
+    a.href=s.url;a.target="_blank";a.rel="noopener noreferrer";
+    line.append(a,w5El("span",""," — "+s.origin));
+    wrap.append(line);
+  }
+  if(report.file)wrap.append(w5El("div","prov-meta","Saved to vault: "+report.file.filename));
+}
+$("rsBtn").onclick=async()=>{
+  const topic=$("rsTopic").value.trim();
+  if(topic.length<3){$("rsMsg").textContent="Give it a topic first.";return;}
+  await w5Busy($("rsBtn"),"Researching real sources...",async()=>{
+    try{
+      const d=await api("/api/tools/research",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({topic,save:true})});
+      w5RenderReport($("rsResult"),d.report);
+      $("rsMsg").textContent=d.report.sources.length+" sources cited. "+d.note+
+        (d.saveError?" Vault save failed: "+d.saveError:"");
+      w5LoadReports();
+    }catch(e){$("rsMsg").textContent=e.message;}
+  });
+};
+async function w5LoadReports(){
+  const wrap=$("rsReports");if(!wrap)return;
+  try{
+    const d=await api("/api/tools/research/reports");
+    wrap.replaceChildren();
+    if(!d.reports.length){wrap.append(w5El("div","muted small","No reports yet."));return;}
+    for(const report of d.reports){
+      const row=w5Item();
+      const head=w5El("div","row");
+      const name=w5El("span","",report.topic);name.style.fontWeight="700";name.style.flex="1";name.style.minWidth="0";
+      const open=w5El("button","secondary small","Open");
+      open.onclick=()=>{w5RenderReport($("rsResult"),report);$("researchCard").open=true;$("rsResult").scrollIntoView({block:"start"});};
+      const del=w5El("button","danger small","Delete");
+      del.onclick=async()=>{
+        const removed=await api("/api/tools/research/reports/"+report.id,{method:"DELETE"});
+        toast("Report deleted.",async()=>{
+          await api("/api/tools/research/reports/"+report.id+"/restore",{method:"POST",
+            headers:{"Content-Type":"application/json"},body:JSON.stringify({item:removed.item})});
+          w5LoadReports();
+        });
+        w5LoadReports();
+      };
+      head.append(name,open,del);row.append(head);
+      row.append(w5El("div","prov-meta",report.sources.length+" sources · "+relTime(report.createdAt)));
+      wrap.append(row);
+    }
+  }catch(e){wrap.textContent=e.message;}
+}
+
+/* Data charts: drawn SVG, no chart library, no CDN */
+const W5_COLORS=["#7aa2ff","#38e1c6","#ffc24d","#ff6b7a","#b48cff","#3ddc97"];
+function w5SvgEl(tag,attrs){
+  const e=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [k,v] of Object.entries(attrs||{}))e.setAttribute(k,v);
+  return e;
+}
+function w5DrawChart(data,type){
+  const W=640,H=340,padL=56,padR=16,padT=18,padB=64;
+  const svg=w5SvgEl("svg",{viewBox:"0 0 "+W+" "+H,style:"width:100%;height:auto;display:block"});
+  const all=data.series.flatMap(s=>s.values).filter(v=>v!==null&&v!==undefined);
+  if(!all.length)return svg;
+  if(type==="pie"){
+    const values=data.series[0].values.map(v=>Math.max(0,v||0));
+    const total=values.reduce((a,b)=>a+b,0)||1;
+    let angle=-Math.PI/2;
+    const cx=200,cy=170,r=140;
+    values.forEach((v,i)=>{
+      if(!v)return;
+      const sweep=v/total*Math.PI*2;
+      const x1=cx+r*Math.cos(angle),y1=cy+r*Math.sin(angle);
+      angle+=sweep;
+      const x2=cx+r*Math.cos(angle),y2=cy+r*Math.sin(angle);
+      const large=sweep>Math.PI?1:0;
+      svg.append(w5SvgEl("path",{
+        d:"M"+cx+" "+cy+" L"+x1.toFixed(1)+" "+y1.toFixed(1)+
+          " A"+r+" "+r+" 0 "+large+" 1 "+x2.toFixed(1)+" "+y2.toFixed(1)+" Z",
+        fill:W5_COLORS[i%W5_COLORS.length],stroke:"var(--surface)","stroke-width":"2"
+      }));
+    });
+    data.labels.forEach((label,i)=>{
+      const y=40+i*24;if(y>H-10)return;
+      svg.append(w5SvgEl("rect",{x:380,y:y-11,width:12,height:12,rx:3,fill:W5_COLORS[i%W5_COLORS.length]}));
+      const t=w5SvgEl("text",{x:400,y:y,fill:"var(--text)","font-size":"13"});
+      t.textContent=label.slice(0,26)+" ("+(data.series[0].values[i]??"—")+")";
+      svg.append(t);
+    });
+    return svg;
+  }
+  let min=Math.min(0,...all),max=Math.max(...all);
+  if(max===min)max=min+1;
+  const plotW=W-padL-padR,plotH=H-padT-padB;
+  const y=v=>padT+plotH-(v-min)/(max-min)*plotH;
+  for(let g=0;g<=4;g++){
+    const value=min+(max-min)*g/4,gy=y(value);
+    svg.append(w5SvgEl("line",{x1:padL,x2:W-padR,y1:gy,y2:gy,stroke:"var(--border)","stroke-width":"1"}));
+    const t=w5SvgEl("text",{x:padL-8,y:gy+4,"text-anchor":"end",fill:"var(--muted)","font-size":"11"});
+    t.textContent=Math.abs(value)>=1000?Math.round(value).toLocaleString():String(Math.round(value*100)/100);
+    svg.append(t);
+  }
+  const n=data.labels.length;
+  const slot=plotW/Math.max(1,n);
+  const labelEvery=Math.max(1,Math.ceil(n/10));
+  data.labels.forEach((label,i)=>{
+    if(i%labelEvery!==0)return;
+    const t=w5SvgEl("text",{x:padL+slot*(i+0.5),y:H-padB+18,"text-anchor":"middle",fill:"var(--muted)","font-size":"11"});
+    t.textContent=label.slice(0,12);
+    svg.append(t);
+  });
+  if(type==="line"){
+    data.series.forEach((s,si)=>{
+      const points=s.values.map((v,i)=>v===null||v===undefined?null:
+        (padL+slot*(i+0.5)).toFixed(1)+","+y(v).toFixed(1)).filter(Boolean).join(" ");
+      svg.append(w5SvgEl("polyline",{points,fill:"none",stroke:W5_COLORS[si%W5_COLORS.length],
+        "stroke-width":"3","stroke-linejoin":"round","stroke-linecap":"round"}));
+      s.values.forEach((v,i)=>{
+        if(v===null||v===undefined)return;
+        svg.append(w5SvgEl("circle",{cx:padL+slot*(i+0.5),cy:y(v),r:4,fill:W5_COLORS[si%W5_COLORS.length]}));
+      });
+    });
+  }else{
+    const groupW=slot*0.78,barW=groupW/Math.max(1,data.series.length);
+    data.series.forEach((s,si)=>{
+      s.values.forEach((v,i)=>{
+        if(v===null||v===undefined)return;
+        const x=padL+slot*i+(slot-groupW)/2+barW*si;
+        const top=y(Math.max(v,0)),bottom=y(Math.min(v,0));
+        svg.append(w5SvgEl("rect",{x:x.toFixed(1),y:top.toFixed(1),width:Math.max(2,barW-2).toFixed(1),
+          height:Math.max(1,bottom-top).toFixed(1),rx:3,fill:W5_COLORS[si%W5_COLORS.length]}));
+      });
+    });
+  }
+  return svg;
+}
+$("chFile").onchange=async()=>{
+  const file=$("chFile").files[0];if(!file)return;
+  $("chCsv").value=(await file.text()).slice(0,200000);
+  $("chMsg").textContent="Loaded "+file.name+".";
+};
+$("chBtn").onclick=async()=>{
+  const csv=$("chCsv").value;
+  if(!csv.trim()){$("chMsg").textContent="Paste CSV data or pick a file first.";return;}
+  await w5Busy($("chBtn"),"Building charts...",async()=>{
+    try{
+      const d=await api("/api/tools/charts",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({csv,insights:$("chInsights").checked})});
+      const wrap=$("chResult");wrap.replaceChildren();
+      const legend=w5El("div","row");legend.style.flexWrap="wrap";
+      d.series.forEach((s,i)=>{
+        const chip=w5El("span","badge");
+        const dot=w5El("span","");
+        dot.style.display="inline-block";dot.style.width="10px";dot.style.height="10px";
+        dot.style.borderRadius="3px";dot.style.marginRight="6px";
+        dot.style.background=W5_COLORS[i%W5_COLORS.length];
+        chip.append(dot,w5El("span","",s.name));
+        legend.append(chip);
+      });
+      wrap.append(legend);
+      const chartHolder=w5El("div","");
+      chartHolder.append(w5DrawChart(d,$("chType").value));
+      wrap.append(chartHolder);
+      $("chType").onchange=()=>{chartHolder.replaceChildren(w5DrawChart(d,$("chType").value));};
+      for(const s of d.stats){
+        wrap.append(w5El("div","prov-meta",
+          s.name+": min "+s.min+", max "+s.max+", average "+(Math.round(s.mean*100)/100)+
+          ", median "+s.median+", total "+s.sum+" ("+s.count+" values)"));
+      }
+      if(d.pointsTruncated)wrap.append(w5El("div","prov-meta","Chart shows the first 200 points; stats cover all "+d.rowCount+" rows."));
+      if(d.insights){wrap.append(w5El("div","prov-meta","AI insights ("+d.provider+")"));wrap.append(w5Pre(d.insights));}
+      if(d.insightsError)wrap.append(w5El("div","prov-meta","Insights unavailable: "+d.insightsError+" — chart and stats above are exact."));
+      $("chMsg").textContent=d.rowCount+" rows, "+d.series.length+" numeric series.";
+    }catch(e){$("chMsg").textContent=e.message;}
+  });
+};
+
+/* Screenshot explainer */
+$("shotFile").onchange=()=>{
+  const file=$("shotFile").files[0];
+  const img=$("shotPreview");
+  if(!file){img.classList.add("hidden");return;}
+  img.src=URL.createObjectURL(file);
+  img.classList.remove("hidden");
+};
+$("shotBtn").onclick=async()=>{
+  const file=$("shotFile").files[0];
+  if(!file){$("shotMsg").textContent="Pick a screenshot first.";return;}
+  await w5Busy($("shotBtn"),"Looking at it...",async()=>{
+    try{
+      const form=new FormData();form.append("file",file);
+      form.append("question",$("shotQuestion").value.trim());
+      const d=await api("/api/tools/screenshot",{method:"POST",body:form});
+      const wrap=$("shotResult");wrap.replaceChildren();
+      wrap.append(w5Pre(d.explanation));
+      wrap.append(w5El("div","prov-meta",d.model+" · "+d.note));
+      $("shotMsg").textContent="Explanation ready.";
+    }catch(e){$("shotMsg").textContent=e.message;}
+  });
+};
+
+/* Error helper */
+$("errBtn").onclick=async()=>{
+  const error=$("errText").value.trim();
+  if(!error){$("errMsg").textContent="Paste the error first.";return;}
+  await w5Busy($("errBtn"),"Explaining...",async()=>{
+    try{
+      const d=await api("/api/tools/error",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({error,context:$("errContext").value.trim()})});
+      const wrap=$("errResult");wrap.replaceChildren();
+      wrap.append(w5Pre(d.answer));
+      wrap.append(w5El("div","prov-meta","via "+d.provider+(d.model?" / "+d.model:"")));
+      $("errMsg").textContent="Explained.";
+      w5LoadErrors();
+    }catch(e){$("errMsg").textContent=e.message;}
+  });
+};
+async function w5LoadErrors(){
+  const wrap=$("errHistory");if(!wrap)return;
+  try{
+    const d=await api("/api/tools/errors");
+    wrap.replaceChildren();
+    if(!d.errors.length){wrap.append(w5El("div","muted small","Nothing yet."));return;}
+    for(const entry of d.errors.slice(0,5)){
+      const row=w5Item();
+      row.append(w5El("div","prov-meta",relTime(entry.createdAt)+" · "+entry.error.slice(0,120)));
+      const open=w5El("button","secondary small","Show explanation");
+      open.onclick=()=>{
+        const wrap2=$("errResult");wrap2.replaceChildren(w5Pre(entry.answer));
+        $("errorCard").open=true;$("errResult").scrollIntoView({block:"start"});
+      };
+      row.append(open);
+      wrap.append(row);
+    }
+  }catch(e){wrap.textContent=e.message;}
+}
 </script></body></html>
 `;
 
@@ -3380,7 +4190,7 @@ async function callProvider(env, id, messages, options={}) {
 }
 async function handle(request, env, ctx) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.14.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.15.0"});
   if(request.method==="GET"&&url.pathname==="/sw.js")return new Response(SERVICE_WORKER_JS,{headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/"}});
   if(request.method==="GET"&&url.pathname==="/manifest.webmanifest")return new Response(JSON.stringify({name:"AI Agent Hub",short_name:"Agent Hub",start_url:"/",display:"standalone",background_color:"#0b0f1a",theme_color:"#0b0f1a",icons:[{src:"/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]}),{headers:{"content-type":"application/manifest+json","cache-control":"no-cache"}});
   if(request.method==="GET"&&url.pathname==="/icon.svg")return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b0f1a"/><circle cx="50" cy="38" r="16" fill="none" stroke="#6ea8fe" stroke-width="6"/><path d="M28 78c6-12 14-18 22-18s16 6 22 18" fill="none" stroke="#6ea8fe" stroke-width="6" stroke-linecap="round"/></svg>',{headers:{"content-type":"image/svg+xml","cache-control":"public, max-age=86400"}});
@@ -3422,6 +4232,8 @@ async function handle(request, env, ctx) {
   if(wave3Response)return wave3Response;
   const wave4Response=await hubWave4.handle(request,env,url);
   if(wave4Response)return wave4Response;
+  const wave5Response=await hubWave5.handle(request,env,url);
+  if(wave5Response)return wave5Response;
   if(url.pathname==="/api/logout"&&request.method==="POST"){await deleteSession(supplied,env);return json({ok:true});}
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
     const storedJobs=await getCronJobs(env);
@@ -3581,7 +4393,7 @@ async function handle(request, env, ctx) {
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.14.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.15.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -3733,6 +4545,14 @@ const hubWave4 = createHubWave4({
     const executed = await hubWave1.callRouted(env, { provider: "auto", taskText: messages.at(-1)?.content || "", messages, fallback: true, kind: "voice", maxTokens: 300 });
     return executed.result;
   }
+});
+const hubWave5 = createHubWave5({
+  json,
+  recordActivity,
+  uploadBytes: (env, input) => uploadTelegramBytes(env, input),
+  getProviderKeys: (env, id) => hubWave2.getKeysForCall(env, id),
+  getDefaultModel,
+  callRouted: (env, opts) => hubWave1.callRouted(env, opts)
 });
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
@@ -3941,7 +4761,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.14.0"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.15.0"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");

@@ -540,9 +540,9 @@ test("wave3 overview aggregates all ten features without secrets", async () => {
   assert.equal(notOurs, null);
 });
 
-test("v1.14.0 worker wires wave3 routes, UI cards, zero password fields", async () => {
+test("v1.15.0 worker wires wave3 routes, UI cards, zero password fields", async () => {
   const src = await readFile(new URL("./cloudflare-worker.js", import.meta.url), "utf8");
-  assert.match(src, /version:"1\.14\.0"/);
+  assert.match(src, /version:"1\.15\.0"/);
   assert.match(src, /createHubWave3/);
   assert.match(src, /hubWave3\.handle\(request,env,url\)/);
   assert.match(src, /hubWave3\.handlePublic\(request,env,url,ctx\)/);
