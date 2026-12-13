@@ -17,6 +17,9 @@
       "id": "76dd51ea9b2746e5ab95d516f69567b2"
     }
   ],
+  "services": [
+    { "binding": "ONION_ID", "service": "onion-id" }
+  ],
   "triggers": {
     "crons": ["* * * * *"]
   },

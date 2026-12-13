@@ -1019,7 +1019,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.1"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.2"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const [lastTick,lastErrorRaw,jobs]=await Promise.all([

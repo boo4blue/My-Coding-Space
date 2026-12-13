@@ -26,6 +26,16 @@
 //     / app-session propagation inside Onion ID's KV.
 //   * the minted hub session is a signed token (auth.mjs), admitted
 //     on any colo immediately.
+//
+// Service-binding fix (field report 2026-12-13, still looping after
+// the KV fix): a Worker fetch() to another workers.dev Worker on the
+// SAME account does not reach it (Cloudflare same-zone subrequest
+// restriction) — every code exchange from inside this hub failed
+// while the identical exchange from outside succeeded instantly,
+// leaving Blaze's auth codes unconsumed. Server-to-server calls to
+// Onion ID therefore go through the ONION_ID service binding, which
+// is Cloudflare's supported Worker-to-Worker route. Plain fetch is
+// only a fallback for local/test environments without the binding.
 
 import { signValue, verifyValue, mintSignedSession, randomToken } from './auth.mjs';
 
@@ -93,6 +103,17 @@ function refuse(reason) {
   });
 }
 
+// Diagnostic breadcrumb: last callback outcome (step + reason enum,
+// no codes/tokens/secrets) so a field failure can be pinpointed from
+// KV instead of guessed at. Best-effort, never blocks sign-in.
+async function recordAttempt(env, step, outcome) {
+  try {
+    await env.VAULT.put('app:onion_last_attempt', JSON.stringify({
+      at: new Date().toISOString(), step, outcome,
+    }), { expirationTtl: 7 * 24 * 60 * 60 });
+  } catch { /* diagnostics only */ }
+}
+
 // Retry helper for Onion ID calls whose server-side KV record may not
 // have propagated to the colo answering yet. `attempt` returns a
 // result object, or null to signal "retry".
@@ -109,12 +130,18 @@ async function withPropagationRetries(attempt, sleep, delays = [0, 1000, 2000, 3
 // the code with Onion ID server-to-server, read the identity back from
 // Onion ID, admit only the owner, then hand the browser a hub session
 // through the same #access= fragment the one-time link uses.
-export async function handleOnionCallback(request, env, fetchImpl = fetch, opts = {}) {
+export async function handleOnionCallback(request, env, fetchImpl = null, opts = {}) {
   const sleep = opts.sleep || defaultSleep;
+  // Worker-to-Worker calls MUST use the service binding (see header):
+  // plain fetch to a same-account workers.dev Worker never arrives.
+  const oidFetch = fetchImpl
+    || (env && env.ONION_ID && typeof env.ONION_ID.fetch === 'function'
+      ? env.ONION_ID.fetch.bind(env.ONION_ID)
+      : fetch);
   const url = new URL(request.url);
   const code = url.searchParams.get('code') || '';
   const state = url.searchParams.get('state') || '';
-  if (!code || !state) return refuse('failed');
+  if (!code || !state) { await recordAttempt(env, 'params', 'missing-code-or-state'); return refuse('failed'); }
 
   // State: signed value verifies anywhere. Legacy unsigned states
   // (issued before this fix, still in flight) fall back to the KV
@@ -125,7 +152,7 @@ export async function handleOnionCallback(request, env, fetchImpl = fetch, opts 
     const legacy = await withPropagationRetries(
       async () => (await env.VAULT.get(stateKey)) ? true : null,
       sleep, [0, 1000, 2000, 3000]);
-    if (!legacy) return refuse('failed');
+    if (!legacy) { await recordAttempt(env, 'state', 'state-unverified'); return refuse('failed'); }
   }
   // Consume the replay-guard record when visible; never block on it.
   try { await env.VAULT.delete(stateKey); } catch { /* best-effort */ }
@@ -137,7 +164,7 @@ export async function handleOnionCallback(request, env, fetchImpl = fetch, opts 
   const tokenBody = await withPropagationRetries(async () => {
     let res;
     try {
-      res = await fetchImpl(ONION_ID_ORIGIN + '/api/token', {
+      res = await oidFetch(ONION_ID_ORIGIN + '/api/token', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ app: ONION_APP_ID, code }),
@@ -147,7 +174,7 @@ export async function handleOnionCallback(request, env, fetchImpl = fetch, opts 
     const body = await res.json().catch(() => null);
     return body && typeof body.token === 'string' && body.token ? body : null;
   }, sleep);
-  if (!tokenBody) return refuse('failed');
+  if (!tokenBody) { await recordAttempt(env, 'exchange', 'code-exchange-failed'); return refuse('failed'); }
 
   // Identity proof comes from Onion ID itself, not the exchange body
   // alone: read /api/userinfo with the issued token and require the
@@ -156,17 +183,18 @@ export async function handleOnionCallback(request, env, fetchImpl = fetch, opts 
   const user = await withPropagationRetries(async () => {
     let res;
     try {
-      res = await fetchImpl(ONION_ID_ORIGIN + '/api/userinfo', {
+      res = await oidFetch(ONION_ID_ORIGIN + '/api/userinfo', {
         headers: { authorization: 'Bearer ' + tokenBody.token },
       });
     } catch { return null; }
     if (!res.ok) return null;
     return res.json().catch(() => null);
   }, sleep, [0, 1000, 2000, 3000, 4000]);
-  if (!user || (user.app_id || user.app) !== ONION_APP_ID) return refuse('failed');
-  if (!isHubOwner(user)) return refuse('not-owner');
+  if (!user || (user.app_id || user.app) !== ONION_APP_ID) { await recordAttempt(env, 'userinfo', 'userinfo-or-app-mismatch'); return refuse('failed'); }
+  if (!isHubOwner(user)) { await recordAttempt(env, 'owner', 'not-owner'); return refuse('not-owner'); }
 
   const session = await mintHubSession(env, 'onion-id', user);
+  await recordAttempt(env, 'done', 'signed-in');
   return new Response(null, {
     status: 302,
     headers: { location: '/#access=' + session, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },

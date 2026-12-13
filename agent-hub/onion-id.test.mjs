@@ -159,3 +159,17 @@ test('tampered or expired signed state is refused', async () => {
   assert.equal(res.headers.get('location'), '/?onion=failed');
   assert.equal([...env.VAULT.values.keys()].filter(k => k.startsWith('app:session:')).length, 0);
 });
+
+test('callback uses the ONION_ID service binding when no fetch is injected (same-account workers.dev fetch never arrives)', async () => {
+  const env = makeEnv();
+  const state = await startAndGetState(env);
+  const onion = mockOnionId(OWNER);
+  let bindingCalls = 0;
+  env.ONION_ID = { fetch: async (url, init) => { bindingCalls++; return onion(url, init); } };
+  const res = await handleOnionCallback(callbackReq('good-code', state), env, null, instant);
+  assert.equal(res.status, 302);
+  assert.ok(res.headers.get('location').startsWith('/#access='));
+  assert.equal(bindingCalls, 2); // token exchange + userinfo, both via binding
+  const diag = JSON.parse(env.VAULT.values.get('app:onion_last_attempt'));
+  assert.equal(diag.outcome, 'signed-in');
+});
