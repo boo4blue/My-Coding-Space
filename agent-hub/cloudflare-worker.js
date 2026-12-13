@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { browserStatus, browserOpen, browserNavigate, browserInspect, browserScreenshot, browserClickLink, browserFill, browserClose } from "./browser-automation.mjs";
-import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
+import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIntegration, readIntegrationToken, githubListRepositories, githubGetRepository, githubListRepositoryContents, githubGetFileContents, githubListPullRequests, githubListIssues, notionSearchPages, notionReadPage } from "./integrations.mjs";
+import { createForge3DBridge } from "./forge3d-bridge.mjs";
 import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
 import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile } from "./telegram-storage.mjs";
@@ -11,6 +12,7 @@ import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
+import { plainError, recordProviderTest, providerStatusList, recordActivity, listActivity } from "./status.mjs";
 const WORKFLOW_DAILY_STEP_BUDGET = 2700;
 const KV_SAFE_DAILY_SCHEDULED_RUNS = 40;
 const analysisStorage = createAnalysisStorageAdapter({ getFileRecord: getTelegramFileRecord, downloadFile: downloadTelegramFile });
@@ -125,99 +127,670 @@ const headers = {
 };
 
 const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private AI Agent Hub</title>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>AI Agent Hub</title>
 <style>
-:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:#090d17;color:#e8edf7}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(900px 500px at 80% -10%,#20325c66,transparent),#090d17}
-main{max-width:980px;margin:auto;padding:34px 20px 70px}.top{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:30px}.eyebrow{color:#90a8d9;font-size:12px;letter-spacing:.16em;text-transform:uppercase}.title{font-size:clamp(27px,5vw,42px);letter-spacing:-.04em;margin:8px 0}.muted{color:#9aa8bf;line-height:1.6}.pill{border:1px solid #2c3b58;border-radius:99px;padding:8px 12px;color:#a8c2ff;font-size:12px}
-.panel{background:#111a2a;border:1px solid #26344d;border-radius:18px;padding:22px;margin:16px 0;box-shadow:0 14px 40px #0003}
-h2{font-size:18px;margin:0 0 8px}h3{font-size:14px;margin:0 0 8px;color:#cdd9ef}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.provider{background:#0c1422;border:1px solid #26344d;border-radius:13px;padding:14px}.status{font-size:12px;color:#9aa8bf}.ok{color:#7ee0b2}.off{color:#f0c47a}
-label{display:block;font-size:12px;color:#aab8cf;margin:14px 0 6px}input,select,textarea{width:100%;background:#09111f;border:1px solid #34445f;border-radius:10px;color:#f4f7ff;padding:12px;font:inherit;outline:none}textarea{min-height:120px;resize:vertical}input:focus,textarea:focus,select:focus{border-color:#7fa4ff}.secret-input{-webkit-text-security:disc;user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default}.secret-input.revealed{-webkit-text-security:none}
-button{border:0;border-radius:10px;padding:11px 16px;background:#8fb0ff;color:#0b1220;font-weight:700;cursor:pointer;margin-top:12px}button.secondary{background:#263650;color:#dbe6fa}button.danger{background:#47252d;color:#ffdce2}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.hidden{display:none!important}.message{font-size:13px;white-space:pre-wrap;color:#a9bad4;margin-top:10px}.output{white-space:pre-wrap;overflow-wrap:anywhere;background:#08101c;border:1px solid #26344d;border-radius:12px;padding:14px;line-height:1.55;font-size:13px;max-height:560px;overflow:auto}.small{font-size:12px}.notice{border-left:3px solid #8fb0ff;padding:10px 13px;background:#0c1729;color:#bac9e4;border-radius:6px;font-size:13px;line-height:1.55}.agent{border-top:1px solid #26344d;padding:14px 0}.agent:first-child{border-top:0}.agent pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace;color:#d8e4f7}
-@media(max-width:600px){main{padding:24px 14px}.panel{padding:17px}.top{align-items:flex-start;flex-direction:column}}
-</style></head><body><main>
-<div class="top"><div><div class="eyebrow">Private workspace · server-side secrets</div><div class="title">AI Agent Hub</div><div class="muted">A private control panel for your AI providers and specialist agents.</div></div><div class="pill">Encrypted credential vault</div></div>
-<section id="login" class="panel"><h2>Unlock your workspace</h2><p class="muted">Enter the private access token generated for this deployment. It stays in this browser's local storage.</p><label for="token">Workspace access token</label><input class="secret-input" id="token" type="text" autocomplete="off" placeholder="Paste your workspace token" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text"><div class="row"><button id="pasteToken" class="secondary">Paste token</button><button id="toggleToken" class="secondary" aria-pressed="false">Show token</button><button id="unlock">Unlock workspace</button></div><div id="loginMsg" class="message"></div></section>
-<div id="app" class="hidden">
-<section class="panel"><h2>Telegram Cloud Vault</h2><p class="muted small">Connect one private Telegram storage channel for AI Agent Hub and Onion Browser.</p><a class="pill" href="/telegram-setup" style="display:inline-block;text-decoration:none">Open Telegram storage setup</a></section>
-<section class="panel"><h2>Workspace access</h2><p class="muted small">Generate a new private token to invalidate the previous one. The browser creates it locally; the server stores only its SHA-256 hash. Copy it into the AI Agent Hub Connector's authentication settings.</p><div class="row"><button id="rotateToken" class="secondary">Generate new connector token</button><button id="copyConnectorToken" class="secondary" disabled>Copy connector token</button></div><input id="tokenFallback" class="hidden secret-input" type="text" readonly autocomplete="off" aria-label="New connector token" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text"><div id="tokenMsg" class="message"></div></section>
+:root{
+--bg:#070b14;--bg2:#0b1220;--surface:#0e1626;--surface2:#13203a;--surface3:#182a4a;
+--border:#22314f;--border2:#2e4066;--text:#eef3ff;--muted:#9db0d0;--faint:#6d81a3;
+--accent:#7aa2ff;--accent-ink:#0a1226;--accent2:#38e1c6;--ok:#3ddc97;--warn:#ffc24d;--bad:#ff6b7a;
+--ok-bg:#0d2b21;--warn-bg:#2e2410;--bad-bg:#33161d;--off-bg:#1a2740;
+--r-lg:20px;--r-md:16px;--r-sm:12px;--shadow:0 16px 40px rgba(0,0,0,.35);
+--spring:cubic-bezier(.22,1,.36,1);color-scheme:dark;
+font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+html[data-theme="light"]{--bg:#eef2fa;--bg2:#e2eaf8;--surface:#ffffff;--surface2:#f2f6ff;--surface3:#e6eeff;
+--border:#cfdcf2;--border2:#b3c6e8;--text:#12203d;--muted:#4d628a;--faint:#7c90b4;
+--accent:#2f5fe0;--accent-ink:#ffffff;--accent2:#0a9d84;--ok:#0a9d5c;--warn:#b97a06;--bad:#d92d42;
+--ok-bg:#e2f7ec;--warn-bg:#fdf0d7;--bad-bg:#fde4e8;--off-bg:#e6eeff;
+--shadow:0 16px 40px rgba(30,55,110,.14);color-scheme:light}
+*{box-sizing:border-box}
+html,body{overflow-x:hidden}
+body{margin:0;min-height:100dvh;background:radial-gradient(900px 520px at 85% -10%,rgba(64,110,230,.28),transparent),radial-gradient(700px 460px at -10% 10%,rgba(56,225,198,.12),transparent),var(--bg);color:var(--text)}
+main{width:100%;max-width:1120px;margin:0 auto;padding:16px 16px 112px}
+button{font:inherit;cursor:pointer;border:0;border-radius:var(--r-sm);min-height:44px;padding:8px 16px;background:var(--accent);color:var(--accent-ink);font-weight:700;transition:transform .18s var(--spring),opacity .18s,background .18s;flex-shrink:0}
+button:active{transform:scale(.96)}
+button:disabled{opacity:.55;cursor:wait}
+button.secondary{background:var(--surface3);color:var(--text);border:1px solid var(--border2)}
+button.ghost{background:transparent;color:var(--muted);border:1px solid var(--border)}
+button.danger{background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad)}
+button.small{min-height:40px;padding:8px 12px;font-size:13px}
+a{color:var(--accent)}
+input,select,textarea{width:100%;min-width:0;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r-sm);color:var(--text);padding:12px 16px;font:inherit;min-height:48px;outline:none;transition:border-color .18s,box-shadow .18s}
+textarea{min-height:104px;resize:vertical;line-height:1.5}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(122,162,255,.25)}
+label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:16px 0 8px}
+.secret-input{-webkit-text-security:disc;user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default}
+.secret-input.revealed{-webkit-text-security:none}
+.hidden{display:none!important}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{min-width:0}
+.message{font-size:14px;color:var(--muted);margin-top:12px;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.5}
+.message:empty{margin-top:0}
+/* top bar */
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;padding:12px 0;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:var(--shadow)}
+.logo svg{width:24px;height:24px;stroke:#fff}
+.brand{min-width:0;flex:1}
+.brand .name{font-size:19px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand .sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{width:44px;height:44px;padding:0;border-radius:14px;background:var(--surface2);border:1px solid var(--border);color:var(--text);display:flex;align-items:center;justify-content:center}
+.iconbtn svg{width:20px;height:20px;stroke:currentColor}
+/* cards + tiles */
+.card{background:linear-gradient(180deg,var(--surface2),var(--surface));border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;box-shadow:var(--shadow);min-width:0}
+.card h2{font-size:17px;margin:0 0 4px;letter-spacing:-.01em}
+.card h3{font-size:15px;margin:0;min-width:0;overflow-wrap:break-word}
+.section{margin-top:24px}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.section-head h2{font-size:16px;margin:0}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media(min-width:760px){.tiles{grid-template-columns:repeat(4,1fr)}}
+.tile{text-align:left;background:linear-gradient(180deg,var(--surface2),var(--surface));border:1px solid var(--border);border-radius:var(--r-lg);padding:16px;color:var(--text);font-weight:400;min-height:112px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow);min-width:0}
+.tile .t-head{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.tile .t-head svg{width:18px;height:18px;stroke:currentColor;flex-shrink:0}
+.tile .t-big{font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1.1;overflow-wrap:break-word}
+.tile .t-sub{font-size:13px;color:var(--muted);line-height:1.4;overflow-wrap:break-word}
+.grid{display:grid;grid-template-columns:1fr;gap:12px}
+@media(min-width:760px){.grid{grid-template-columns:repeat(2,1fr)}.grid.wide{grid-template-columns:repeat(3,1fr)}}
+/* status */
+.dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;background:var(--faint)}
+.dot.working{background:var(--ok);box-shadow:0 0 0 4px var(--ok-bg)}
+.dot.slow,.dot.untested{background:var(--warn);box-shadow:0 0 0 4px var(--warn-bg)}
+.dot.failing{background:var(--bad);box-shadow:0 0 0 4px var(--bad-bg)}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--off-bg);color:var(--muted);white-space:nowrap}
+.badge.working{background:var(--ok-bg);color:var(--ok)}
+.badge.slow,.badge.untested{background:var(--warn-bg);color:var(--warn)}
+.badge.failing{background:var(--bad-bg);color:var(--bad)}
+.prov-head{display:flex;align-items:center;gap:12px}
+.prov-head .grow{flex:1;min-width:0}
+.prov-meta{font-size:13px;color:var(--muted);line-height:1.5;margin-top:8px;overflow-wrap:break-word}
+.prov-error{background:var(--bad-bg);border:1px solid var(--bad);border-radius:var(--r-sm);padding:12px 16px;margin-top:12px;font-size:13px;line-height:1.5;overflow-wrap:break-word}
+.prov-error b{color:var(--bad)}
+/* bottom nav */
+.bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;gap:4px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--border)}
+.bottomnav button{flex:1;background:transparent;color:var(--muted);border-radius:14px;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:700;padding:6px 2px}
+.bottomnav button svg{width:22px;height:22px;stroke:currentColor}
+.bottomnav button.active{background:var(--surface3);color:var(--text)}
+@media(min-width:900px){.bottomnav{left:50%;right:auto;transform:translateX(-50%);bottom:16px;border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);padding:8px}.bottomnav button{min-width:96px}}
+/* views + motion */
+.view{display:none}
+.view.active{display:block;animation:viewIn .3s var(--spring)}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.rise{animation:rise .35s var(--spring) both}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* activity */
+.feed{display:flex;flex-direction:column}
+.feed-item{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);min-width:0}
+.feed-item:last-child{border-bottom:0}
+.feed-ic{width:36px;height:36px;border-radius:12px;background:var(--surface3);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.feed-ic svg{width:18px;height:18px;stroke:var(--muted)}
+.feed-ic.bad{background:var(--bad-bg)}.feed-ic.bad svg{stroke:var(--bad)}
+.feed-ic.good{background:var(--ok-bg)}.feed-ic.good svg{stroke:var(--ok)}
+.feed-body{flex:1;min-width:0}
+.feed-title{font-size:14px;font-weight:600;overflow-wrap:break-word}
+.feed-detail{font-size:13px;color:var(--muted);line-height:1.45;overflow-wrap:break-word}
+.feed-when{font-size:12px;color:var(--faint);white-space:nowrap;flex-shrink:0}
+.empty{text-align:center;padding:32px 16px;color:var(--muted)}
+.empty svg{width:40px;height:40px;stroke:var(--faint);margin-bottom:8px}
+.empty p{margin:4px 0 16px;line-height:1.5}
+.skel{border-radius:var(--r-md);background:linear-gradient(100deg,var(--surface2) 40%,var(--surface3) 50%,var(--surface2) 60%);background-size:200% 100%;animation:shimmer 1.2s infinite;min-height:88px}
+@keyframes shimmer{to{background-position:-200% 0}}
+/* toast + sheet */
+.toast{position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:80;background:var(--surface3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r-md);padding:12px 16px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow);animation:rise .3s var(--spring)}
+@media(min-width:900px){.toast{left:auto;right:24px;max-width:420px}}
+.toast .grow{flex:1;min-width:0;font-size:14px;overflow-wrap:break-word}
+.sheet-back{position:fixed;inset:0;z-index:70;background:rgba(3,6,14,.6);display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);border:1px solid var(--border);border-radius:24px 24px 0 0;width:100%;max-width:720px;max-height:82dvh;overflow-y:auto;padding:20px 20px calc(20px + env(safe-area-inset-bottom));animation:sheetIn .32s var(--spring)}
+@keyframes sheetIn{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@media(min-width:760px){.sheet-back{align-items:center}.sheet{border-radius:24px}}
+pre{white-space:pre-wrap;overflow-wrap:break-word;background:var(--bg2);border:1px solid var(--border);border-radius:var(--r-sm);padding:12px 16px;font-size:13px;line-height:1.55;margin:8px 0 0}
+.checkline{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:14px;color:var(--muted)}
+.checkline input{width:22px;height:22px;min-height:22px;flex-shrink:0;accent-color:var(--accent)}
+details.card summary{cursor:pointer;font-size:16px;font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary .chev{transition:transform .25s var(--spring);flex-shrink:0}
+details.card[open] summary .chev{transform:rotate(180deg)}
+.chev svg{width:20px;height:20px;stroke:var(--muted);display:block}
+.unlock-wrap{max-width:440px;margin:8dvh auto 0}
+.hero{text-align:center;padding:24px 8px 8px}
+.hero .logo{width:64px;height:64px;border-radius:20px;margin:0 auto 16px}
+.hero .logo svg{width:34px;height:34px}
+.hero h1{font-size:28px;margin:0 0 8px;letter-spacing:-.03em}
+.hero p{color:var(--muted);line-height:1.55;margin:0}
+.bigbtn{width:100%;min-height:56px;font-size:16px;border-radius:16px}
+.spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;vertical-align:-3px;animation:rot .7s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-hub" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="4" r="1.8"/><circle cx="19" cy="16" r="1.8"/><circle cx="5" cy="16" r="1.8"/><path d="M12 7.2V8.8M14.6 13.8l2.7 1.4M9.4 13.8l-2.7 1.4"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+<symbol id="i-vault" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.6"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.5 4.5l1.4 1.4M18.1 18.1l1.4 1.4M19.5 4.5l-1.4 1.4M5.9 18.1l-1.4 1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M21 3L10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8z"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8L20 3M16.5 6.5l3 3"/></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="5" y="9" width="14" height="10" rx="3"/><path d="M12 9V5M12 5h.01"/><circle cx="9.5" cy="14" r=".6" fill="currentColor"/><circle cx="14.5" cy="14" r=".6" fill="currentColor"/></symbol>
+<symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></symbol>
+</defs></svg>
+<main>
+<header class="topbar">
+<div class="logo"><svg><use href="#i-hub"/></svg></div>
+<div class="brand"><div class="name">AI Agent Hub</div><div class="sub" id="brandSub">Private workspace</div></div>
+<button class="iconbtn" id="themeBtn" aria-label="Toggle light or dark theme"><svg><use href="#i-sun"/></svg></button>
+<button class="iconbtn hidden" id="refreshBtn" aria-label="Refresh status"><svg><use href="#i-refresh"/></svg></button>
+</header>
 
-<section class="panel"><div class="row" style="justify-content:space-between"><div><h2>Provider connections</h2><div class="muted small">Keys are encrypted before storage and never returned by the API.</div></div><button id="refresh" class="secondary">Refresh status</button></div><div id="providers" class="grid" style="margin-top:16px"></div></section>
-<section class="panel"><h2>Connect an API key</h2><p class="muted small">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving. The assistant does not receive the key.</p>
-<label for="provider">Provider</label><select id="provider"></select><a id="keyPortal" class="small" href="#" target="_blank" rel="noopener noreferrer">Open provider key console</a>
-<label for="apiKey">API key</label><input id="apiKey" class="secret-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste key here"><div class="row"><button id="pasteKey" class="secondary">Paste into field</button><button id="toggleApiKey" class="secondary" aria-pressed="false">Show key</button><button id="saveKey">Encrypt and save key</button><button id="importClipboard" class="secondary">Save copied key directly</button><button id="removeKey" class="danger">Remove selected key</button><button id="testProvider" class="secondary">Test selected provider</button></div><div id="keyMsg" class="message"></div></section>
-<section class="panel"><h2>Connect GitHub and Notion</h2><p class="muted small">Optional, free read-only connections for agent research. Tokens are encrypted in the private vault and never returned to ChatGPT. Paste them here, not into chat.</p>
-<div class="grid">
-<div class="provider"><h3>GitHub</h3><div class="status">Create a fine-grained token with read-only Metadata, Contents, Issues, and Pull requests access.</div><a class="small" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create GitHub token</a><label for="githubToken">GitHub token</label><input class="secret-input" id="githubToken" type="text" autocomplete="off" placeholder="Paste GitHub token" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text"><div class="row"><button id="saveGithub">Encrypt and save</button><button id="testGithub" class="secondary">Test</button><button id="removeGithub" class="danger">Remove</button></div><div id="githubStatus" class="message">Not connected</div></div>
-<div class="provider"><h3>Notion</h3><div class="status">Create an internal integration with Read content capability, then share the pages you want it to access.</div><a class="small" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">Create Notion integration</a><label for="notionToken">Notion integration token</label><input class="secret-input" id="notionToken" type="text" autocomplete="off" placeholder="Paste Notion token" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text"><div class="row"><button id="saveNotion">Encrypt and save</button><button id="testNotion" class="secondary">Test</button><button id="removeNotion" class="danger">Remove</button></div><div id="notionStatus" class="message">Not connected</div></div>
-</div><div class="muted small">These connections are read-only. Creating or editing GitHub and Notion content is not enabled by these tools.</div></section>
-<section class="panel"><h2>Run specialist agents</h2><p class="muted small">Choose Cloudflare Workers AI (no separate provider key) or a connected provider. Five role passes run sequentially on the selected model.</p>
-<label for="modelProvider">AI provider</label><select id="modelProvider"></select><div class="muted small">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
-<label for="task">Task</label><textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea><button id="run">Run five agents</button><div id="runMsg" class="message"></div><div id="results"></div></section>
-<section class="panel"><h2>Scheduled AI jobs</h2><p class="muted small">Create private scheduled agents. They use AI inference; optionally enable read-only GitHub and Notion lookups. A conservative upper-bound estimate caps schedules at 40 runs/day to protect KV writes, with a separate 2,700 Workflow-step/day ceiling. Day/month restrictions are ignored when estimating. No external writes, form submissions or account changes.</p><label for="jobName">Job name</label><input id="jobName" maxlength="80" placeholder="e.g. Weekly idea review"><label for="jobCron">Cron expression (UTC)</label><input id="jobCron" maxlength="100" value="0 9 * * 1" placeholder="minute hour day month weekday"><div class="muted small">Examples: 0 9 * * 1 = Mondays at 09:00 UTC · */30 * * * * = every 30 minutes</div><label for="jobProvider">AI provider</label><select id="jobProvider"></select><label for="jobPrompt">Task prompt</label><textarea id="jobPrompt" maxlength="12000" placeholder="Describe the recurring analysis or output you want..."></textarea><label for="jobUseIntegrations"><input id="jobUseIntegrations" type="checkbox" style="width:auto;vertical-align:middle"> Allow read-only GitHub and Notion lookups for this job</label><div class="muted small">Only enabled integrations are available. Retrieved content is treated as untrusted data. This option never permits writes.</div><div class="row"><button id="createJob">Create scheduled job</button><button id="reloadJobs" class="secondary">Refresh jobs</button></div><div id="jobMsg" class="message"></div><div id="jobs"></div></section><div class="row" style="justify-content:space-between"><span class="muted small">Do not submit highly sensitive data unless the provider's terms permit it.</span><button id="lock" class="secondary">Lock workspace</button></div>
-</div></main>
+<section id="login" class="unlock-wrap">
+<div class="hero"><div class="logo"><svg><use href="#i-hub"/></svg></div>
+<h1>Welcome back</h1><p>Unlock your private workspace. Your token stays in this browser, and every key inside is encrypted on the server.</p></div>
+<div class="card" style="margin-top:24px">
+<label for="token" style="margin-top:0">Workspace access token</label>
+<input class="secret-input" id="token" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste your token">
+<div class="row" style="margin-top:12px">
+<button id="pasteToken" class="secondary" style="flex:1">Paste token</button>
+<button id="toggleToken" class="ghost" aria-pressed="false">Show token</button>
+</div>
+<button id="unlock" class="bigbtn" style="margin-top:16px">Unlock workspace</button>
+<div id="loginMsg" class="message" role="status"></div>
+</div>
+</section>
+
+<div id="app" class="hidden">
+
+<!-- HOME -->
+<section class="view" id="view-home">
+<div id="homeSummary" class="rise" style="padding:8px 0 4px"></div>
+<div class="tiles" id="homeTiles" style="margin-top:16px"></div>
+<div class="section">
+<div class="section-head"><h2>Quick actions</h2></div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<button id="qaAgents" style="flex:1;min-height:52px">Run specialist agents</button>
+<button id="qaTestAll" class="secondary" style="flex:1;min-height:52px">Test all providers</button>
+<button id="qaNewJob" class="secondary" style="flex:1;min-height:52px">New scheduled job</button>
+</div>
+<div id="qaMsg" class="message" role="status"></div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Latest activity</h2><button class="ghost small" data-goto="more">See all</button></div>
+<div class="card" style="padding:8px 20px"><div class="feed" id="homeFeed"></div></div>
+</div>
+</section>
+
+<!-- PROVIDERS -->
+<section class="view" id="view-providers">
+<div class="section-head" style="margin-top:8px"><h2>AI providers</h2><button id="refresh" class="secondary small">Refresh status</button></div>
+<p class="muted small" style="margin:0 0 16px;line-height:1.5">Real status from your last test of each provider. Tap Test on any card to check it right now. Keys are encrypted before storage and never returned by the API.</p>
+<div class="grid" id="providers"></div>
+<details class="card section" id="keyCard">
+<summary><span>Connect an API key</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving.</p>
+<label for="provider">Provider</label><select id="provider"></select>
+<div class="row" style="margin-top:8px"><a id="keyPortal" class="small" href="#" target="_blank" rel="noopener noreferrer">Open provider key console</a></div>
+<label for="apiKey">API key</label>
+<input id="apiKey" class="secret-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste key here">
+<div class="row" style="margin-top:12px">
+<button id="pasteKey" class="secondary">Paste into field</button>
+<button id="toggleApiKey" class="ghost" aria-pressed="false">Show key</button>
+</div>
+<div class="row" style="margin-top:12px">
+<button id="saveKey" style="flex:1;min-height:52px">Encrypt and save key</button>
+<button id="testProvider" class="secondary" style="flex:1;min-height:52px">Test selected provider</button>
+</div>
+<div class="row" style="margin-top:12px">
+<button id="importClipboard" class="ghost" style="flex:1">Import copied key securely</button>
+<button id="removeKey" class="danger">Remove saved key</button>
+</div>
+<div id="keyMsg" class="message" role="status"></div>
+</details>
+</section>
+
+<!-- JOBS -->
+<section class="view" id="view-jobs">
+<div class="section-head" style="margin-top:8px"><h2>Scheduled AI jobs</h2><button id="reloadJobs" class="secondary small">Refresh jobs</button></div>
+<div id="jobs"></div>
+<details class="card section" id="jobCard">
+<summary><span>Create a scheduled job</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Private scheduled agents, capped at 40 runs/day to protect the free tier. Optionally allow read-only GitHub and Notion lookups. No external writes, ever.</p>
+<label for="jobName">Job name</label><input id="jobName" maxlength="80" placeholder="e.g. Weekly idea review">
+<label for="jobCron">Schedule (cron, UTC)</label><input id="jobCron" maxlength="100" value="0 9 * * 1" placeholder="minute hour day month weekday">
+<div class="muted small" style="margin-top:8px">Examples: 0 9 * * 1 = Mondays 09:00 UTC · */30 * * * * = every 30 minutes</div>
+<label for="jobProvider">AI provider</label><select id="jobProvider"></select>
+<label for="jobPrompt">Task prompt</label><textarea id="jobPrompt" maxlength="12000" placeholder="Describe the recurring analysis or output you want..."></textarea>
+<label class="checkline" for="jobUseIntegrations"><input id="jobUseIntegrations" type="checkbox"><span>Allow read-only GitHub and Notion lookups for this job</span></label>
+<button id="createJob" class="bigbtn" style="margin-top:16px">Create scheduled job</button>
+<div id="jobMsg" class="message" role="status"></div>
+</details>
+</section>
+
+<!-- VAULT -->
+<section class="view" id="view-vault">
+<div class="section-head" style="margin-top:8px"><h2>Vault &amp; connections</h2></div>
+<div class="card">
+<div class="prov-head"><span class="dot" id="tgDot"></span><div class="grow"><h3>Telegram Cloud Vault</h3><div class="prov-meta" id="tgStatus" style="margin-top:2px">Checking connection…</div></div></div>
+<a href="/telegram-setup" style="text-decoration:none"><button class="secondary" style="width:100%;margin-top:16px;min-height:52px">Open Telegram storage setup</button></a>
+</div>
+<div class="grid section">
+<div class="card">
+<div class="prov-head"><span class="dot" id="githubDot"></span><div class="grow"><h3>GitHub</h3><div class="prov-meta" id="githubStatus" style="margin-top:2px">Checking…</div></div></div>
+<p class="muted small" style="line-height:1.5">Read-only research access. Create a fine-grained token with read-only Metadata, Contents, Issues, and Pull requests.</p>
+<a class="small" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create GitHub token</a>
+<label for="githubToken">GitHub token</label>
+<input class="secret-input" id="githubToken" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste token">
+<div class="row" style="margin-top:12px"><button id="saveGithub" style="flex:1">Encrypt and save</button><button id="testGithub" class="secondary">Test</button><button id="removeGithub" class="danger">Remove</button></div>
+</div>
+<div class="card">
+<div class="prov-head"><span class="dot" id="notionDot"></span><div class="grow"><h3>Notion</h3><div class="prov-meta" id="notionStatus" style="margin-top:2px">Checking…</div></div></div>
+<p class="muted small" style="line-height:1.5">Create an internal integration with Read content capability, then share the pages you want it to access.</p>
+<a class="small" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">Create Notion integration</a>
+<label for="notionToken">Notion integration secret</label>
+<input class="secret-input" id="notionToken" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste secret">
+<div class="row" style="margin-top:12px"><button id="saveNotion" style="flex:1">Encrypt and save</button><button id="testNotion" class="secondary">Test</button><button id="removeNotion" class="danger">Remove</button></div>
+</div>
+</div>
+<details class="card section">
+<summary><span>Forge3D model improvement bridge</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<div class="prov-head" style="margin-top:12px"><span class="dot" id="forge3dDot"></span><div class="grow"><h3>Forge3D repository</h3><div class="prov-meta" id="forge3dStatus" style="margin-top:2px">Not connected</div></div></div>
+<p class="muted small" style="line-height:1.5">Connect a separate fine-grained GitHub token restricted to <b>boo4blue/Forge3D</b>. Grant Metadata read-only, Contents read/write, and Pull requests read/write. Do not grant Actions, Administration, or access to other repositories.</p>
+<a class="small" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create Forge3D fine-grained token</a>
+<label for="forge3dToken">Forge3D repository token</label>
+<input class="secret-input" id="forge3dToken" type="text" autocomplete="off" placeholder="Paste the repo-limited token" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text">
+<div class="row" style="margin-top:12px"><button id="saveForge3d" style="flex:1">Encrypt and save</button><button id="testForge3d" class="secondary">Test repository access</button><button id="removeForge3d" class="danger">Remove</button></div>
+<label for="forge3dTask">Model improvement task</label>
+<textarea id="forge3dTask" maxlength="3000" placeholder="Describe the model improvement, what must be preserved, and how success should look..."></textarea>
+<label for="forge3dPaths">Source/test paths (comma-separated)</label>
+<input id="forge3dPaths" value="src/silly-cartoon.ts" placeholder="src/silly-cartoon.ts, tests/astra-asset.test.mjs">
+<label for="forge3dBase">Target branch</label>
+<select id="forge3dBase"><option value="feature/silly-cartoon-character" selected>Current cartoon-character branch</option><option value="main">main</option></select>
+<label for="forge3dProvider">Free AI provider</label><select id="forge3dProvider"></select>
+<button id="runForge3d" class="bigbtn" style="margin-top:16px">Run five-agent model improvement</button>
+<div id="forge3dRunMsg" class="message" role="status"></div>
+<p class="muted small" style="line-height:1.5">Each run reads the selected files, performs five sequential specialist passes, and opens a draft pull request on a new branch. The Hub does not merge, deploy, or claim tests passed; GitHub Actions must verify the proposed code.</p>
+</details>
+</section>
+
+<!-- MORE -->
+<section class="view" id="view-more">
+<div class="section-head" style="margin-top:8px"><h2>Run specialist agents</h2></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Five role passes — Coordinator, Researcher, Coder, Reviewer, Verifier — run sequentially on the selected model.</p>
+<label for="modelProvider" style="margin-top:0">AI provider</label><select id="modelProvider"></select>
+<div class="muted small" style="margin-top:8px">Auto uses configured providers and switches only after rate-limit, network or server errors. It never switches to a paid model.</div>
+<label for="task">Task</label>
+<textarea id="task" maxlength="12000" placeholder="Describe what you want the agents to work on..."></textarea>
+<button id="run" class="bigbtn" style="margin-top:16px">Run five agents</button>
+<div id="runMsg" class="message" role="status"></div>
+<div id="results"></div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Activity</h2><span class="badge" id="feedLive">Live</span></div>
+<div class="card" style="padding:8px 20px"><div class="feed" id="fullFeed"></div></div>
+</div>
+<details class="card section">
+<summary><span>Workspace access</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Generate a new private token to invalidate the previous one. The browser creates it locally; the server stores only its SHA-256 hash.</p>
+<div class="row"><button id="rotateToken">Generate new token</button><button id="copyConnectorToken" class="secondary" disabled>Copy connector token</button></div>
+<input id="tokenFallback" class="hidden" readonly style="margin-top:12px" aria-label="New connector token">
+<div id="tokenMsg" class="message" role="status"></div>
+</details>
+<div class="row" style="justify-content:space-between;margin-top:24px">
+<span class="muted small" style="flex:1">Do not submit highly sensitive data unless the provider's terms permit it.</span>
+<button id="lock" class="secondary">Lock workspace</button>
+</div>
+</section>
+</div>
+</main>
+
+<nav class="bottomnav hidden" id="bottomNav" aria-label="Hub sections">
+<button data-view="home" class="active"><svg><use href="#i-home"/></svg>Home</button>
+<button data-view="providers"><svg><use href="#i-bolt"/></svg>Providers</button>
+<button data-view="jobs"><svg><use href="#i-clock"/></svg>Jobs</button>
+<button data-view="vault"><svg><use href="#i-vault"/></svg>Vault</button>
+<button data-view="more"><svg><use href="#i-grid"/></svg>More</button>
+</nav>
+<div id="toastSlot"></div>
+<div id="sheetSlot"></div>
 <script>
 const $=id=>document.getElementById(id);
 const providerCatalog=${JSON.stringify(PROVIDERS)};
 const recoveryMatch=location.hash.match(/^#access=([A-Za-z0-9_-]+)$/);if(recoveryMatch){localStorage.setItem("agent_hub_token",recoveryMatch[1]);history.replaceState(null,"",location.pathname+location.search);}
 let token=localStorage.getItem("agent_hub_token")||"";
 let connectorToken="";
+let overview=null;
 const keyProviderOptions=providerCatalog.filter(p=>p.requiresKey);
 for(const p of keyProviderOptions){$("provider").add(new Option(p.label,p.id));}
 $("modelProvider").add(new Option("Auto · all configured free providers","auto"));
 for(const p of providerCatalog){$("modelProvider").add(new Option(p.label+" · "+p.defaultModel,p.id));}
 for(const p of providerCatalog){$("jobProvider").add(new Option(p.label+" · "+p.defaultModel,p.id));}
-async function loadJobs(){
- try{
-  const d=await api("/api/cron/jobs");$("jobs").replaceChildren();
-  const budget=document.createElement("div");budget.className="status";budget.textContent="Conservative upper bound: "+d.budget.kv.estimatedDailyRuns+"/"+d.budget.kv.limit+" scheduled runs/day · Workflow "+d.budget.workflow.estimatedDailySteps+"/"+d.budget.workflow.limit+" steps/day";$("jobs").append(budget);
-  if(!d.jobs.length){const empty=document.createElement("div");empty.className="status";empty.textContent="No scheduled jobs yet."; $("jobs").append(empty);return;}
-  for(const job of d.jobs){
-   const card=document.createElement("div");card.className="agent";
-   const h=document.createElement("h3");h.textContent=job.name+" · "+(job.enabled?"Enabled":"Paused");
-   const meta=document.createElement("div");meta.className="status";meta.textContent=job.cron+" UTC · "+job.provider+(job.useIntegrations?" · Read-only GitHub/Notion enabled":" · Inference only")+" · Next: "+(job.nextRunAt||"not scheduled")+" · Last: "+(job.lastRunAt||"never");
-   const prompt=document.createElement("div");prompt.className="status";prompt.style.marginTop="6px";prompt.textContent=job.prompt;
-   const controls=document.createElement("div");controls.className="row";
-   const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=job.enabled?"Pause":"Resume";toggle.onclick=async()=>{try{await api("/api/cron/jobs/"+job.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:!job.enabled})});await loadJobs();}catch(e){$("jobMsg").textContent=e.message;}};
-   const runNow=document.createElement("button");runNow.className="secondary";runNow.textContent="Run now";runNow.onclick=async()=>{runNow.disabled=true;try{const r=await api("/api/cron/jobs/"+job.id+"/run",{method:"POST"});$("jobMsg").textContent=r.ok?"Run completed. Open history to view output.":"Run failed: "+(r.record?.error||"Unknown error");}catch(e){$("jobMsg").textContent=e.message;}finally{runNow.disabled=false;await loadJobs();}};
-   const history=document.createElement("button");history.className="secondary";history.textContent="History";history.onclick=async()=>{try{const d=await api("/api/cron/jobs/"+job.id+"/history");const lines=d.history.map(x=>(x.finishedAt||x.startedAt)+" · "+(x.ok?"Success"+(x.toolsUsed?.length?" · Tools: "+x.toolsUsed.join(", "):"")+" · "+(x.output||"").slice(0,1200):"Failed · "+x.error));$("jobMsg").textContent=lines.join("\\n\\n")||"No execution history yet.";}catch(e){$("jobMsg").textContent=e.message;}};
-   const del=document.createElement("button");del.className="danger";del.textContent="Delete";del.onclick=async()=>{if(!confirm("Delete this scheduled job and its configuration?"))return;await api("/api/cron/jobs/"+job.id,{method:"DELETE"});await loadJobs();};
-   controls.append(toggle,runNow,history,del);card.append(h,meta,prompt,controls);$("jobs").append(card);
-  }
- }catch(e){$("jobMsg").textContent=e.message;}
-}
-$("createJob").onclick=async()=>{const body={name:$("jobName").value.trim(),cron:$("jobCron").value.trim(),provider:$("jobProvider").value,prompt:$("jobPrompt").value.trim(),useIntegrations:$("jobUseIntegrations").checked};try{await api("/api/cron/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});$("jobMsg").textContent="Scheduled job created.";$("jobName").value="";$("jobPrompt").value="";$("jobUseIntegrations").checked=false;await loadJobs();}catch(e){$("jobMsg").textContent=e.message;}};
-$("reloadJobs").onclick=loadJobs;
-function updateKeyPortal(){const p=keyProviderOptions.find(x=>x.id===$("provider").value);$("keyPortal").href=p?.keyUrl||"#";$("keyPortal").textContent=p?"Create/manage "+p.label+" API key":"Provider key console";}
-$("provider").addEventListener("change",updateKeyPortal);updateKeyPortal();
+$("forge3dProvider").add(new Option("Auto · configured free providers","auto"));
+for(const p of providerCatalog){$("forge3dProvider").add(new Option(p.label,p.id));}
+
+/* theme */
+function applyTheme(t){document.documentElement.dataset.theme=t;localStorage.setItem("agent_hub_theme",t);$("themeBtn").innerHTML='<svg><use href="#i-'+(t==="dark"?"sun":"moon")+'"/></svg>';}
+applyTheme(localStorage.getItem("agent_hub_theme")||"dark");
+$("themeBtn").onclick=()=>applyTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");
+
+/* helpers */
+function esc(s){const d=document.createElement("div");d.textContent=String(s==null?"":s);return d.innerHTML;}
+function relTime(iso){if(!iso)return "never";const s=(Date.now()-new Date(iso).getTime())/1000;if(s<45)return "just now";if(s<3600)return Math.max(1,Math.round(s/60))+"m ago";if(s<86400)return Math.round(s/3600)+"h ago";if(s<604800)return Math.round(s/86400)+"d ago";return new Date(iso).toLocaleDateString();}
+function futureTime(iso){if(!iso)return "not scheduled";const s=(new Date(iso).getTime()-Date.now())/1000;if(s<0)return "due now";if(s<3600)return "in "+Math.max(1,Math.round(s/60))+"m";if(s<86400)return "in "+Math.round(s/3600)+"h";return "in "+Math.round(s/86400)+"d";}
 function auth(){return {"Authorization":"Bearer "+token}}
-async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const d=await r.json().catch(()=>({error:"Invalid server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
-async function loadIntegrations(){
- const d=await api("/api/integrations");
- $("githubStatus").textContent=d.github.configured?"Connected · token encrypted":"Not connected";
- $("notionStatus").textContent=d.notion.configured?"Connected · token encrypted":"Not connected";
+async function api(path,options={}){const r=await fetch(path,{...options,headers:{...auth(),...(options.headers||{})}});const d=await r.json().catch(()=>({error:"Invalid server response"}));if(!r.ok){const e=new Error(d.error||"Request failed");e.data=d;throw e;}return d}
+function toast(msg,undoFn){
+  $("toastSlot").replaceChildren();
+  const t=document.createElement("div");t.className="toast";
+  const body=document.createElement("div");body.className="grow";body.textContent=msg;t.append(body);
+  let done=false;
+  if(undoFn){const u=document.createElement("button");u.className="secondary small";u.textContent="Undo";u.onclick=()=>{done=true;undoFn();t.remove();};t.append(u);}
+  const x=document.createElement("button");x.className="ghost small";x.textContent="Dismiss";x.onclick=()=>t.remove();t.append(x);
+  $("toastSlot").append(t);
+  setTimeout(()=>{if(t.isConnected)t.remove();},undoFn?6500:4200);
+  return ()=>done;
 }
+function sheet(title,build){
+  const back=document.createElement("div");back.className="sheet-back";
+  const panel=document.createElement("div");panel.className="sheet";panel.setAttribute("role","dialog");panel.setAttribute("aria-label",title);
+  const head=document.createElement("div");head.className="row";head.style.justifyContent="space-between";
+  const h=document.createElement("h2");h.textContent=title;h.style.margin="0";h.style.fontSize="17px";
+  const close=document.createElement("button");close.className="ghost small";close.textContent="Close";close.onclick=()=>back.remove();
+  head.append(h,close);panel.append(head);
+  build(panel);
+  back.append(panel);back.onclick=e=>{if(e.target===back)back.remove();};
+  $("sheetSlot").replaceChildren(back);
+}
+function stateLabel(p){
+  if(p.state==="working")return "Working";
+  if(p.state==="slow")return "Working · slow";
+  if(p.state==="failing")return p.lastTest&&p.lastTest.error?p.lastTest.error.headline:"Failing";
+  if(p.state==="untested")return "Not tested yet";
+  return "Not connected";
+}
+
+/* navigation */
+let currentView="home";
+function goto(view){
+  currentView=view;
+  document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+view));
+  document.querySelectorAll("#bottomNav button").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+  window.scrollTo({top:0});
+}
+document.querySelectorAll("#bottomNav button").forEach(b=>b.onclick=()=>goto(b.dataset.view));
+document.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>goto(b.dataset.goto));
+
+/* rendering */
+function feedItem(ev){
+  const item=document.createElement("div");item.className="feed-item";
+  const icons={"provider-test":"i-bolt","job-run":"i-clock","job":"i-clock","integration":"i-link","key":"i-key","agents":"i-bot","forge3d":"i-bot"};
+  const ic=document.createElement("div");ic.className="feed-ic "+(ev.ok?"good":"bad");
+  ic.innerHTML='<svg><use href="#'+(icons[ev.kind]||"i-activity")+'"/></svg>';
+  const body=document.createElement("div");body.className="feed-body";
+  const title=document.createElement("div");title.className="feed-title";title.textContent=ev.title;
+  body.append(title);
+  if(ev.detail){const d=document.createElement("div");d.className="feed-detail";d.textContent=ev.detail;body.append(d);}
+  const when=document.createElement("div");when.className="feed-when";when.textContent=relTime(ev.at);
+  item.append(ic,body,when);
+  return item;
+}
+function renderFeed(el,events){
+  el.replaceChildren();
+  if(!events||!events.length){
+    const empty=document.createElement("div");empty.className="empty";
+    empty.innerHTML='<svg><use href="#i-activity"/></svg><p>Nothing yet. Provider tests, job runs and uploads will show up here.</p>';
+    el.append(empty);return;
+  }
+  for(const ev of events)el.append(feedItem(ev));
+}
+function tile(icon,label,big,sub,view){
+  const b=document.createElement("button");b.className="tile rise";
+  b.innerHTML='<span class="t-head"><svg><use href="#'+icon+'"/></svg>'+esc(label)+'</span><span class="t-big">'+esc(big)+'</span><span class="t-sub">'+esc(sub)+'</span>';
+  b.onclick=()=>goto(view);
+  return b;
+}
+function renderHome(){
+  if(!overview)return;
+  const ps=overview.providers;
+  const working=ps.filter(p=>p.state==="working"||p.state==="slow").length;
+  const failing=ps.filter(p=>p.state==="failing");
+  const untested=ps.filter(p=>p.state==="untested").length;
+  const jobs=overview.jobs, enabled=jobs.filter(j=>j.enabled);
+  const next=enabled.map(j=>j.nextRunAt).filter(Boolean).sort()[0];
+  const tg=overview.telegram;
+  const ints=overview.integrations;
+  const intCount=[ints.github,ints.notion,ints.forge3d].filter(i=>i.configured).length;
+  let headline;
+  if(failing.length)headline=failing.length+" provider"+(failing.length>1?"s need":" needs")+" attention";
+  else if(working)headline="Everything connected is working";
+  else headline="Your hub at a glance";
+  const sub=failing.length?failing.map(p=>p.label+": "+stateLabel(p).toLowerCase()).join(" · "):working+" of "+ps.length+" providers working"+(untested?" · "+untested+" not tested yet":"");
+  $("homeSummary").innerHTML='<div style="font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1.2">'+esc(headline)+'</div><div class="muted" style="margin-top:4px;line-height:1.5">'+esc(sub)+'</div>';
+  const tiles=$("homeTiles");tiles.replaceChildren();
+  tiles.append(
+    tile("i-bolt","Providers",working+"/"+ps.length,failing.length?failing.length+" failing — tap to fix":"tap to test or connect","providers"),
+    tile("i-clock","Jobs",String(enabled.length)+" on",jobs.length+" total · next "+futureTime(next),"jobs"),
+    tile("i-vault","Telegram vault",tg.channelConnected?String(tg.fileCount)+" files":(tg.configured?"Bot ready":"Not set up"),tg.channelConnected?(tg.channelTitle||"Channel connected"):"Channel not verified yet","vault"),
+    tile("i-link","Connections",intCount+"/3","GitHub · Notion · Forge3D","vault")
+  );
+  renderFeed($("homeFeed"),overview.activity.slice(0,6));
+  renderFeed($("fullFeed"),overview.activity);
+  $("brandSub").textContent="Private workspace · v"+overview.version;
+}
+function providerCard(p,index){
+  const card=document.createElement("div");card.className="card rise";card.style.animationDelay=(index*40)+"ms";
+  const head=document.createElement("div");head.className="prov-head";
+  const dot=document.createElement("span");dot.className="dot "+p.state;
+  const grow=document.createElement("div");grow.className="grow";
+  const h=document.createElement("h3");h.textContent=p.label;
+  const meta=document.createElement("div");meta.className="prov-meta";meta.style.marginTop="2px";meta.textContent=p.model;
+  grow.append(h,meta);
+  const badge=document.createElement("span");badge.className="badge "+p.state;badge.textContent=stateLabel(p);
+  head.append(dot,grow,badge);card.append(head);
+  const info=document.createElement("div");info.className="prov-meta";
+  if(p.lastTest){
+    info.textContent="Last test "+relTime(p.lastTest.at)+(p.lastTest.ok&&p.lastTest.latencyMs!=null?" · answered in "+(p.lastTest.latencyMs>=1000?(p.lastTest.latencyMs/1000).toFixed(1)+"s":p.lastTest.latencyMs+" ms"):"");
+  }else if(p.configured){
+    info.textContent=p.requiresKey?"Key saved. Not tested yet — tap Test to check it.":"No key needed. Not tested yet — tap Test to check it.";
+  }else{
+    info.textContent="No key saved yet.";
+  }
+  card.append(info);
+  if(p.state==="failing"&&p.lastTest&&p.lastTest.error){
+    const err=document.createElement("div");err.className="prov-error";
+    err.innerHTML="<b>"+esc(p.lastTest.error.headline)+".</b> "+esc(p.lastTest.error.fix||"")+'<div class="tiny" style="margin-top:6px;opacity:.8">'+esc(p.lastTest.error.detail)+"</div>";
+    card.append(err);
+  }
+  const actions=document.createElement("div");actions.className="row";actions.style.marginTop="16px";
+  const test=document.createElement("button");test.className=p.state==="failing"?"":"secondary";test.style.flex="1";
+  test.textContent=p.state==="failing"?"Test again":"Test";
+  test.onclick=()=>testOneProvider(p,test);
+  actions.append(test);
+  if(p.requiresKey){
+    const fix=document.createElement("button");fix.className="ghost";
+    fix.textContent=p.configured?"Replace key":"Connect key";
+    fix.onclick=()=>{goto("providers");$("provider").value=p.id;updateKeyPortal();$("keyCard").open=true;$("keyCard").scrollIntoView({behavior:"smooth"});setTimeout(()=>$("apiKey").focus(),350);};
+    actions.append(fix);
+    if(p.keyUrl){const a=document.createElement("a");a.href=p.keyUrl;a.target="_blank";a.rel="noopener noreferrer";a.className="small";a.textContent="Key console";actions.append(a);}
+  }
+  card.append(actions);
+  const note=document.createElement("div");note.className="prov-meta tiny";note.textContent=p.freeAccess;
+  card.append(note);
+  return card;
+}
+function renderProviders(){
+  if(!overview)return;
+  const wrap=$("providers");wrap.replaceChildren();
+  overview.providers.forEach((p,i)=>wrap.append(providerCard(p,i)));
+}
+function renderJobs(){
+  if(!overview)return;
+  const wrap=$("jobs");wrap.replaceChildren();
+  const budget=document.createElement("div");budget.className="muted small";budget.style.marginBottom="12px";
+  budget.textContent="Safety cap: "+overview.budget.kv.estimatedDailyRuns+"/"+overview.budget.kv.limit+" scheduled runs/day · Workflow "+overview.budget.workflow.estimatedDailySteps+"/"+overview.budget.workflow.limit+" steps/day";
+  wrap.append(budget);
+  if(!overview.jobs.length){
+    const empty=document.createElement("div");empty.className="card empty";
+    empty.innerHTML='<svg><use href="#i-clock"/></svg><p>No scheduled jobs yet. Create one and it runs itself on schedule.</p>';
+    const b=document.createElement("button");b.textContent="Create your first job";
+    b.onclick=()=>{$("jobCard").open=true;$("jobCard").scrollIntoView({behavior:"smooth"});};
+    empty.append(b);wrap.append(empty);return;
+  }
+  overview.jobs.forEach((job,i)=>{
+    const card=document.createElement("div");card.className="card rise";card.style.animationDelay=(i*40)+"ms";card.style.marginBottom="12px";
+    const head=document.createElement("div");head.className="prov-head";
+    const dot=document.createElement("span");dot.className="dot "+(job.lastStatus==="failed"?"failing":job.enabled?"working":"untested");
+    const grow=document.createElement("div");grow.className="grow";
+    const h=document.createElement("h3");h.textContent=job.name;
+    const meta=document.createElement("div");meta.className="prov-meta";meta.style.marginTop="2px";
+    meta.textContent=(job.enabled?"On":"Paused")+" · "+job.cron+" UTC · "+job.provider+(job.useIntegrations?" · GitHub/Notion lookups":"");
+    grow.append(h,meta);
+    const badge=document.createElement("span");badge.className="badge "+(job.lastStatus==="failed"?"failing":job.enabled?"working":"untested");
+    badge.textContent=job.lastStatus==="failed"?"Last run failed":job.enabled?"Next "+futureTime(job.nextRunAt):"Paused";
+    head.append(dot,grow,badge);card.append(head);
+    const times=document.createElement("div");times.className="prov-meta";
+    times.textContent="Last run "+relTime(job.lastRunAt)+(job.nextRunAt?" · next "+new Date(job.nextRunAt).toLocaleString():"");
+    card.append(times);
+    const prompt=document.createElement("div");prompt.className="prov-meta";prompt.textContent=job.prompt.length>220?job.prompt.slice(0,220)+"…":job.prompt;
+    card.append(prompt);
+    const controls=document.createElement("div");controls.className="row";controls.style.marginTop="16px";
+    const runNow=document.createElement("button");runNow.textContent="Run now";runNow.style.flex="1";
+    runNow.onclick=async()=>{runNow.disabled=true;runNow.innerHTML='<span class="spin"></span> Running…';
+      try{const r=await api("/api/cron/jobs/"+job.id+"/run",{method:"POST"});toast(r.ok?job.name+" finished.":"Run failed: "+(r.record&&r.record.error?r.record.error:"unknown error"));}
+      catch(e){toast(e.message);}
+      runNow.disabled=false;runNow.textContent="Run now";await loadOverview();};
+    const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=job.enabled?"Pause":"Resume";
+    toggle.onclick=async()=>{try{await api("/api/cron/jobs/"+job.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:!job.enabled})});toast(job.name+(job.enabled?" paused.":" resumed."));await loadOverview();}catch(e){toast(e.message);}};
+    const history=document.createElement("button");history.className="ghost";history.textContent="History";
+    history.onclick=()=>showHistory(job);
+    const del=document.createElement("button");del.className="danger";del.textContent="Delete";
+    del.onclick=()=>{
+      card.classList.add("hidden");
+      let undone=false;
+      toast("Deleted "+job.name+".",()=>{undone=true;card.classList.remove("hidden");});
+      setTimeout(async()=>{if(undone)return;try{await api("/api/cron/jobs/"+job.id,{method:"DELETE"});await loadOverview();}catch(e){toast(e.message);card.classList.remove("hidden");}},6600);
+    };
+    controls.append(runNow,toggle,history,del);card.append(controls);
+    wrap.append(card);
+  });
+}
+async function showHistory(job){
+  sheet(job.name+" — history",panel=>{
+    const body=document.createElement("div");body.innerHTML='<div class="skel" style="margin-top:16px"></div>';panel.append(body);
+    api("/api/cron/jobs/"+job.id+"/history").then(d=>{
+      body.replaceChildren();
+      if(!d.history.length){body.innerHTML='<div class="empty"><p>No runs yet.</p></div>';return;}
+      for(const x of d.history){
+        const item=document.createElement("div");item.style.marginTop="16px";
+        const head=document.createElement("div");head.className="row";
+        const badge=document.createElement("span");badge.className="badge "+(x.ok?"working":"failing");badge.textContent=x.ok?"Success":"Failed";
+        const when=document.createElement("span");when.className="muted small";when.textContent=new Date(x.finishedAt||x.startedAt).toLocaleString()+" · "+relTime(x.finishedAt||x.startedAt);
+        head.append(badge,when);item.append(head);
+        const pre=document.createElement("pre");pre.textContent=x.ok?(x.output||""):(x.error||"Unknown error");
+        item.append(pre);body.append(item);
+      }
+    }).catch(e=>{body.innerHTML="";const m=document.createElement("div");m.className="message";m.textContent=e.message;body.append(m);});
+  });
+}
+function renderVault(){
+  if(!overview)return;
+  const tg=overview.telegram;
+  $("tgDot").className="dot "+(tg.channelConnected?"working":tg.configured?"untested":"failing");
+  $("tgStatus").textContent=tg.channelConnected
+    ?"Connected · "+(tg.channelTitle||"private channel")+" · "+tg.fileCount+" indexed files"
+    :tg.configured?"Bot connected"+(tg.botUsername?" · @"+tg.botUsername:"")+" · private channel not verified yet"
+    :"Bot not connected yet";
+  const ints=overview.integrations;
+  const setInt=(id,configured,label)=>{
+    $(id+"Dot").className="dot "+(configured?"working":"untested");
+    if(!$(id+"Status").dataset.touched)$(id+"Status").textContent=configured?"Connected · token encrypted":label;
+  };
+  setInt("github",ints.github.configured,"Not connected");
+  setInt("notion",ints.notion.configured,"Not connected");
+  setInt("forge3d",ints.forge3d.configured,"Not connected");
+}
+function renderAll(){renderHome();renderProviders();renderJobs();renderVault();}
+async function loadOverview(){
+  overview=await api("/api/overview");
+  renderAll();
+}
+async function refresh(){try{await loadOverview();}catch(e){$("keyMsg").textContent=e.message;}}
+$("refresh").onclick=refresh;
+$("refreshBtn").onclick=async()=>{await refresh();toast("Status refreshed.");};
+
+/* provider actions */
+async function testOneProvider(p,btn){
+  const old=btn.textContent;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Testing…';
+  try{
+    const d=await api("/api/providers/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:p.id})});
+    toast(p.label+" works · answered in "+(d.latencyMs>=1000?(d.latencyMs/1000).toFixed(1)+"s":d.latencyMs+" ms"));
+  }catch(e){toast(p.label+": "+e.message);}
+  btn.disabled=false;btn.textContent=old;
+  await loadOverview();
+}
+$("qaTestAll").onclick=async()=>{
+  const b=$("qaTestAll");b.disabled=true;b.innerHTML='<span class="spin"></span> Testing all…';
+  const targets=(overview?overview.providers:providerCatalog).filter(p=>p.configured!==false);
+  let ok=0;const failed=[];
+  for(const p of targets){
+    try{await api("/api/providers/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:p.id})});ok++;}
+    catch(e){failed.push(p.label);}
+  }
+  b.disabled=false;b.textContent="Test all providers";
+  toast(failed.length?ok+" working · failing: "+failed.join(", "):"All "+ok+" providers working.");
+  await loadOverview();
+};
+$("qaAgents").onclick=()=>{goto("more");setTimeout(()=>$("task").focus(),300);};
+$("qaNewJob").onclick=()=>{goto("jobs");$("jobCard").open=true;setTimeout(()=>$("jobName").focus(),300);};
+
+/* jobs */
+async function loadJobs(){await loadOverview();}
+$("createJob").onclick=async()=>{
+  const body={name:$("jobName").value.trim(),cron:$("jobCron").value.trim(),provider:$("jobProvider").value,prompt:$("jobPrompt").value.trim(),useIntegrations:$("jobUseIntegrations").checked};
+  try{
+    await api("/api/cron/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    $("jobMsg").textContent="";$("jobName").value="";$("jobPrompt").value="";$("jobUseIntegrations").checked=false;$("jobCard").open=false;
+    toast("Scheduled job created: "+body.name);
+    await loadOverview();
+  }catch(e){$("jobMsg").textContent=e.message;}
+};
+$("reloadJobs").onclick=async()=>{await loadOverview();toast("Jobs refreshed.");};
+
+/* integrations */
+function updateKeyPortal(){const p=keyProviderOptions.find(x=>x.id===$("provider").value);$("keyPortal").href=p&&p.keyUrl?p.keyUrl:"#";$("keyPortal").textContent=p?"Create/manage "+p.label+" API key":"Provider key console";}
+$("provider").addEventListener("change",updateKeyPortal);updateKeyPortal();
+async function loadIntegrations(){await loadOverview();}
 async function saveIntegration(id){
- const input=$(id+"Token"),status=$(id+"Status"),value=input.value.trim();
- if(!value){status.textContent="Paste a token first.";return;}
- try{
-  await api("/api/integrations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id,token:value})});
-  input.value="";
-  status.textContent="Saved encrypted. Run Test to verify access.";
-  await loadIntegrations();
- }catch(e){status.textContent=e.message;}
+  const input=$(id+"Token"),status=$(id+"Status"),value=input.value.trim();
+  if(!value){status.textContent="Paste a token first.";status.dataset.touched="1";return;}
+  try{
+    await api("/api/integrations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id,token:value})});
+    input.value="";status.dataset.touched="1";status.textContent="Saved encrypted. Run Test to verify access.";
+    toast(id+" token saved. Tap Test to verify.");
+    await loadOverview();
+  }catch(e){status.dataset.touched="1";status.textContent=e.message;}
 }
 async function testIntegration(id){
- const status=$(id+"Status");
- try{
-  const result=await api("/api/integrations/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id})});
-  status.textContent=id==="github"?"Connected · "+(result.account||"GitHub account verified"):"Connected · "+(result.workspace||result.name||"Notion integration verified");
- }catch(e){status.textContent=e.message;}
+  const status=$(id+"Status");status.dataset.touched="1";status.textContent="Testing…";
+  try{
+    const result=await api("/api/integrations/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integration:id})});
+    status.textContent=id==="github"?"Connected · "+(result.account||"GitHub account verified"):id==="forge3d"?"Connected · "+result.repository+" access verified; write permission is checked when opening a draft PR":"Connected · "+(result.workspace||result.name||"Notion integration verified");
+    toast(id+" connected.");
+  }catch(e){status.textContent=e.message;}
+  await loadOverview();
 }
 async function removeIntegration(id){
- if(!confirm("Remove the saved "+id+" token?"))return;
- try{await api("/api/integrations?integration="+encodeURIComponent(id),{method:"DELETE"});$(id+"Token").value="";await loadIntegrations();}catch(e){$(id+"Status").textContent=e.message;}
+  let undone=false;
+  toast("Removed the saved "+id+" token.",()=>{undone=true;});
+  setTimeout(async()=>{
+    if(undone)return;
+    try{await api("/api/integrations?integration="+encodeURIComponent(id),{method:"DELETE"});$(id+"Token").value="";delete $(id+"Status").dataset.touched;await loadOverview();}
+    catch(e){toast(e.message);}
+  },6600);
 }
 $("saveGithub").onclick=()=>saveIntegration("github");
 $("testGithub").onclick=()=>testIntegration("github");
@@ -225,44 +798,119 @@ $("removeGithub").onclick=()=>removeIntegration("github");
 $("saveNotion").onclick=()=>saveIntegration("notion");
 $("testNotion").onclick=()=>testIntegration("notion");
 $("removeNotion").onclick=()=>removeIntegration("notion");
-function showApp(){ $("login").classList.add("hidden");$("app").classList.remove("hidden"); }
-function lock(){token="";localStorage.removeItem("agent_hub_token");$("app").classList.add("hidden");$("login").classList.remove("hidden");$("token").value="";}
-async function refresh(){try{const d=await api("/api/providers");$("providers").replaceChildren();for(const p of d.providers){const el=document.createElement("div");el.className="provider";const name=document.createElement("h3");name.textContent=p.label;const state=document.createElement("div");state.className="status "+(p.configured?"ok":"off");state.textContent=p.configured?"Connected · "+p.model:"Not connected";const note=document.createElement("div");note.className="status";note.style.marginTop="8px";note.textContent=p.freeAccess+" "+p.privacy;const source=document.createElement("a");source.href=p.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Free tier / terms";source.className="status";source.style.display="inline-block";source.style.marginTop="8px";el.append(name,state,note,source);$("providers").append(el);}await loadIntegrations();}catch(e){$("keyMsg").textContent=e.message;}}
+$("saveForge3d").onclick=()=>saveIntegration("forge3d");
+$("testForge3d").onclick=()=>testIntegration("forge3d");
+$("removeForge3d").onclick=()=>removeIntegration("forge3d");
+$("runForge3d").onclick=async()=>{
+  const task=$("forge3dTask").value.trim();
+  const paths=$("forge3dPaths").value.split(",").map(value=>value.trim()).filter(Boolean);
+  const base=$("forge3dBase").value,provider=$("forge3dProvider").value,button=$("runForge3d");
+  if(!task){$("forge3dRunMsg").textContent="Describe the improvement first.";return;}
+  button.disabled=true;button.innerHTML='<span class="spin"></span> Running five specialist agents…';$("forge3dRunMsg").textContent="Reading selected Forge3D files and preparing a reviewed draft…";
+  try{const result=await api("/api/forge3d/improve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task,paths,base,provider})});$("forge3dRunMsg").textContent="Draft PR #"+result.pullRequest+" opened · "+result.url+" · Build/tests still pending.";}
+  catch(error){$("forge3dRunMsg").textContent=error.message;}
+  finally{button.disabled=false;button.textContent="Run five-agent model improvement";}
+};
+
+/* unlock + paste (mobile paste must keep working) */
+function showApp(){
+  $("login").classList.add("hidden");$("app").classList.remove("hidden");
+  $("bottomNav").classList.remove("hidden");$("refreshBtn").classList.remove("hidden");
+  goto(currentView);
+}
+function lock(){
+  token="";localStorage.removeItem("agent_hub_token");
+  $("app").classList.add("hidden");$("bottomNav").classList.add("hidden");$("refreshBtn").classList.add("hidden");
+  $("login").classList.remove("hidden");$("token").value="";
+}
+$("lock").onclick=lock;
 $("pasteToken").onclick=async()=>{const b=$("pasteToken");let clipboardText="";b.disabled=true;b.textContent="Pasting...";try{if(!navigator.clipboard||typeof navigator.clipboard.readText!=="function")throw new Error("Clipboard read is unavailable in this browser.");clipboardText=await navigator.clipboard.readText();if(typeof clipboardText!=="string"||!clipboardText.trim())throw new Error("Clipboard is empty. Copy the token first.");clipboardText=clipboardText.trim();if(clipboardText.length<8||clipboardText.length>4096)throw new Error("Clipboard content does not look like a workspace token.");$("token").value=clipboardText;$("token").focus();$("loginMsg").textContent="Token pasted. Tap Unlock workspace.";}catch(e){$("loginMsg").textContent="Automatic paste unavailable: "+e.message+" Tap the token field, long-press, and choose Paste, or use your keyboard clipboard button.";}finally{clipboardText="";b.disabled=false;b.textContent="Paste token";}};
 $("toggleToken").onclick=()=>{const field=$("token"),button=$("toggleToken"),shown=field.classList.toggle("revealed");button.textContent=shown?"Hide token":"Show token";button.setAttribute("aria-pressed",String(shown));};
-$("unlock").onclick=async()=>{token=$("token").value.trim();try{await api("/api/providers");localStorage.setItem("agent_hub_token",token);showApp();$("loginMsg").textContent="Workspace unlocked.";await refresh();await loadJobs();}catch(e){token="";$("loginMsg").textContent=e.message;}};
-$("refresh").onclick=refresh;
-$("lock").onclick=lock;
+$("unlock").onclick=async()=>{
+  token=$("token").value.trim();
+  const b=$("unlock");b.disabled=true;b.innerHTML='<span class="spin"></span> Unlocking…';
+  try{
+    await loadOverview();
+    localStorage.setItem("agent_hub_token",token);
+    showApp();$("loginMsg").textContent="";
+    toast("Workspace unlocked.");
+  }catch(e){
+    token="";
+    $("loginMsg").textContent=e.message==="Unauthorized."?"That token was not accepted. Check you pasted the current token, with no extra spaces.":e.message;
+  }finally{b.disabled=false;b.textContent="Unlock workspace";}
+};
+$("token").addEventListener("keydown",e=>{if(e.key==="Enter")$("unlock").click();});
+
+/* API key connect */
 $("testProvider").onclick=async()=>{
- const provider=$("provider").value;const b=$("testProvider");b.disabled=true;b.textContent="Testing...";
- try{const d=await api("/api/providers/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider})});$("keyMsg").textContent="Connection successful · "+d.provider+" · "+d.model+" · "+d.latencyMs+" ms";}
- catch(e){$("keyMsg").textContent="Connection test failed: "+e.message;}
- finally{b.disabled=false;b.textContent="Test selected provider";}
+  const provider=$("provider").value;const b=$("testProvider");b.disabled=true;b.innerHTML='<span class="spin"></span> Testing...';
+  try{const d=await api("/api/providers/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider})});$("keyMsg").textContent="Connection successful · "+d.provider+" · "+d.model+" · "+d.latencyMs+" ms";}
+  catch(e){$("keyMsg").textContent="Connection test failed: "+e.message;}
+  finally{b.disabled=false;b.textContent="Test selected provider";await loadOverview();}
 };
 $("pasteKey").onclick=async()=>{const b=$("pasteKey");let clipboardText="";b.disabled=true;b.textContent="Pasting...";try{if(!navigator.clipboard||typeof navigator.clipboard.readText!=="function")throw new Error("Clipboard read is unavailable in this browser.");clipboardText=await navigator.clipboard.readText();if(typeof clipboardText!=="string"||!clipboardText.trim())throw new Error("Clipboard is empty. Copy the API key first.");clipboardText=clipboardText.trim();if(clipboardText.length<8||clipboardText.length>4096)throw new Error("Clipboard content does not look like a supported API key.");$("apiKey").value=clipboardText;$("apiKey").focus();$("keyMsg").textContent="Key pasted into the field. Review it, then tap Encrypt and save key.";}catch(e){$("keyMsg").textContent="Automatic paste unavailable: "+e.message+" Tap the API key field, long-press, and choose Paste, or use your keyboard clipboard button.";}finally{clipboardText="";b.disabled=false;b.textContent="Paste into field";}};
 $("toggleApiKey").onclick=()=>{const field=$("apiKey"),button=$("toggleApiKey"),shown=field.classList.toggle("revealed");button.textContent=shown?"Hide key":"Show key";button.setAttribute("aria-pressed",String(shown));};
-$("saveKey").onclick=async()=>{const provider=$("provider").value;const apiKey=$("apiKey").value.trim();if(!apiKey){$("keyMsg").textContent="Enter a key first.";return;}try{await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey})});$("apiKey").value="";$("apiKey").classList.remove("revealed");$("toggleApiKey").textContent="Show key";$("toggleApiKey").setAttribute("aria-pressed","false");$("keyMsg").textContent="Key encrypted and saved. The field has been cleared.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
-$("importClipboard").onclick=async()=>{
- const provider=$("provider").value;const b=$("importClipboard");let clipboardSecret="";let clipboardTimeout;
- b.disabled=true;b.textContent="Importing...";
- try{
-  if(!navigator.clipboard||typeof navigator.clipboard.readText!=="function")throw new Error("Secure clipboard access is unavailable in this browser. Use the password field instead.");
-  clipboardSecret=await Promise.race([navigator.clipboard.readText(),new Promise((_,reject)=>{clipboardTimeout=setTimeout(()=>reject(new Error("Clipboard permission timed out. Allow clipboard access or use the password field.")),8000);})]);
-  clearTimeout(clipboardTimeout);clipboardTimeout=null;
-  if(typeof clipboardSecret!=="string"||!clipboardSecret.trim())throw new Error("Clipboard is empty. Copy the provider API key first.");
-  if(clipboardSecret.trim().length<8||clipboardSecret.trim().length>4096)throw new Error("Clipboard content does not look like a supported API key.");
-  await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey:clipboardSecret.trim()})});
-  clipboardSecret="";
-  $("keyMsg").textContent="Key imported from clipboard and encrypted in the vault. Temporary input cleared.";
-  await refresh();
- }catch(e){$("keyMsg").textContent="Clipboard import failed: "+e.message;}
- finally{if(clipboardTimeout)clearTimeout(clipboardTimeout);clipboardSecret="";b.disabled=false;b.textContent="Import copied key securely";}
+$("saveKey").onclick=async()=>{
+  const provider=$("provider").value;const apiKey=$("apiKey").value.trim();
+  if(!apiKey){$("keyMsg").textContent="Enter a key first.";return;}
+  try{
+    await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey})});
+    $("apiKey").value="";$("apiKey").classList.remove("revealed");$("toggleApiKey").textContent="Show key";$("toggleApiKey").setAttribute("aria-pressed","false");
+    $("keyMsg").textContent="Key encrypted and saved. The field has been cleared. Tap Test to verify it.";
+    toast("Key saved. Tap Test to verify.");
+    await loadOverview();
+  }catch(e){$("keyMsg").textContent=e.message;}
 };
-$("removeKey").onclick=async()=>{const provider=$("provider").value;try{await api("/api/credentials?provider="+encodeURIComponent(provider),{method:"DELETE"});$("keyMsg").textContent="Saved key removed.";await refresh();}catch(e){$("keyMsg").textContent=e.message;}};
-$("run").onclick=async()=>{const task=$("task").value.trim();if(!task){$("runMsg").textContent="Enter a task first.";return;}const b=$("run");b.disabled=true;b.textContent="Running agents...";$("results").replaceChildren();$("runMsg").textContent="Five specialist passes are running. This can take a little while.";try{const d=await api("/api/agents/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:$("modelProvider").value,task})});$("runMsg").textContent="Completed · "+d.providersUsed.join(", ")+" · "+d.model;for(const item of d.outputs){const section=document.createElement("section");section.className="agent";const h=document.createElement("h3");h.textContent=item.agent+" · "+item.provider+" · "+item.model;const pre=document.createElement("pre");pre.textContent=item.output;section.append(h,pre);$("results").append(section);}}catch(e){$("runMsg").textContent=e.message;}finally{b.disabled=false;b.textContent="Run five agents";}};
+$("importClipboard").onclick=async()=>{
+  const provider=$("provider").value;const b=$("importClipboard");let clipboardSecret="";let clipboardTimeout;
+  b.disabled=true;b.textContent="Importing...";
+  try{
+    if(!navigator.clipboard||typeof navigator.clipboard.readText!=="function")throw new Error("Secure clipboard access is unavailable in this browser. Use the paste field instead.");
+    clipboardSecret=await Promise.race([navigator.clipboard.readText(),new Promise((_,reject)=>{clipboardTimeout=setTimeout(()=>reject(new Error("Clipboard permission timed out. Allow clipboard access or use the paste field.")),8000);})]);
+    clearTimeout(clipboardTimeout);clipboardTimeout=null;
+    if(typeof clipboardSecret!=="string"||!clipboardSecret.trim())throw new Error("Clipboard is empty. Copy the provider API key first.");
+    if(clipboardSecret.trim().length<8||clipboardSecret.trim().length>4096)throw new Error("Clipboard content does not look like a supported API key.");
+    await api("/api/credentials",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider,apiKey:clipboardSecret.trim()})});
+    clipboardSecret="";
+    $("keyMsg").textContent="Key imported from clipboard and encrypted in the vault. Temporary input cleared.";
+    await loadOverview();
+  }catch(e){$("keyMsg").textContent="Clipboard import failed: "+e.message;}
+  finally{if(clipboardTimeout)clearTimeout(clipboardTimeout);clipboardSecret="";b.disabled=false;b.textContent="Import copied key securely";}
+};
+$("removeKey").onclick=async()=>{
+  const provider=$("provider").value;
+  let undone=false;
+  toast("Removed the saved key.",()=>{undone=true;});
+  setTimeout(async()=>{
+    if(undone)return;
+    try{await api("/api/credentials?provider="+encodeURIComponent(provider),{method:"DELETE"});$("keyMsg").textContent="Saved key removed.";await loadOverview();}
+    catch(e){$("keyMsg").textContent=e.message;}
+  },6600);
+};
+
+/* agents */
+$("run").onclick=async()=>{
+  const task=$("task").value.trim();if(!task){$("runMsg").textContent="Enter a task first.";return;}
+  const b=$("run");b.disabled=true;b.innerHTML='<span class="spin"></span> Running agents...';
+  $("results").replaceChildren();$("runMsg").textContent="Five specialist passes are running. This can take a little while.";
+  try{
+    const d=await api("/api/agents/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:$("modelProvider").value,task})});
+    $("runMsg").textContent="Completed · "+d.providersUsed.join(", ")+" · "+d.model;
+    d.outputs.forEach((item,i)=>{
+      const section=document.createElement("section");section.className="card rise";section.style.marginTop="12px";section.style.animationDelay=(i*50)+"ms";
+      const h=document.createElement("h3");h.textContent=item.agent+" · "+item.provider+" · "+item.model;
+      const pre=document.createElement("pre");pre.textContent=item.output;
+      section.append(h,pre);$("results").append(section);
+    });
+    toast("Agent run finished.");
+  }catch(e){$("runMsg").textContent=e.message;}
+  finally{b.disabled=false;b.textContent="Run five agents";}
+};
+
+/* token rotation */
 $("rotateToken").onclick=async()=>{
   const bytes=crypto.getRandomValues(new Uint8Array(32));
-  const newToken=btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+  const newToken=btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
   try{
     await api("/api/rotate-access-token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({newToken})});
     token=newToken;connectorToken=newToken;localStorage.setItem("agent_hub_token",newToken);
@@ -273,11 +921,18 @@ $("rotateToken").onclick=async()=>{
 $("copyConnectorToken").onclick=async()=>{
   if(!connectorToken)return;
   try{await navigator.clipboard.writeText(connectorToken);$("tokenMsg").textContent="Connector token copied. Paste it into the AI Agent Hub Connector's authentication settings.";}
-  catch(e){$("tokenFallback").type="text";$("tokenFallback").value=connectorToken;$("tokenFallback").classList.remove("hidden");$("tokenFallback").focus();$("tokenFallback").select();$("tokenMsg").textContent="Clipboard access is unavailable. Copy the selected token field into the connector settings.";}
+  catch(e){$("tokenFallback").value=connectorToken;$("tokenFallback").classList.remove("hidden");$("tokenFallback").focus();$("tokenFallback").select();$("tokenMsg").textContent="Clipboard access is unavailable. Copy the selected token field into the connector settings.";}
 };
 
+/* live refresh: activity + status while unlocked and visible */
+setInterval(async()=>{
+  if(!token||document.hidden||$("app").classList.contains("hidden"))return;
+  try{await loadOverview();}catch(e){/* keep last good state */}
+},20000);
+
 if(token){$("token").value=token;$("unlock").click();}
-</script></body></html>`;
+</script></body></html>
+`;
 
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
 const fromB64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -336,7 +991,7 @@ async function callProvider(env, id, messages) {
     if(!text)throw new Error("Cohere returned an empty or unsupported response.");
     return text;
   }
-  if(["groq","sambanova","nvidia","openrouter"].includes(id)){
+  if(["groq","nvidia","openrouter"].includes(id)){
     const extra=id==="openrouter"?{"HTTP-Referer":"https://free-ai-agent-hub.blueblazer82.workers.dev","X-Title":"Private Free AI Agent Hub"}:{};
     return callOpenAI(provider.endpoint,key,provider.defaultModel,messages,extra);
   }
@@ -344,7 +999,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.7.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.8.0"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const [lastTick,lastErrorRaw,jobs]=await Promise.all([
@@ -390,6 +1045,7 @@ async function handle(request, env) {
     await markCronIndexDirty(env);
     await env.VAULT.put("cron:job:"+id,JSON.stringify(job));
     await writeCronIndex(env,candidate);
+    await recordActivity(env,{kind:"job",title:"Scheduled job created: "+name,detail:cron+" UTC · "+provider,ok:true});
     return json({job:{...job,nextRunAt:cronNext(cron,new Date())?.toISOString()||null},timezone:"UTC",budget},201);
   }
   const cronJobMatch=url.pathname.match(/^\/api\/cron\/jobs\/([a-f0-9-]+)(?:\/(history|run))?$/i);
@@ -436,17 +1092,18 @@ async function handle(request, env) {
     const integration=String(body?.integration||"");
     try{
       const result=await saveIntegrationToken(env,integration,body?.token);
+      await recordActivity(env,{kind:"integration",title:integration+" token saved",detail:"Encrypted in the vault. Run Test to verify access.",ok:true});
       return json(result);
     }catch(error){return json({error:error?.message||"Could not save integration."},400);}
   }
   if(request.method==="DELETE"&&url.pathname==="/api/integrations"){
     const integration=url.searchParams.get("integration")||"";
-    try{return json(await deleteIntegrationToken(env,integration));}
+    try{const result=await deleteIntegrationToken(env,integration);await recordActivity(env,{kind:"integration",title:integration+" disconnected",detail:"",ok:true});return json(result);}
     catch(error){return json({error:error?.message||"Could not remove integration."},400);}
   }
   if(request.method==="POST"&&url.pathname==="/api/integrations/test"){
     const body=await request.json().catch(()=>null);
-    try{return json(await testIntegration(env,String(body?.integration||"")));}
+    try{const result=await testIntegration(env,String(body?.integration||""));await recordActivity(env,{kind:"integration",title:String(body?.integration||"integration")+" test passed",detail:"",ok:true});return json(result);}
     catch(error){return json({error:error?.message||"Integration test failed."},502);}
   }
   if(url.pathname.startsWith("/api/telegram/"))return handleTelegramRequest(request,env);
@@ -482,6 +1139,8 @@ async function handle(request, env) {
     githubGetFileContents:async(args)=>githubGetFileContents(env,args),
     githubListPullRequests:async(args)=>githubListPullRequests(env,args),
     githubListIssues:async(args)=>githubListIssues(env,args),
+    forge3dStatus:async()=>forge3dBridge.status(env),
+    forge3dRunImprovement:async(args)=>forge3dBridge.runImprovement(env,args),
     notionStatus:async()=>(await integrationStatus(env)).notion,
     notionSearchPages:async(args)=>notionSearchPages(env,args),
     notionReadPage:async(args)=>notionReadPage(env,args),
@@ -498,28 +1157,61 @@ async function handle(request, env) {
     catch(e){return json({error:e?.message||"Token rotation failed."},400);}
   }
   if(request.method==="GET"&&url.pathname==="/api/providers"){
-    const providers=[];
-    for(const p of PROVIDERS) providers.push({...p,configured:!p.requiresKey||Boolean(await env.VAULT.get("provider:"+p.id))});
+    const providers=await providerStatusList(env,PROVIDERS);
     return json({providers,agents:["Coordinator","Researcher","Coder","Reviewer","Verifier"],routing:["explicit","auto-fallback"]});
+  }
+  if(request.method==="GET"&&url.pathname==="/api/overview"){
+    const [providers,jobs,integrations,telegram,lastTickRaw]=await Promise.all([
+      providerStatusList(env,PROVIDERS),getCronJobs(env),integrationStatus(env),telegramStatus(env),env.VAULT.get("system:cron:last_tick")
+    ]);
+    const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
+    jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
+    const activity=await listActivity(env,jobs,12);
+    return json({version:"1.8.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,activity,scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+  }
+  if(request.method==="GET"&&url.pathname==="/api/activity"){
+    const jobs=await getCronJobs(env);
+    return json({activity:await listActivity(env,jobs,40)});
   }
   if(request.method==="POST"&&url.pathname==="/api/providers/test"){
     const body=await request.json().catch(()=>null);const provider=getProvider(String(body?.provider||""));
     if(!provider)return json({error:"Unsupported provider."},400);
     const start=Date.now();
-    try{await callProvider(env,provider.id,[{role:"user",content:"Reply with exactly: OK"}]);return json({ok:true,provider:provider.label,model:provider.defaultModel,latencyMs:Date.now()-start});}
-    catch(e){return json({error:e?.message||"Provider connection test failed."},Number(e?.status)>=400&&Number(e?.status)<500?Number(e.status):502);}
+    try{
+      await callProvider(env,provider.id,[{role:"user",content:"Reply with exactly: OK"}]);
+      const latencyMs=Date.now()-start;
+      const lastTest=await recordProviderTest(env,provider.id,{ok:true,latencyMs,model:provider.defaultModel,label:provider.label});
+      await recordActivity(env,{kind:"provider-test",title:provider.label+" test passed",detail:provider.defaultModel+" · "+latencyMs+" ms",ok:true});
+      return json({ok:true,provider:provider.label,model:provider.defaultModel,latencyMs,lastTest});
+    }
+    catch(e){
+      const plain=plainError(provider.label,e);
+      const lastTest=await recordProviderTest(env,provider.id,{ok:false,model:provider.defaultModel,label:provider.label,error:e});
+      await recordActivity(env,{kind:"provider-test",title:provider.label+" test failed",detail:plain.headline+" — "+plain.detail,ok:false});
+      return json({error:plain.headline+": "+plain.detail,plain,lastTest},Number(e?.status)>=400&&Number(e?.status)<500?Number(e.status):502);
+    }
   }
   if(request.method==="POST"&&url.pathname==="/api/credentials"){
     const body=await request.json().catch(()=>null);
     if(!body||!getCredentialProviders().some(p=>p.id===body.provider)||typeof body.apiKey!=="string"||body.apiKey.trim().length<8||body.apiKey.length>4096)return json({error:"Provide a supported provider and a valid API key."},400);
     await saveKey(env,body.provider,body.apiKey.trim());
+    await env.VAULT.delete("provider:last_test:"+body.provider);
+    await recordActivity(env,{kind:"key",title:(getProvider(body.provider)?.label||body.provider)+" key saved",detail:"Encrypted in the vault. Run Test to verify it.",ok:true});
     return json({saved:true,provider:body.provider});
   }
   if(request.method==="DELETE"&&url.pathname==="/api/credentials"){
     const provider=url.searchParams.get("provider");
     if(!getCredentialProviders().some(p=>p.id===provider))return json({error:"Unsupported provider."},400);
     await env.VAULT.delete("provider:"+provider);
+    await env.VAULT.delete("provider:last_test:"+provider);
+    await recordActivity(env,{kind:"key",title:(getProvider(provider)?.label||provider)+" key removed",detail:"",ok:true});
     return json({deleted:true,provider});
+  }
+  if(request.method==="POST"&&url.pathname==="/api/forge3d/improve"){
+    const len=Number(request.headers.get("content-length")||0);if(len>16000)return json({error:"Request too large."},413);
+    const body=await request.json().catch(()=>null);
+    try{return json(await forge3dBridge.runImprovement(env,body||{}));}
+    catch(error){return json({error:String(error?.message||"Forge3D improvement failed.").slice(0,500)},error?.status||400);}
   }
   if(request.method==="POST"&&url.pathname==="/api/agents/run"){
     const len=Number(request.headers.get("content-length")||0);if(len>16000)return json({error:"Request too large."},413);
@@ -560,6 +1252,10 @@ async function callJobModel(env,provider,messages){
   }
   return {provider,result:await callProvider(env,provider,messages)};
 }
+const forge3dBridge = createForge3DBridge({
+  readToken: readIntegrationToken,
+  callModel: async (env,provider,messages)=>callJobModel(env,provider,messages)
+});
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
     case "github_list_repositories":return githubListRepositories(env,args);
@@ -724,7 +1420,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.7.0"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.8.0"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");

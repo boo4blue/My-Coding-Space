@@ -32,7 +32,7 @@ test('integration tokens are encrypted at rest and never returned by status', as
   assert.ok(stored);
   assert.equal(stored.includes('ghp_example_private_token'), false);
   const status = await integrationStatus(env);
-  assert.deepEqual(status, { github: { configured: true }, notion: { configured: false } });
+  assert.deepEqual(status, { github: { configured: true }, notion: { configured: false }, forge3d: { configured: false } });
 });
 
 test('integration credential validation rejects unknown services and short tokens', async () => {

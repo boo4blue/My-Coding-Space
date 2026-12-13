@@ -60,21 +60,6 @@ export const PROVIDERS = [
     "source": "https://docs.cohere.com/v2/docs/rate-limits"
   },
   {
-    "id": "sambanova",
-    "label": "SambaNova Cloud",
-    "requiresKey": true,
-    "keyUrl": "https://cloud.sambanova.ai/dashboard",
-    "endpoint": "https://api.sambanova.ai/v1",
-    "defaultModel": "GLM-5.3",
-    "freeModels": [
-      "GLM-5.3",
-      "gpt-oss-120b"
-    ],
-    "freeAccess": "Free developer allowance for eligible models when no payment method is linked; preview terms and availability can change.",
-    "privacy": "Check SambaNova developer terms and retention controls for your account before sending confidential data.",
-    "source": "https://cloud.sambanova.ai/dashboard"
-  },
-  {
     "id": "nvidia",
     "label": "NVIDIA NIM",
     "requiresKey": true,

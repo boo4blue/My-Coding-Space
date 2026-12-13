@@ -413,10 +413,35 @@ export async function handleTelegramRequest(request, env) {
 export const telegramSetupHtml = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Telegram Cloud Vault · AI Agent Hub</title>
 <style>
-:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:#090d17;color:#e8edf7}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(900px 500px at 80% -10%,#20325c66,transparent),#090d17}
-main{max-width:820px;margin:auto;padding:28px 16px 60px}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:22px}.eyebrow{color:#90a8d9;font-size:12px;letter-spacing:.14em;text-transform:uppercase}.title{font-size:clamp(27px,5vw,38px);letter-spacing:-.04em;margin:7px 0}.muted{color:#9aa8bf;line-height:1.55}.panel{background:#111a2a;border:1px solid #26344d;border-radius:16px;padding:19px;margin:14px 0}h2{font-size:18px;margin:0 0 8px}label{display:block;font-size:12px;color:#aab8cf;margin:14px 0 6px}input{width:100%;background:#09111f;border:1px solid #34445f;border-radius:10px;color:#f4f7ff;padding:12px;font:inherit}button,.link{display:inline-block;border:0;border-radius:10px;padding:11px 15px;background:#4169c9;color:white;font:inherit;text-decoration:none;cursor:pointer;margin:10px 6px 0 0}.secondary{background:#26344d;color:#e8edf7}.danger{background:#572d38}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.message{margin-top:10px;color:#a9c4ff;white-space:pre-wrap;overflow-wrap:anywhere}.status{padding:12px;border-radius:10px;background:#0b1423;border:1px solid #26344d;margin-top:12px}.good{color:#7ee0b2}.warn{color:#f0c47a}.hidden{display:none!important}.file{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0;border-top:1px solid #26344d}.file small{display:block;color:#9aa8bf;margin-top:4px;overflow-wrap:anywhere}.file button{margin:0}.tiny{font-size:12px}.back{color:#a8c2ff}
-.secret-input{-webkit-text-security:disc;user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default}.secret-input.revealed{-webkit-text-security:none}</style></head><body><main>
+:root{--bg:#070b14;--bg2:#0b1220;--surface:#0e1626;--surface2:#13203a;--surface3:#182a4a;--border:#22314f;--border2:#2e4066;--text:#eef3ff;--muted:#9db0d0;--accent:#7aa2ff;--accent-ink:#0a1226;--ok:#3ddc97;--warn:#ffc24d;--bad:#ff6b7a;--shadow:0 16px 40px rgba(0,0,0,.35);--spring:cubic-bezier(.22,1,.36,1);color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+html[data-theme="light"]{--bg:#eef2fa;--bg2:#e2eaf8;--surface:#fff;--surface2:#f2f6ff;--surface3:#e6eeff;--border:#cfdcf2;--border2:#b3c6e8;--text:#12203d;--muted:#4d628a;--accent:#2f5fe0;--accent-ink:#fff;--ok:#0a9d5c;--warn:#b97a06;--bad:#d92d42;--shadow:0 16px 40px rgba(30,55,110,.14);color-scheme:light}
+*{box-sizing:border-box}html,body{overflow-x:hidden}
+body{margin:0;min-height:100dvh;background:radial-gradient(900px 520px at 85% -10%,rgba(64,110,230,.28),transparent),var(--bg);color:var(--text)}
+main{width:100%;max-width:820px;margin:0 auto;padding:24px 16px calc(48px + env(safe-area-inset-bottom))}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:24px}
+.eyebrow{color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.title{font-size:clamp(26px,6vw,38px);font-weight:800;letter-spacing:-.03em;margin:8px 0}
+.muted{color:var(--muted);line-height:1.55}.tiny{font-size:12px}
+.back{color:var(--text);text-decoration:none;background:var(--surface3);border:1px solid var(--border2);border-radius:12px;padding:12px 16px;font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+.panel{background:linear-gradient(180deg,var(--surface2),var(--surface));border:1px solid var(--border);border-radius:20px;padding:20px;margin:16px 0;box-shadow:var(--shadow);min-width:0;animation:rise .35s var(--spring) both}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.panel h2{font-size:17px;margin:0 0 8px}
+label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:16px 0 8px}
+input{width:100%;min-width:0;background:var(--bg2);border:1px solid var(--border2);border-radius:12px;color:var(--text);padding:12px 16px;font:inherit;min-height:48px;outline:none}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(122,162,255,.25)}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;min-height:48px;padding:8px 16px;background:var(--accent);color:var(--accent-ink);font-weight:700;transition:transform .18s var(--spring),opacity .18s;flex-shrink:0}
+button:active{transform:scale(.96)}button:disabled{opacity:.55}
+button.secondary{background:var(--surface3);color:var(--text);border:1px solid var(--border2)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:16px}
+.hidden{display:none!important}
+.status{font-size:15px;line-height:1.55;overflow-wrap:break-word}
+.good{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}
+.message{font-size:14px;color:var(--muted);margin-top:12px;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.5}
+.file{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border);min-width:0}
+.file div{min-width:0}.file strong{display:block;overflow-wrap:break-word}.file small{color:var(--muted)}
+.secret-input{-webkit-text-security:disc;user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default}.secret-input.revealed{-webkit-text-security:none}
+</style><script>document.documentElement.dataset.theme=localStorage.getItem("agent_hub_theme")||"dark";</script></head><body><main>
 <div class="top"><div><div class="eyebrow">Private file storage</div><div class="title">Telegram Cloud Vault</div><div class="muted">One private file store for AI Agent Hub and Onion Browser.</div></div><a class="back" href="/">Back to AI Agent Hub</a></div>
 <section id="login" class="panel"><h2>Unlock your workspace</h2><p class="muted">Use the same private workspace token as the AI Agent Hub. It is stored only in this browser.</p><label for="workspaceToken">Workspace access token</label><input class="secret-input" id="workspaceToken" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text"><div class="row"><button id="pasteToken" class="secondary" type="button">Paste token</button><button id="unlock">Unlock</button></div><div id="loginMsg" class="message"></div></section>
 <div id="app" class="hidden">
