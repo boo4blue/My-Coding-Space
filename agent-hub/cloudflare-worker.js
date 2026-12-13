@@ -166,6 +166,7 @@ label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:16p
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row>*{min-width:0}
 .message{font-size:14px;color:var(--muted);margin-top:12px;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.5}
+.message.error{color:var(--bad);background:var(--bad-bg);border:1px solid var(--bad);border-radius:12px;padding:12px 14px;font-size:15px}
 .message:empty{margin-top:0}
 /* top bar */
 .topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;padding:12px 0;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
@@ -469,8 +470,9 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <script>
 const $=id=>document.getElementById(id);
 const providerCatalog=${JSON.stringify(PROVIDERS)};
-const onionFlag=new URLSearchParams(location.search).get("onion");if(onionFlag){history.replaceState(null,"",location.pathname);setTimeout(()=>{const m=document.getElementById("loginMsg");if(m)m.textContent=onionFlag==="not-owner"?"That Onion ID account is not the owner of this workspace, so it cannot unlock it. Sign in with the owner account, or use the workspace token.":"Onion ID sign-in did not finish. Try again, or use the workspace token below.";},0);}
-const recoveryMatch=location.hash.match(/^#access=([A-Za-z0-9_-]+)$/);if(recoveryMatch){localStorage.setItem("agent_hub_token",recoveryMatch[1]);history.replaceState(null,"",location.pathname+location.search);}
+const onionFlag=new URLSearchParams(location.search).get("onion");if(onionFlag){history.replaceState(null,"",location.pathname);const m=document.getElementById("loginMsg");if(m){m.className="message error";m.textContent=onionFlag==="not-owner"?"That Onion ID account is not the owner of this workspace, so it cannot unlock it. Sign in with the owner account, or use the workspace token below.":"Onion ID sign-in did not finish. Tap Sign in with Onion ID to try again, or use the workspace token below.";m.scrollIntoView({block:"center"});}}
+const recoveryMatch=location.hash.match(/^#access=([A-Za-z0-9_.-]+)$/);if(recoveryMatch){localStorage.setItem("agent_hub_token",recoveryMatch[1]);history.replaceState(null,"",location.pathname+location.search);}
+const accessLinkBoot=!!recoveryMatch;
 let token=localStorage.getItem("agent_hub_token")||"";
 let connectorToken="";
 let overview=null;
@@ -841,13 +843,20 @@ $("unlock").onclick=async()=>{
   token=$("token").value.trim();
   const b=$("unlock");b.disabled=true;b.innerHTML='<span class="spin"></span> Unlocking…';
   try{
-    await loadOverview();
+    // Arriving from Onion ID / one-time link: the session may need a
+    // few seconds to be visible everywhere — retry before refusing.
+    let lastErr=null,loaded=false;
+    for(let attempt=0;attempt<(accessLinkBoot?7:1);attempt++){
+      try{await loadOverview();loaded=true;break;}
+      catch(err){lastErr=err;if(!accessLinkBoot||err.message!=="Unauthorized."||attempt===6)break;$("loginMsg").className="message";$("loginMsg").textContent="Finishing sign-in…";await new Promise(r=>setTimeout(r,2000));}
+    }
+    if(!loaded)throw lastErr;
     localStorage.setItem("agent_hub_token",token);
     showApp();$("loginMsg").textContent="";
     toast("Workspace unlocked.");
   }catch(e){
     token="";
-    $("loginMsg").textContent=e.message==="Unauthorized."?"That token was not accepted. Check you pasted the current token, with no extra spaces.":e.message;
+    $("loginMsg").className="message error";$("loginMsg").textContent=accessLinkBoot&&e.message==="Unauthorized."?"Sign-in did not finish — the session was not accepted. Tap Sign in with Onion ID to try again, or use the workspace token below.":e.message==="Unauthorized."?"That token was not accepted. Check you pasted the current token, with no extra spaces.":e.message;
   }finally{b.disabled=false;b.textContent="Unlock workspace";}
 };
 $("token").addEventListener("keydown",e=>{if(e.key==="Enter")$("unlock").click();});
@@ -1010,7 +1019,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.1"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const [lastTick,lastErrorRaw,jobs]=await Promise.all([
