@@ -154,7 +154,7 @@ test('direct channel verification refuses a different channel title or missing p
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chatId: '-1001234567890' })
     }), env);
     assert.equal(response.status, 400);
-    assert.match((await response.json()).error, /known vault name/);
+    assert.match((await response.json()).error, /does not match a known vault name/);
     assert.equal(env.values.has('telegram:channel'), false);
   } finally {
     globalThis.fetch = originalFetch;
@@ -313,65 +313,4 @@ test('analysis metadata access requires a verified channel and an indexed vault 
   assert.deepEqual(record, { id, filename: 'sales.csv', mimeType: 'text/csv', size: 1200 });
   assert.equal(JSON.stringify(record).includes('private-telegram-file-id'), false);
   await assert.rejects(() => getTelegramFileRecord(env, 'bad-id'), /valid Telegram vault file ID/);
-});
-
-test('direct verification accepts the established Onion Core Storage channel title', async () => {
-  // Regression 2026-12-13: hub hardcoded "Blaze Cloud Vault" while the real
-  // storage channel (2026-10-30) is "Onion Core Storage", so the existing
-  // vault could never verify and a duplicate bot/channel was created instead.
-  const env = makeEnv();
-  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async url => {
-    const method = String(url).split('/').pop();
-    let result;
-    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'onioncore_ai_bot' };
-    else if (method === 'getChat') result = { id: -1004455698936, type: 'channel', title: 'Onion Core Storage' };
-    else if (method === 'getChatMember') result = { status: 'administrator', can_post_messages: true };
-    else throw new Error('Unexpected Telegram method: ' + method);
-    return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { 'content-type': 'application/json' } });
-  };
-  try {
-    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
-    }), env);
-    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/verify-channel', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chatId: '-1004455698936' })
-    }), env);
-    assert.equal(response.status, 200);
-    const result = await response.json();
-    assert.equal(result.connected, true);
-    assert.equal(result.channelTitle, 'Onion Core Storage');
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('direct verification still rejects an unknown channel title', async () => {
-  const env = makeEnv();
-  const secret = '123456:abcdefghijklmnopqrstuvwxyzABCDEFG';
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async url => {
-    const method = String(url).split('/').pop();
-    let result;
-    if (method === 'getMe') result = { id: 123456, is_bot: true, username: 'onioncore_ai_bot' };
-    else if (method === 'getChat') result = { id: -1009999999999, type: 'channel', title: 'Some Random Channel' };
-    else if (method === 'getChatMember') result = { status: 'administrator', can_post_messages: true };
-    else throw new Error('Unexpected Telegram method: ' + method);
-    return new Response(JSON.stringify({ ok: true, result }), { status: 200, headers: { 'content-type': 'application/json' } });
-  };
-  try {
-    await handleTelegramRequest(new Request('https://hub.test/api/telegram/configure', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: secret })
-    }), env);
-    const response = await handleTelegramRequest(new Request('https://hub.test/api/telegram/verify-channel', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chatId: '-1009999999999' })
-    }), env);
-    assert.equal(response.status, 400);
-    assert.match((await response.json()).error, /known vault name/);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
 });

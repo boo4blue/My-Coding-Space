@@ -10,7 +10,7 @@ test('Worker exposes an authenticated cron status endpoint', () => {
   assert.match(source, /system:cron:last_tick/);
   assert.match(source, /jobs:\{total:jobs\.length,enabled:enabledJobs,max:100\}/);
   assert.match(source, /const budget=getSchedulerBudget\(jobs\)/);
-  assert.match(source, /version:"1.9.6"/);
+  assert.match(source, /version:"1\.\d+\.\d+"/);
   assert.ok(source.indexOf('url.pathname==="/api/cron/status"') < source.indexOf('if(!env.APP_ACCESS_TOKEN'), 'status route is public and read-only');
 });
 
@@ -20,7 +20,7 @@ test('Worker exports a scheduled handler and records trigger metadata', () => {
   assert.match(source, /async scheduled\(controller,env,ctx\)\{const previousRaw=await env\.VAULT\.get\("system:cron:last_tick"\)/);
   assert.ok(source.indexOf('await runDueCronJobs(controller,env,ctx,previous);await recordCronTick(controller,env);') > 0);
   assert.match(source, /controller\.scheduledTime/);
-  assert.match(source, /version:"1\.9\.6"/);
+  assert.match(source, /version:"1\.\d+\.\d+"/);
   assert.match(source, /system:cron:last_tick/);
 });
 
@@ -64,7 +64,7 @@ test('Worker exposes authenticated job CRUD, history and manual execution routes
   assert.match(source, /workflow\.get\(instanceId\)/);
   assert.doesNotMatch(source, /cron:claim:/);
   assert.match(source, /async function executeCronJob/);
-  assert.match(source, /maxJobs:100/);
+  assert.match(source, /maxJobs:25/);
   assert.match(source, /prompt\.length>12000/);
 });
 

@@ -4,7 +4,8 @@ import { saveIntegrationToken, deleteIntegrationToken, integrationStatus, testIn
 import { createForge3DBridge } from "./forge3d-bridge.mjs";
 import { runReadOnlyIntegrationAgent } from "./read-only-agent.mjs";
 import { handleMcp } from "./mcp-handler.mjs";
-import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile } from "./telegram-storage.mjs";
+import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramFiles, readTelegramTextFile, getTelegramFileRecord, downloadTelegramFile, sendTelegramText, findTelegramPrivateChats } from "./telegram-storage.mjs";
+import { createHubExtras, DEFAULT_AGENTS } from "./hub-extras.mjs";
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
@@ -140,10 +141,12 @@ async function handleFreebuffRunnerRequest(request, env) {
     if (action === "result") {
       const job = await completeFreebuffJob(env, id, body?.result || {});
       await recordActivity(env, { kind: "freebuff", title: "Freebuff task finished: " + job.title, detail: (job.result.files.length ? job.result.files.join(", ") : "No files changed") + (job.result.durationSeconds ? " · " + job.result.durationSeconds + "s" : ""), ok: true });
+      await hubExtras.notify(env, "Freebuff task finished: " + job.title + (job.result.files.length ? " (" + job.result.files.join(", ") + ")" : ""));
       return json({ job });
     }
-    const job = await failFreebuffJob(env, id, body?.error);
+    const job = await failFreebuffJob(env, id, body?.error, body?.sessionMeter);
     await recordActivity(env, { kind: "freebuff", title: "Freebuff task failed: " + job.title, detail: job.error || "", ok: false });
+    await hubExtras.notify(env, "Freebuff task failed: " + job.title + " — " + (job.error || ""));
     return json({ job });
   } catch (error) {
     return json({ error: String(error?.message || "Freebuff runner request failed.").slice(0, 300) }, error?.status || 400);
@@ -365,6 +368,16 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div class="card">
 <div class="prov-head"><span class="dot" id="fbDot"></span><div class="grow"><h3>Freebuff</h3><div class="prov-meta" id="fbStatus" style="margin-top:2px">Checking lane…</div></div></div>
 <p class="muted small" style="line-height:1.5">Free coding agent running on your computer through its official app. Queue a task here; the local runner picks it up and works in a sandbox folder. Generic tasks only — Freebuff sees the prompt and code, so never send credentials, private projects, or personal data.</p>
+<div class="prov-meta" id="fbMeter" style="margin-top:8px">Free hours: checking…</div>
+<label for="fbModel">Model</label>
+<select id="fbModel">
+<option value="auto" selected>Auto — cheapest 1x model</option>
+<option value="Solar Mini 4.5">Solar Mini 4.5 · 1x</option>
+<option value="Solar Pro 4">Solar Pro 4 · 1x</option>
+<option value="Glyph Cluster">Glyph Cluster · 1x</option>
+<option value="DeepSeek V4.1 Flash Fast">DeepSeek V4.1 Flash Fast · 3x hours</option>
+</select>
+<div class="muted small" id="fbModelWarn" style="margin-top:8px">1x models use free hours at the normal rate.</div>
 <label for="fbTitle">Task title</label><input id="fbTitle" maxlength="80" placeholder="e.g. CSV parser with tests">
 <label for="fbPrompt">Task for Freebuff</label><textarea id="fbPrompt" maxlength="4000" placeholder="Describe the generic coding task..."></textarea>
 <button id="fbQueue" class="bigbtn" style="margin-top:16px">Queue Freebuff task</button>
@@ -383,6 +396,12 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div class="section-head" style="margin-top:8px"><h2>AI providers</h2><button id="refresh" class="secondary small">Refresh status</button></div>
 <p class="muted small" style="margin:0 0 16px;line-height:1.5">Real status from your last test of each provider. Tap Test on any card to check it right now. Keys are encrypted before storage and never returned by the API.</p>
 <div class="grid" id="providers"></div>
+<div class="card section">
+<div class="section-head" style="margin:0"><h2 style="font-size:17px">Provider health</h2><button id="healthRun" class="secondary small">Run check now</button></div>
+<p class="muted small" style="line-height:1.5">Every connected provider gets a tiny automatic test each hour, so dead keys get flagged before you hit them. Lightweight pings only — free tiers stay safe.</p>
+<div class="prov-meta" id="healthStatus">Checking…</div>
+<div id="healthList" style="margin-top:8px"></div>
+</div>
 <details class="card section" id="keyCard">
 <summary><span>Connect an API key</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
 <p class="muted small" style="line-height:1.5">Paste a provider key directly into this page. It is sent over HTTPS, encrypted on the server, and the input is cleared after saving.</p>
@@ -468,6 +487,59 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div id="forge3dRunMsg" class="message" role="status"></div>
 <p class="muted small" style="line-height:1.5">Each run reads the selected files, performs five sequential specialist passes, and opens a draft pull request on a new branch. The Hub does not merge, deploy, or claim tests passed; GitHub Actions must verify the proposed code.</p>
 </details>
+<!-- vault browser + analysis + notify + backup (inserted before MORE) -->
+<div class="section">
+<div class="section-head"><h2>Vault files</h2><span class="badge" id="vaultCount">—</span></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Files stored in your private Telegram channel. Downloads stream through the bot — Telegram limits bot downloads to 20 MB, so bigger files stay stored but cannot download this way.</p>
+<label for="vaultSearch" style="margin-top:0">Search files</label>
+<div class="row"><input id="vaultSearch" placeholder="Type part of a filename…" style="flex:1;min-width:0"><button id="vaultSearchBtn" class="secondary">Search</button></div>
+<label for="vaultUpload">Upload a file to the vault (max 50 MB)</label>
+<div class="row"><input id="vaultUpload" type="file" style="flex:1;min-width:0"><button id="vaultUploadBtn" class="secondary">Upload</button></div>
+<div id="vaultMsg" class="message" role="status"></div>
+<div id="vaultFiles" style="margin-top:8px"></div>
+</div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Private data analysis</h2><span class="badge" id="analysisBadge">DuckDB</span></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Analyze a dataset from your vault (CSV, JSON, Parquet) on a private GitHub runner with DuckDB. The dataset streams straight to the runner and is never committed. Jobs and results expire after 24 hours. If no runner picks the job up, it stays queued and expires — that is shown honestly below.</p>
+<label for="analysisFile" style="margin-top:0">Dataset from vault</label><select id="analysisFile"></select>
+<label for="analysisMode">Mode</label>
+<select id="analysisMode"><option value="inspect">Inspect — columns and shape</option><option value="sample">Sample — first rows</option><option value="query">Query — restricted SELECT</option></select>
+<label for="analysisSql">SQL (query mode only, reads from table "data")</label>
+<textarea id="analysisSql" maxlength="4000" placeholder="SELECT * FROM data LIMIT 20"></textarea>
+<label for="analysisLimit">Row limit</label><input id="analysisLimit" type="number" min="1" max="1000" value="100">
+<button id="analysisSubmit" class="bigbtn" style="margin-top:16px">Queue analysis</button>
+<div id="analysisMsg" class="message" role="status"></div>
+<div id="analysisJobs" style="margin-top:8px"></div>
+</div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Notifications</h2><span class="badge" id="notifyBadge">Off</span></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Get a Telegram message from your vault bot when a scheduled job or Freebuff task finishes or fails. Only your chat gets messages — nobody else.</p>
+<div class="prov-meta" id="notifyStatus">Checking…</div>
+<div class="row" style="margin-top:12px"><button id="notifyDiscover" class="secondary" style="flex:1">Find my chat</button></div>
+<p class="muted small" style="line-height:1.5">First send any message to your bot in Telegram, then tap Find my chat and pick yourself.</p>
+<div id="notifyChats"></div>
+<label for="notifyChatId">Telegram chat ID</label>
+<input id="notifyChatId" inputmode="numeric" placeholder="e.g. 123456789">
+<label class="checkline" for="notifyEnabled"><input id="notifyEnabled" type="checkbox" checked><span>Notifications on</span></label>
+<div class="row" style="margin-top:12px"><button id="notifySave" style="flex:1">Save notifications</button><button id="notifyTest" class="secondary">Send test</button></div>
+<div id="notifyMsg" class="message" role="status"></div>
+</div>
+</div>
+<div class="section">
+<div class="section-head"><h2>Backup &amp; restore</h2></div>
+<div class="card">
+<p class="muted small" style="margin-top:0;line-height:1.5">Export your scheduled jobs, agent setup, and notification settings as one file. Provider API keys and integration tokens are encrypted and are <b>not</b> in the backup — after a restore you re-paste them. That is deliberate: a backup file should never leak keys.</p>
+<div class="row"><button id="backupExport" style="flex:1">Download backup</button></div>
+<label for="backupImport">Restore from backup file</label>
+<div class="row"><input id="backupImport" type="file" accept="application/json" style="flex:1;min-width:0"><button id="backupImportBtn" class="secondary">Restore</button></div>
+<div id="backupMsg" class="message" role="status"></div>
+</div>
+</div>
 </section>
 
 <!-- MORE -->
@@ -483,6 +555,13 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div id="runMsg" class="message" role="status"></div>
 <div id="results"></div>
 </div>
+<details class="card section">
+<summary><span>Specialist agents setup</span><span class="chev"><svg><use href="#i-chev"/></svg></span></summary>
+<p class="muted small" style="line-height:1.5">Each specialist has its own instructions, provider pick, and tools. Researcher can use read-only GitHub/Notion lookups in scheduled jobs; the rest reason over prior notes. Changes apply to the next run.</p>
+<div id="agentsConfig"></div>
+<button id="agentsSave" class="bigbtn" style="margin-top:16px">Save agent setup</button>
+<div id="agentsMsg" class="message" role="status"></div>
+</details>
 <div class="section">
 <div class="section-head"><h2>Activity</h2><span class="badge" id="feedLive">Live</span></div>
 <div class="card" style="padding:8px 20px"><div class="feed" id="fullFeed"></div></div>
@@ -687,7 +766,7 @@ function renderJobs(){
   if(!overview)return;
   const wrap=$("jobs");wrap.replaceChildren();
   const budget=document.createElement("div");budget.className="muted small";budget.style.marginBottom="12px";
-  budget.textContent="Safety cap: "+overview.budget.kv.estimatedDailyRuns+"/"+overview.budget.kv.limit+" scheduled runs/day · Workflow "+overview.budget.workflow.estimatedDailySteps+"/"+overview.budget.workflow.limit+" steps/day";
+  budget.textContent="Jobs "+overview.jobs.length+"/25 · safety cap "+overview.budget.kv.estimatedDailyRuns+"/"+overview.budget.kv.limit+" scheduled runs/day · Workflow "+overview.budget.workflow.estimatedDailySteps+"/"+overview.budget.workflow.limit+" steps/day"+(overview.budget.kv.estimatedDailyRuns>=overview.budget.kv.limit*0.8?" · Warning: near the daily run cap — new frequent jobs will be refused.":"")+(overview.jobs.length>=20?" · Warning: near the 25-job cap.":"");
   wrap.append(budget);
   if(!overview.jobs.length){
     const empty=document.createElement("div");empty.className="card empty";
@@ -746,8 +825,13 @@ async function showHistory(job){
         const badge=document.createElement("span");badge.className="badge "+(x.ok?"working":"failing");badge.textContent=x.ok?"Success":"Failed";
         const when=document.createElement("span");when.className="muted small";when.textContent=new Date(x.finishedAt||x.startedAt).toLocaleString()+" · "+relTime(x.finishedAt||x.startedAt);
         head.append(badge,when);item.append(head);
+        const meta=document.createElement("div");meta.className="prov-meta";meta.textContent=(x.trigger||"scheduled")+(x.provider?" · "+x.provider:"")+(x.model?" · "+x.model:"")+(x.toolsUsed&&x.toolsUsed.length?" · tools: "+x.toolsUsed.join(", "):"");
+        item.append(meta);
         const pre=document.createElement("pre");pre.textContent=x.ok?(x.output||""):(x.error||"Unknown error");
-        item.append(pre);body.append(item);
+        item.append(pre);
+        const rerun=document.createElement("button");rerun.className="secondary small";rerun.style.marginTop="8px";rerun.textContent="Rerun this job now";
+        rerun.onclick=async()=>{rerun.disabled=true;rerun.textContent="Running…";try{const r=await api("/api/cron/jobs/"+job.id+"/run",{method:"POST"});toast(r.ok?job.name+" finished.":"Run failed.");await loadOverview();}catch(e){toast(e.message);}rerun.disabled=false;rerun.textContent="Rerun this job now";};
+        item.append(rerun);body.append(item);
       }
     }).catch(e=>{body.innerHTML="";const m=document.createElement("div");m.className="message";m.textContent=e.message;body.append(m);});
   });
@@ -835,6 +919,7 @@ function renderAll(){renderHome();renderProviders();renderJobs();renderVault();r
 async function loadOverview(){
   overview=await api("/api/overview");
   renderAll();
+  if(typeof renderExtras==="function")renderExtras();
 }
 async function refresh(){try{await loadOverview();}catch(e){$("keyMsg").textContent=e.message;}}
 $("refresh").onclick=refresh;
@@ -1057,6 +1142,250 @@ setInterval(async()=>{
 },20000);
 
 if(token){$("token").value=token;$("unlock").click();}
+/* ---- hub extras UI (v1.10.0) ---- */
+function fmtBytes(n){if(n==null)return "?";if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";return (n/1048576).toFixed(1)+" MB";}
+let vaultFileCache=[];
+async function loadVaultFiles(){
+  const q=$("vaultSearch").value.trim();
+  try{
+    const d=await api("/api/telegram/files?limit=100"+(q?"&q="+encodeURIComponent(q):""));
+    vaultFileCache=d.files||[];
+    $("vaultCount").textContent=d.totalMatched+" file"+(d.totalMatched===1?"":"s");
+    const wrap=$("vaultFiles");wrap.replaceChildren();
+    if(!vaultFileCache.length){const e=document.createElement("div");e.className="muted small";e.textContent="No files match. Upload one above.";wrap.append(e);}
+    for(const f of vaultFileCache){
+      const item=document.createElement("div");item.style.borderTop="1px solid var(--border)";item.style.padding="12px 0";
+      const head=document.createElement("div");head.className="row";
+      const name=document.createElement("span");name.style.fontWeight="600";name.style.flex="1";name.style.minWidth="0";name.style.overflowWrap="anywhere";name.textContent=f.filename;
+      const dl=document.createElement("button");dl.className="secondary small";
+      if(f.size>20*1024*1024){dl.textContent="Over 20 MB";dl.disabled=true;dl.title="Telegram bot downloads are limited to 20 MB";}
+      else{dl.textContent="Download";dl.onclick=()=>downloadVaultFile(f,dl);}
+      head.append(name,dl);item.append(head);
+      const meta=document.createElement("div");meta.className="prov-meta";
+      meta.textContent=fmtBytes(f.size)+" · "+relTime(f.uploadedAt)+(f.size>20*1024*1024?" · stored, but bot download limit is 20 MB":"");
+      item.append(meta);wrap.append(item);
+    }
+    const sel=$("analysisFile");const keep=sel.value;sel.replaceChildren();
+    const datasets=vaultFileCache.filter(f=>/\.(csv|json|ndjson|parquet|tsv)$/i.test(f.filename));
+    if(!datasets.length){const o=document.createElement("option");o.value="";o.textContent="No datasets in vault — upload a CSV/JSON/Parquet above";sel.append(o);}
+    for(const f of datasets){const o=document.createElement("option");o.value=f.id;o.textContent=f.filename+" ("+fmtBytes(f.size)+")";sel.append(o);}
+    if(keep)sel.value=keep;
+  }catch(e){$("vaultMsg").textContent=e.message;}
+}
+async function downloadVaultFile(f,btn){
+  btn.disabled=true;btn.textContent="Downloading…";
+  try{
+    const r=await fetch("/api/telegram/files/"+f.id+"/download",{headers:auth()});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||"Download failed");}
+    const blob=await r.blob();const a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);a.download=f.filename;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    toast("Downloaded "+f.filename);
+  }catch(e){toast(e.message);}
+  btn.disabled=false;btn.textContent="Download";
+}
+$("vaultSearchBtn").onclick=loadVaultFiles;
+$("vaultSearch").addEventListener("keydown",e=>{if(e.key==="Enter")loadVaultFiles();});
+$("vaultUploadBtn").onclick=async()=>{
+  const input=$("vaultUpload");const file=input.files&&input.files[0];
+  if(!file){$("vaultMsg").textContent="Choose a file first.";return;}
+  if(file.size>50*1024*1024){$("vaultMsg").textContent="Telegram bot uploads are limited to 50 MB.";return;}
+  const b=$("vaultUploadBtn");b.disabled=true;b.textContent="Uploading…";
+  try{
+    const form=new FormData();form.append("file",file,file.name);
+    const r=await fetch("/api/telegram/files",{method:"POST",headers:auth(),body:form});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.error||"Upload failed");
+    $("vaultMsg").textContent="Stored "+file.name+" in the vault.";input.value="";
+    toast("File stored in vault.");await loadVaultFiles();await loadOverview();
+  }catch(e){$("vaultMsg").textContent=e.message;}
+  b.disabled=false;b.textContent="Upload";
+};
+async function loadAnalysisJobs(){
+  try{
+    const d=await api("/api/analysis/jobs");
+    const wrap=$("analysisJobs");wrap.replaceChildren();
+    if(!d.jobs.length){const e=document.createElement("div");e.className="muted small";e.textContent="No analysis jobs yet.";wrap.append(e);return;}
+    for(const job of d.jobs){
+      const item=document.createElement("div");item.style.borderTop="1px solid var(--border)";item.style.padding="12px 0";
+      const head=document.createElement("div");head.className="row";
+      const badge=document.createElement("span");
+      badge.className="badge "+(job.status==="completed"?"working":job.status==="failed"||job.status==="expired"?"failing":job.status==="running"?"slow":"untested");
+      badge.textContent=job.status.charAt(0).toUpperCase()+job.status.slice(1);
+      const title=document.createElement("span");title.style.fontWeight="600";title.style.flex="1";title.style.minWidth="0";title.style.overflowWrap="anywhere";title.textContent=job.filename+" · "+job.mode;
+      const when=document.createElement("span");when.className="muted small";when.textContent=relTime(job.createdAt);
+      head.append(badge,title,when);item.append(head);
+      if(job.status==="queued"){const m=document.createElement("div");m.className="prov-meta";m.textContent="Waiting for the private runner to claim it. Expires "+relTime(job.expiresAt).replace("ago","from now")+".";item.append(m);}
+      if(job.error){const e=document.createElement("div");e.className="prov-error";e.textContent=job.error;item.append(e);}
+      if(job.status==="completed"&&job.hasResult){
+        const view=document.createElement("button");view.className="secondary small";view.style.marginTop="8px";view.textContent="View result";
+        view.onclick=async()=>{try{const full=await api("/api/analysis/jobs/"+job.id);sheet("Analysis result",panel=>{const pre=document.createElement("pre");pre.textContent=JSON.stringify(full.job.result,null,2).slice(0,20000);panel.append(pre);});}catch(e){toast(e.message);}};
+        item.append(view);
+      }
+      wrap.append(item);
+    }
+  }catch(e){$("analysisMsg").textContent=e.message;}
+}
+$("analysisSubmit").onclick=async()=>{
+  const fileId=$("analysisFile").value;
+  if(!fileId){$("analysisMsg").textContent="Upload a dataset to the vault first, then pick it here.";return;}
+  const mode=$("analysisMode").value;
+  const body={file_id:fileId,mode,limit:Number($("analysisLimit").value||100)};
+  if(mode==="query")body.sql=$("analysisSql").value.trim();
+  const b=$("analysisSubmit");b.disabled=true;b.innerHTML='<span class="spin"></span> Queueing…';
+  try{
+    await api("/api/analysis/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    $("analysisMsg").textContent="Queued. The private runner claims it on its next check.";
+    toast("Analysis queued.");await loadAnalysisJobs();
+  }catch(e){$("analysisMsg").textContent=e.message;}
+  b.disabled=false;b.textContent="Queue analysis";
+};
+async function loadNotify(){
+  try{
+    const d=await api("/api/notify/settings");
+    $("notifyBadge").className="badge "+(d.configured&&d.enabled?"working":"untested");
+    $("notifyBadge").textContent=d.configured?(d.enabled?"On":"Paused"):"Off";
+    $("notifyStatus").textContent=d.configured?"Sending to chat ending "+d.chatIdMasked+(d.enabled?"":" (paused)"):"Not set up yet — find your chat below.";
+    $("notifyEnabled").checked=d.enabled!==false;
+  }catch(e){$("notifyStatus").textContent=e.message;}
+}
+$("notifyDiscover").onclick=async()=>{
+  const b=$("notifyDiscover");b.disabled=true;b.textContent="Looking…";
+  try{
+    const d=await api("/api/notify/discover",{method:"POST"});
+    const wrap=$("notifyChats");wrap.replaceChildren();
+    if(!d.chats.length){const m=document.createElement("div");m.className="muted small";m.style.marginTop="8px";m.textContent="No chats found. Send any message to your bot in Telegram first, then tap Find my chat again.";wrap.append(m);}
+    for(const c of d.chats){
+      const btn=document.createElement("button");btn.className="secondary";btn.style.width="100%";btn.style.marginTop="8px";
+      btn.textContent="Use "+(c.firstName||"chat")+(c.username?" (@"+c.username+")":"")+" · "+c.id;
+      btn.onclick=()=>{$("notifyChatId").value=c.id;$("notifyMsg").textContent="Chat picked. Tap Save notifications.";};
+      wrap.append(btn);
+    }
+  }catch(e){$("notifyMsg").textContent=e.message;}
+  b.disabled=false;b.textContent="Find my chat";
+};
+$("notifySave").onclick=async()=>{
+  try{
+    await api("/api/notify/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chatId:$("notifyChatId").value.trim(),enabled:$("notifyEnabled").checked})});
+    $("notifyMsg").textContent="Saved. Tap Send test to prove it.";
+    toast("Notifications saved.");await loadNotify();
+  }catch(e){$("notifyMsg").textContent=e.message;}
+};
+$("notifyTest").onclick=async()=>{
+  try{await api("/api/notify/test",{method:"POST"});$("notifyMsg").textContent="Test sent — check Telegram.";toast("Test notification sent.");}
+  catch(e){$("notifyMsg").textContent=e.message;}
+};
+$("backupExport").onclick=async()=>{
+  try{
+    const d=await api("/api/backup/export");
+    const blob=new Blob([JSON.stringify(d,null,2)],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+    a.download="agent-hub-backup-"+new Date().toISOString().slice(0,10)+".json";a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    $("backupMsg").textContent="Backup downloaded. Keys are not inside it — by design.";
+  }catch(e){$("backupMsg").textContent=e.message;}
+};
+$("backupImportBtn").onclick=async()=>{
+  const input=$("backupImport");const file=input.files&&input.files[0];
+  if(!file){$("backupMsg").textContent="Choose a backup file first.";return;}
+  try{
+    const backup=JSON.parse(await file.text());
+    const d=await api("/api/backup/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({backup})});
+    $("backupMsg").textContent="Restored: "+d.imported.cronJobs+" jobs imported, "+d.imported.skipped+" skipped"+(d.imported.agents?", agent setup restored":"")+(d.imported.notify?", notifications restored":"")+". Re-paste provider keys if this is a fresh hub.";
+    toast("Backup restored.");await loadOverview();
+  }catch(e){$("backupMsg").textContent=e.message;}
+};
+async function loadHealth(){
+  try{
+    const d=await api("/api/providers/health");
+    $("healthStatus").textContent=d.lastRunAt?"Last automatic check "+relTime(d.lastRunAt)+" · checks run hourly":"No automatic check yet — first one runs within the hour, or tap Run check now.";
+    const wrap=$("healthList");wrap.replaceChildren();
+    for(const p of overview.providers){
+      const sum=(d.summary||{})[p.id]||{state:"untested"};
+      const hist=(d.history||{})[p.id]||[];
+      const item=document.createElement("div");item.style.borderTop="1px solid var(--border)";item.style.padding="10px 0";
+      const head=document.createElement("div");head.className="row";
+      const badge=document.createElement("span");
+      badge.className="badge "+(sum.state==="working"?"working":sum.state==="slow"?"slow":sum.state==="failing"||sum.state==="dead-key"?"failing":"untested");
+      badge.textContent=sum.state==="dead-key"?"Dead key":sum.state.replace("-"," ");
+      const name=document.createElement("span");name.style.fontWeight="600";name.style.flex="1";name.textContent=p.label;
+      head.append(badge,name);item.append(head);
+      const meta=document.createElement("div");meta.className="prov-meta";
+      const recent=hist.slice(-8).map(h=>h.ok?"ok":"fail").join(" · ");
+      meta.textContent=(sum.lastOkAt?"Last OK "+relTime(sum.lastOkAt):"No successful check recorded")+(sum.failuresInRow?" · "+sum.failuresInRow+" failures in a row":"")+(recent?" · recent: "+recent:"");
+      item.append(meta);
+      if(sum.state==="dead-key"){const e=document.createElement("div");e.className="prov-error";e.textContent="This key looks dead — paste a fresh key below, then test.";item.append(e);}
+      wrap.append(item);
+    }
+  }catch(e){$("healthStatus").textContent=e.message;}
+}
+$("healthRun").onclick=async()=>{
+  const b=$("healthRun");b.disabled=true;b.innerHTML='<span class="spin"></span> Checking all providers…';
+  try{await api("/api/providers/health/run",{method:"POST"});toast("Provider health check done.");await loadOverview();}
+  catch(e){toast(e.message);}
+  b.disabled=false;b.textContent="Run check now";
+};
+let agentsCache=[];
+async function loadAgentsConfig(){
+  try{
+    const d=await api("/api/agents/config");
+    agentsCache=d.agents;
+    const wrap=$("agentsConfig");wrap.replaceChildren();
+    d.agents.forEach((a,i)=>{
+      const box=document.createElement("div");box.style.borderTop="1px solid var(--border)";box.style.padding="12px 0";
+      const title=document.createElement("div");title.style.fontWeight="700";title.textContent=a.role;
+      box.append(title);
+      const lab=document.createElement("label");lab.textContent="Instructions";box.append(lab);
+      const ta=document.createElement("textarea");ta.maxLength=2000;ta.value=a.instruction;ta.id="agentInstr"+i;box.append(ta);
+      const lab2=document.createElement("label");lab2.textContent="Provider for this agent";box.append(lab2);
+      const sel=document.createElement("select");sel.id="agentProv"+i;
+      const auto=document.createElement("option");auto.value="auto";auto.textContent="Auto (fallback order)";sel.append(auto);
+      for(const p of providerCatalog){const o=document.createElement("option");o.value=p.id;o.textContent=p.label;sel.append(o);}
+      sel.value=a.provider||"auto";box.append(sel);
+      const tools=document.createElement("div");tools.className="prov-meta";
+      tools.textContent="Tools: "+((a.tools&&a.tools.length)?a.tools.join(", "):"none — reasoning only");
+      box.append(tools);wrap.append(box);
+    });
+  }catch(e){$("agentsMsg").textContent=e.message;}
+}
+$("agentsSave").onclick=async()=>{
+  const agents=agentsCache.map((a,i)=>({role:a.role,instruction:$("agentInstr"+i).value.trim(),provider:$("agentProv"+i).value,tools:a.tools||[]}));
+  try{
+    await api("/api/agents/config",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({agents})});
+    $("agentsMsg").textContent="Agent setup saved. Next run uses it.";
+    toast("Specialist agents saved.");
+  }catch(e){$("agentsMsg").textContent=e.message;}
+};
+function renderExtras(){
+  if(!overview)return;
+  const fb=overview.freebuff||{};
+  const meter=$("fbMeter");
+  if(meter){
+    meter.textContent=fb.meter&&(fb.meter.hoursLeft!=null||fb.meter.raw)
+      ?"Free usage: "+(fb.meter.hoursLeft!=null?"about "+fb.meter.hoursLeft+"h left":"")+(fb.meter.raw?(fb.meter.hoursLeft!=null?" · ":"")+fb.meter.raw+" used":"")+" (checked "+relTime(fb.meter.at)+")"
+      :"Free usage: not reported yet — shows after the next task runs.";
+  }
+  loadVaultFiles();loadAnalysisJobs();loadNotify();loadHealth();loadAgentsConfig();
+}
+$("fbQueue").onclick=async()=>{
+  const title=$("fbTitle").value.trim(),prompt=$("fbPrompt").value.trim(),model=$("fbModel").value;
+  if(!title||!prompt){$("fbMsg").textContent="Give the task a title and a description first.";return;}
+  const b=$("fbQueue");b.disabled=true;b.innerHTML='<span class="spin"></span> Queueing…';
+  try{
+    await api("/api/freebuff/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,prompt,model})});
+    $("fbTitle").value="";$("fbPrompt").value="";
+    $("fbMsg").textContent="Queued on "+(model==="auto"?"auto (cheapest 1x)":model)+". The local runner picks it up when it next checks in.";
+    toast("Freebuff task queued.");
+    await loadOverview();
+  }catch(e){$("fbMsg").textContent=e.message;}
+  b.disabled=false;b.textContent="Queue Freebuff task";
+};
+$("fbModel").addEventListener("change",()=>{
+  $("fbModelWarn").textContent=$("fbModel").value==="DeepSeek V4.1 Flash Fast"
+    ?"Warning: this model burns free hours at 3x. It can block when hours run low."
+    :"1x models use free hours at the normal rate.";
+});
+
 </script></body></html>
 `;
 
@@ -1127,7 +1456,7 @@ async function callProvider(env, id, messages, options={}) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.6"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.10.0"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(url.pathname.startsWith("/api/freebuff/runner/"))return handleFreebuffRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
@@ -1154,12 +1483,14 @@ async function handle(request, env) {
   if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   if(!supplied||!await authorizeToken(supplied,env))return json({error:"Unauthorized."},401);
+  const extrasResponse=await hubExtras.handle(request,env,url);
+  if(extrasResponse)return extrasResponse;
   if(url.pathname==="/api/logout"&&request.method==="POST"){await deleteSession(supplied,env);return json({ok:true});}
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
     const storedJobs=await getCronJobs(env);
     const jobs=storedJobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null}));
     jobs.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
-    return json({jobs,timezone:"UTC",maxJobs:100,budget:getSchedulerBudget(storedJobs)});
+    return json({jobs,timezone:"UTC",maxJobs:25,budget:getSchedulerBudget(storedJobs)});
   }
   if(url.pathname==="/api/cron/jobs"&&request.method==="POST"){
     const body=await request.json().catch(()=>null);
@@ -1168,7 +1499,7 @@ async function handle(request, env) {
     if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
     try{parseCron(cron);}catch(e){return json({error:e.message},400);}
     const currentJobs=await getCronJobs(env);
-    if(currentJobs.length>=100)return json({error:"The scheduler supports up to 100 jobs."},409);
+    if(currentJobs.length>=25)return json({error:"Job cap reached: the hub allows up to 25 scheduled jobs so free-tier limits stay safe. Delete or merge a job first.",budget:getSchedulerBudget(currentJobs)},409);
     const id=crypto.randomUUID(),now=new Date().toISOString();
     const job={id,name,prompt,cron,provider,useIntegrations:body?.useIntegrations===true,enabled:true,createdAt:now,updatedAt:now,lastRunAt:null,lastStatus:null};
     const candidate=[...currentJobs,job];
@@ -1324,7 +1655,7 @@ async function handle(request, env) {
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.9.6",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.10.0",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,extras:await hubExtras.overviewExtras(env),scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -1376,13 +1707,8 @@ async function handle(request, env) {
     if(!task||task.length>12000)return json({error:"Provide a task between 1 and 12,000 characters."},400);
     if(provider!=="auto"&&!getProvider(provider))return json({error:"Unsupported provider."},400);
     const system="You are a specialist agent in a coordinated AI workflow. Be factual, concise, state assumptions, distinguish evidence from inference, and never claim to have used tools or verified facts unless actually done.";
-    const roles=[
-      {role:"Coordinator",instruction:"Break the user's task into a practical plan and identify what needs evidence."},
-      {role:"Researcher",instruction:"Analyze the task. Identify facts to verify, uncertainties, and reliable source types. Do not invent citations."},
-      {role:"Coder",instruction:"Propose concrete implementation steps or code where relevant. Do not claim code was executed."},
-      {role:"Reviewer",instruction:"Critique the plan and implementation for correctness, security, privacy, and failure cases."},
-      {role:"Verifier",instruction:"Produce a final checklist of claims that are verified, unverified, and still require user action."}
-    ];
+    let roles=DEFAULT_AGENTS;
+    try{const rawCfg=await env.VAULT.get("agents:config");if(rawCfg){const parsed=JSON.parse(rawCfg);if(Array.isArray(parsed.agents)&&parsed.agents.length)roles=parsed.agents;}}catch{}
     const configuredIds=[];
     for(const p of getCredentialProviders())if(await env.VAULT.get("provider:"+p.id))configuredIds.push(p.id);
     const order=getProviderOrder(provider,configuredIds);
@@ -1390,9 +1716,11 @@ async function handle(request, env) {
     const outputs=[];
     for(const agent of roles){
       const notes=outputs.length?"\n\nPrior agent notes:\n"+outputs.map(x=>x.agent+" ("+x.provider+"): "+x.output).join("\n\n"):"";
-      const messages=[{role:"system",content:system+" Your role: "+agent.instruction},{role:"user",content:task+notes}];
-      const executed=await runWithFallback(order, id=>callProvider(env,id,messages));
-      outputs.push({agent:agent.role,provider:executed.provider,model:getDefaultModel(executed.provider),output:executed.result});
+      const toolNote=agent.tools&&agent.tools.length?" Tools configured for this role: "+agent.tools.join(", ")+". Only claim tool results you actually received in the notes.":"";
+      const messages=[{role:"system",content:system+" Your role ("+agent.role+"): "+agent.instruction+toolNote},{role:"user",content:task+notes}];
+      const agentOrder=agent.provider&&agent.provider!=="auto"&&getProvider(agent.provider)?[agent.provider,...order.filter(id=>id!==agent.provider)]:order;
+      const executed=await runWithFallback(agentOrder, id=>callProvider(env,id,messages));
+      outputs.push({agent:agent.role,provider:executed.provider,model:getDefaultModel(executed.provider),tools:agent.tools||[],output:executed.result});
     }
     const providersUsed=[...new Set(outputs.map(x=>x.provider))];
     return json({provider:provider==="auto"?"auto":provider,providersUsed,model:providersUsed.length===1?getDefaultModel(providersUsed[0]):"multiple free providers",outputs,note:"Five sequential specialist passes; Auto may use different configured providers for different passes. Fallback occurs only for rate-limit, network or server failures; it does not switch after authentication/validation errors. This is not independent-model consensus."});
@@ -1412,6 +1740,24 @@ async function callJobModel(env,provider,messages){
 const forge3dBridge = createForge3DBridge({
   readToken: readIntegrationToken,
   callModel: async (env,provider,messages)=>callJobModel(env,provider,messages)
+});
+const hubExtras = createHubExtras({
+  json,
+  createAnalysisJob,
+  getAnalysisJob,
+  getDatasetRecord: (env,fileId)=>analysisStorage.getDataset(env,fileId),
+  recordActivity,
+  PROVIDERS,
+  getProvider,
+  callProvider,
+  recordProviderTest,
+  plainError,
+  getCronJobs,
+  writeCronIndex,
+  markCronIndexDirty,
+  integrationStatus,
+  sendTelegramText,
+  findTelegramPrivateChats
 });
 async function executeReadOnlyIntegrationTool(env,name,args){
   switch(name){
@@ -1449,6 +1795,7 @@ async function executeCronJob(env,job,trigger="scheduled"){
     await env.VAULT.put("cron:history:"+job.id+":"+Date.now()+":"+record.id,JSON.stringify(record),{expirationTtl:2592000});
     job.lastRunAt=record.finishedAt;job.lastStatus="success";job.updatedAt=record.finishedAt;
     await env.VAULT.put("cron:job:"+job.id,JSON.stringify(job));
+    await hubExtras.notify(env,"Scheduled job finished: "+job.name);
     return {ok:true,record};
   }catch(e){
     const message=String(e?.message||"Scheduled job failed.").replace(/(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,})/g,"[redacted]").slice(0,300);
@@ -1456,6 +1803,7 @@ async function executeCronJob(env,job,trigger="scheduled"){
     await env.VAULT.put("cron:history:"+job.id+":"+Date.now()+":"+record.id,JSON.stringify(record),{expirationTtl:2592000});
     job.lastRunAt=record.finishedAt;job.lastStatus="failed";job.updatedAt=record.finishedAt;
     await env.VAULT.put("cron:job:"+job.id,JSON.stringify(job));
+    await hubExtras.notify(env,"Scheduled job failed: "+job.name+" — "+message);
     return {ok:false,record};
   }
 }
@@ -1538,7 +1886,8 @@ function getKvRunBudget(jobs){
 function getSchedulerBudget(jobs){
   const workflow=getWorkflowStepBudget(jobs);
   const kv=getKvRunBudget(jobs);
-  return {workflow,kv,exceeded:workflow.exceeded||kv.exceeded};
+  const jobCap={count:jobs.length,limit:25,remaining:Math.max(0,25-jobs.length),exceeded:jobs.length>25};
+  return {workflow,kv,jobCap,exceeded:workflow.exceeded||kv.exceeded};
 }
 function schedulerBudgetError(budget){
   if(budget.kv.exceeded){
@@ -1577,7 +1926,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.9.6"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.10.0"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");
@@ -1585,5 +1934,5 @@ async function recordCronTick(controller,env){
 }
 export default {
   async fetch(request,env){try{return await handle(request,env);}catch(e){return json({error:e?.message||"Request failed."},502);}},
-  async scheduled(controller,env,ctx){const previousRaw=await env.VAULT.get("system:cron:last_tick");const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;try{await runDueCronJobs(controller,env,ctx,previous);await recordCronTick(controller,env);}catch(error){const message=String(error?.message||"Cron scheduler failed.").slice(0,300);try{const raw=await env.VAULT.get("system:cron:last_error");let existing=null;try{existing=raw?JSON.parse(raw):null;}catch{}if(existing?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});}catch{}throw error;}}
+  async scheduled(controller,env,ctx){const previousRaw=await env.VAULT.get("system:cron:last_tick");const previous=previousRaw?JSON.parse(previousRaw).scheduledTime:null;try{await runDueCronJobs(controller,env,ctx,previous);await recordCronTick(controller,env);if(new Date(controller.scheduledTime||Date.now()).getUTCMinutes()===7&&ctx&&ctx.waitUntil)ctx.waitUntil(hubExtras.runProviderHealth(env).catch(()=>{}));}catch(error){const message=String(error?.message||"Cron scheduler failed.").slice(0,300);try{const raw=await env.VAULT.get("system:cron:last_error");let existing=null;try{existing=raw?JSON.parse(raw):null;}catch{}if(existing?.message!==message)await env.VAULT.put("system:cron:last_error",JSON.stringify({at:Date.now(),message}),{expirationTtl:604800});}catch{}throw error;}}
 };

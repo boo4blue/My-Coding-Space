@@ -567,3 +567,36 @@ $("upload").onclick=async()=>{
 };
 if(token){$("workspaceToken").value=token;unlockWorkspace();}
 </script></body></html>`;
+
+// Notification helpers (hub-extras): send a plain text to one chat id
+// the owner configured, and discover private chats that have messaged
+// the bot so the owner can pick theirs without hunting for a chat id.
+export async function sendTelegramText(env, chatId, text) {
+  const token = await readTelegramToken(env);
+  if (!token) throw new Error("Telegram bot is not connected.");
+  if (!/^-?\d{5,20}$/.test(String(chatId))) throw new Error("A valid Telegram chat ID is required.");
+  await telegramCall(token, "sendMessage", {
+    chat_id: String(chatId),
+    text: String(text || "").slice(0, 1000),
+    disable_web_page_preview: true
+  });
+  return { sent: true };
+}
+
+export async function findTelegramPrivateChats(env) {
+  const token = await readTelegramToken(env);
+  if (!token) throw new Error("Telegram bot is not connected.");
+  const updates = await telegramCall(token, "getUpdates", { limit: 50, timeout: 0 });
+  const chats = new Map();
+  for (const update of Array.isArray(updates) ? updates : []) {
+    const chat = update?.message?.chat || update?.my_chat_member?.chat;
+    if (chat && chat.type === "private" && Number.isInteger(chat.id)) {
+      chats.set(chat.id, {
+        id: String(chat.id),
+        firstName: chat.first_name || null,
+        username: chat.username || null
+      });
+    }
+  }
+  return { chats: [...chats.values()] };
+}

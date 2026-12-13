@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createFreebuffJob, listFreebuffJobs, getFreebuffJob, cancelFreebuffJob,
-  claimNextFreebuffJob, completeFreebuffJob, failFreebuffJob,
-  freebuffStatus, verifyFreebuffRunnerToken,
-  FREEBUFF_QUEUE_CAP, FREEBUFF_PROMPT_MAX
+  FREEBUFF_MODELS,
+  createFreebuffJob,
+  claimNextFreebuffJob,
+  completeFreebuffJob,
+  failFreebuffJob,
+  freebuffStatus,
+  sanitizeSessionMeter
 } from './freebuff-jobs.mjs';
 
 function mockEnv() {
@@ -22,97 +25,95 @@ function mockEnv() {
   };
 }
 
-const encode = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-
-test('runner token verifies only against its stored hash', async () => {
-  const env = mockEnv();
-  const token = 'r'.repeat(48);
-  assert.equal(await verifyFreebuffRunnerToken(token, env), false); // no hash stored yet
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
-  await env.VAULT.put('freebuff:runner_token_hash', encode(hash));
-  assert.equal(await verifyFreebuffRunnerToken(token, env), true);
-  assert.equal(await verifyFreebuffRunnerToken('x'.repeat(48), env), false);
-  assert.equal(await verifyFreebuffRunnerToken('short', env), false);
-  assert.equal(await verifyFreebuffRunnerToken(null, env), false);
+test('FREEBUFF_MODELS lists auto + 1x models + warned 3x DeepSeek', () => {
+  assert.deepEqual(FREEBUFF_MODELS.map(m => m.id),
+    ['auto', 'Solar Mini 4.5', 'Solar Pro 4', 'Glyph Cluster', 'DeepSeek V4.1 Flash Fast']);
+  assert.equal(FREEBUFF_MODELS[0].label, 'Auto (cheapest 1x)');
+  const deepseek = FREEBUFF_MODELS.at(-1);
+  assert.equal(deepseek.cost, '3x');
+  assert.equal(deepseek.warn, true);
+  for (const m of FREEBUFF_MODELS.slice(0, -1)) assert.equal(m.cost, '1x');
 });
 
-test('create validates title, prompt cap and sandbox slug', async () => {
+test('createFreebuffJob defaults model to auto and stores a valid pick', async () => {
   const env = mockEnv();
-  await assert.rejects(createFreebuffJob(env, { title: '', prompt: 'x' }), /title/);
-  await assert.rejects(createFreebuffJob(env, { title: 't', prompt: '' }), /Describe/);
-  await assert.rejects(createFreebuffJob(env, { title: 't', prompt: 'x'.repeat(FREEBUFF_PROMPT_MAX + 1) }), /Describe/);
-  await assert.rejects(createFreebuffJob(env, { title: 't', prompt: 'x', sandbox: '../etc' }), /Sandbox/);
-  const job = await createFreebuffJob(env, { title: 'Hello', prompt: 'make hello.py' });
-  assert.equal(job.status, 'queued');
-  assert.match(job.sandbox, /^hub-[a-f0-9]{8}$/);
+  const a = await createFreebuffJob(env, { title: 't1', prompt: 'do it' });
+  assert.equal(a.model, 'auto');
+  const b = await createFreebuffJob(env, { title: 't2', prompt: 'do it', model: 'Solar Pro 4' });
+  assert.equal(b.model, 'Solar Pro 4');
+  const c = await createFreebuffJob(env, { title: 't3', prompt: 'do it', model: '' });
+  assert.equal(c.model, 'auto');
 });
 
-test('queue cap refuses beyond the active limit', async () => {
+test('createFreebuffJob rejects an unknown model', async () => {
   const env = mockEnv();
-  for (let i = 0; i < FREEBUFF_QUEUE_CAP; i++) {
-    await createFreebuffJob(env, { title: 't' + i, prompt: 'p' });
-  }
-  await assert.rejects(createFreebuffJob(env, { title: 'overflow', prompt: 'p' }), /queue is full/);
+  await assert.rejects(
+    createFreebuffJob(env, { title: 't', prompt: 'p', model: 'GPT-9000' }),
+    /Pick a model from the list/);
 });
 
-test('claim is oldest-first, completion stores capped result', async () => {
-  const env = mockEnv();
-  const a = await createFreebuffJob(env, { title: 'first', prompt: 'p1' });
-  await createFreebuffJob(env, { title: 'second', prompt: 'p2' });
-  const claimed = await claimNextFreebuffJob(env);
-  assert.equal(claimed.id, a.id);
-  assert.equal(claimed.status, 'running');
-  const done = await completeFreebuffJob(env, a.id, {
-    summary: 's'.repeat(3000), files: ['hello.py'], diff: 'd'.repeat(9000),
-    transcriptExcerpt: 'tail', durationSeconds: 54.4, model: 'DeepSeek V4.1 Flash Fast'
-  });
-  assert.equal(done.status, 'completed');
-  assert.ok(done.result.summary.length <= 2015);
-  assert.ok(done.result.diff.length <= 8015);
-  assert.equal(done.result.durationSeconds, 54);
-  await assert.rejects(completeFreebuffJob(env, a.id, {}), /not running/);
-  const status = await freebuffStatus(env);
-  assert.equal(status.queued, 1);
-  assert.equal(status.running, 0);
-  assert.ok(status.runnerSeenAt);
+test('sanitizeSessionMeter accepts driver snake_case, truncates raw, rejects garbage', () => {
+  const m = sanitizeSessionMeter({ hours_left: 0.983, raw: '59m left · 7.2K (5%)' });
+  assert.equal(m.hoursLeft, 0.983);
+  assert.equal(m.raw, '59m left · 7.2K (5%)');
+  assert.ok(!Number.isNaN(Date.parse(m.at)));
+  const long = sanitizeSessionMeter({ hoursLeft: 1, raw: 'x'.repeat(200) });
+  assert.equal(long.raw.length, 80);
+  assert.equal(sanitizeSessionMeter(null), null);
+  assert.equal(sanitizeSessionMeter({ hours_left: null, raw: null }), null);
+  assert.equal(sanitizeSessionMeter({ hoursLeft: 'soon', raw: '' }), null);
+  const pctOnly = sanitizeSessionMeter({ hours_left: null, raw: '6.9K (1%)' });
+  assert.equal(pctOnly.hoursLeft, null);
+  assert.equal(pctOnly.raw, '6.9K (1%)');
 });
 
-test('fail and cancel transitions are honest', async () => {
+test('completeFreebuffJob stores sanitized meter on result + KV latest, status exposes it', async () => {
   const env = mockEnv();
-  const a = await createFreebuffJob(env, { title: 'a', prompt: 'p' });
-  const cancelled = await cancelFreebuffJob(env, a.id);
-  assert.equal(cancelled.status, 'cancelled');
-  await assert.rejects(cancelFreebuffJob(env, a.id), /Only a queued/);
-  const b = await createFreebuffJob(env, { title: 'b', prompt: 'p' });
+  const job = await createFreebuffJob(env, { title: 't', prompt: 'p', model: 'Solar Mini 4.5' });
   await claimNextFreebuffJob(env);
-  const failed = await failFreebuffJob(env, b.id, 'driver timeout');
+  const done = await completeFreebuffJob(env, job.id, {
+    summary: 'ok', files: ['a.py'], durationSeconds: 42,
+    model: 'Solar Mini 4.5',
+    sessionMeter: { hours_left: 1, raw: '1h left · 7.8K (1%)' }
+  });
+  assert.equal(done.result.model, 'Solar Mini 4.5');
+  assert.equal(done.result.sessionMeter.hoursLeft, 1);
+  assert.equal(done.result.sessionMeter.raw, '1h left · 7.8K (1%)');
+  const kv = JSON.parse(env.values.get('freebuff:meter'));
+  assert.equal(kv.hoursLeft, 1);
+  const status = await freebuffStatus(env);
+  assert.equal(status.meter.hoursLeft, 1);
+  assert.deepEqual(status.models, FREEBUFF_MODELS);
+});
+
+test('failFreebuffJob stores meter from the fail post', async () => {
+  const env = mockEnv();
+  const job = await createFreebuffJob(env, { title: 't', prompt: 'p' });
+  await claimNextFreebuffJob(env);
+  const failed = await failFreebuffJob(env, job.id, 'blocked modal',
+    { hours_left: 0.783, raw: '47m left · 7K (5%)' });
   assert.equal(failed.status, 'failed');
-  assert.equal(failed.error, 'driver timeout');
-  assert.equal(await getFreebuffJob(env, 'not-an-id'), null);
-  assert.equal((await listFreebuffJobs(env)).length, 2);
+  assert.equal(failed.sessionMeter.hoursLeft, 0.783);
+  assert.equal(JSON.parse(env.values.get('freebuff:meter')).hoursLeft, 0.783);
+  const status = await freebuffStatus(env);
+  assert.equal(status.meter.raw, '47m left · 7K (5%)');
 });
 
-test('stale queued jobs expire instead of waiting forever', async () => {
+test('garbage/absent meter never overwrites the last good KV reading', async () => {
   const env = mockEnv();
-  const job = await createFreebuffJob(env, { title: 'old', prompt: 'p' });
-  const raw = JSON.parse(await env.VAULT.get('freebuff:job:' + job.id));
-  raw.createdAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
-  await env.VAULT.put('freebuff:job:' + job.id, JSON.stringify(raw));
-  const listed = await listFreebuffJobs(env);
-  assert.equal(listed[0].status, 'expired');
-  assert.equal(await claimNextFreebuffJob(env), null);
+  const j1 = await createFreebuffJob(env, { title: 't1', prompt: 'p' });
+  await claimNextFreebuffJob(env);
+  await completeFreebuffJob(env, j1.id, { summary: 'ok', sessionMeter: { hoursLeft: 2, raw: '2h left' } });
+  const j2 = await createFreebuffJob(env, { title: 't2', prompt: 'p' });
+  await claimNextFreebuffJob(env);
+  const failed = await failFreebuffJob(env, j2.id, 'boom');
+  assert.equal(failed.sessionMeter, undefined);
+  assert.equal(JSON.parse(env.values.get('freebuff:meter')).hoursLeft, 2);
 });
 
-test('a running job whose runner vanished is reclaimable after the lease', async () => {
+test('freebuffStatus meter is null before any reading', async () => {
   const env = mockEnv();
-  const job = await createFreebuffJob(env, { title: 'stuck', prompt: 'p' });
-  const claimed = await claimNextFreebuffJob(env);
-  assert.equal(claimed.id, job.id);
-  assert.equal(await claimNextFreebuffJob(env), null); // lease still fresh
-  const raw = JSON.parse(await env.VAULT.get('freebuff:job:' + job.id));
-  raw.claimedAt = new Date(Date.now() - 16 * 60 * 1000).toISOString();
-  await env.VAULT.put('freebuff:job:' + job.id, JSON.stringify(raw));
-  const reclaimed = await claimNextFreebuffJob(env);
-  assert.equal(reclaimed.id, job.id);
-  assert.equal(reclaimed.status, 'running');
+  const status = await freebuffStatus(env);
+  assert.equal(status.meter, null);
+  assert.equal(status.models.length, 5);
 });

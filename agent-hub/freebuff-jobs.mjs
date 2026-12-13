@@ -28,6 +28,18 @@ const RECORD_TTL_SECONDS = 7 * 24 * 60 * 60; // KV cleanup for finished records
 const RUNNER_HASH_KEY = 'freebuff:runner_token_hash';
 const RUNNER_SEEN_KEY = 'freebuff:runner_seen_at';
 const JOB_PREFIX = 'freebuff:job:';
+const METER_KEY = 'freebuff:meter';
+
+// Models the dashboard may request. "auto" = driver picks the cheapest
+// 1x preferred model. DeepSeek V4.1 Flash Fast burns free hours at 3x
+// (field-verified modal), so it carries a warning for the picker UI.
+export const FREEBUFF_MODELS = [
+  { id: 'auto', label: 'Auto (cheapest 1x)', cost: '1x' },
+  { id: 'Solar Mini 4.5', label: 'Solar Mini 4.5', cost: '1x' },
+  { id: 'Solar Pro 4', label: 'Solar Pro 4', cost: '1x' },
+  { id: 'Glyph Cluster', label: 'Glyph Cluster', cost: '1x' },
+  { id: 'DeepSeek V4.1 Flash Fast', label: 'DeepSeek V4.1 Flash Fast', cost: '3x', warn: true }
+];
 
 function fail(message, status = 400) {
   const error = new Error(message);
@@ -76,13 +88,15 @@ export async function createFreebuffJob(env, input) {
   if (!title || title.length > 80) throw fail('Give the task a title (1-80 characters).');
   if (!prompt || prompt.length > FREEBUFF_PROMPT_MAX) throw fail('Describe the task (1-' + FREEBUFF_PROMPT_MAX + ' characters). Generic tasks only - Freebuff sees the prompt and code.');
   if (sandbox && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(sandbox)) throw fail('Sandbox name must be lowercase letters, numbers and dashes (max 40).');
+  const model = input?.model == null || String(input.model).trim() === '' ? 'auto' : String(input.model).trim();
+  if (!FREEBUFF_MODELS.some(m => m.id === model)) throw fail('Pick a model from the list: ' + FREEBUFF_MODELS.map(m => m.id).join(', ') + '.');
   const jobs = await expireStale(env, await loadJobs(env));
   const active = jobs.filter(j => j.status === 'queued' || j.status === 'running').length;
   if (active >= FREEBUFF_QUEUE_CAP) throw fail('The Freebuff queue is full (' + FREEBUFF_QUEUE_CAP + ' active tasks). Wait for some to finish.', 409);
   const id = crypto.randomUUID();
   if (!sandbox) sandbox = 'hub-' + id.slice(0, 8);
   const job = {
-    id, title, prompt, sandbox,
+    id, title, prompt, sandbox, model,
     status: 'queued',
     createdAt: new Date().toISOString(),
     claimedAt: null, finishedAt: null,
@@ -135,6 +149,26 @@ function capText(value, max) {
   return text.length > max ? text.slice(0, max) + '\n[truncated]' : text;
 }
 
+// Accept the driver's snake_case ({hours_left, raw}) or camelCase.
+// Returns null for empty/garbage so a bad reading never overwrites
+// the last good meter in KV.
+export function sanitizeSessionMeter(input) {
+  if (!input || typeof input !== 'object') return null;
+  const rawHours = input.hoursLeft ?? input.hours_left;
+  const hours = rawHours == null || rawHours === '' ? NaN : Number(rawHours);
+  const hoursLeft = Number.isFinite(hours) && hours >= 0 && hours <= 24 * 365
+    ? Math.round(hours * 1000) / 1000 : null;
+  const raw = input.raw ? String(input.raw).slice(0, 80) : null;
+  if (hoursLeft == null && !raw) return null;
+  return { hoursLeft, raw, at: new Date().toISOString() };
+}
+
+async function storeSessionMeter(env, input) {
+  const meter = sanitizeSessionMeter(input);
+  if (meter) await env.VAULT.put(METER_KEY, JSON.stringify(meter));
+  return meter;
+}
+
 export async function completeFreebuffJob(env, id, result) {
   const job = await getFreebuffJob(env, id);
   if (!job) throw fail('Freebuff task not found.', 404);
@@ -148,28 +182,34 @@ export async function completeFreebuffJob(env, id, result) {
     diff: capText(result?.diff, 8000),
     transcriptExcerpt: capText(result?.transcriptExcerpt, 4000),
     durationSeconds: typeof result?.durationSeconds === 'number' ? Math.round(result.durationSeconds) : null,
-    model: result?.model ? String(result.model).slice(0, 80) : null
+    model: result?.model ? String(result.model).slice(0, 80) : null,
+    sessionMeter: await storeSessionMeter(env, result?.sessionMeter ?? result?.session_meter)
   };
   await env.VAULT.put(JOB_PREFIX + job.id, JSON.stringify(job), { expirationTtl: RECORD_TTL_SECONDS });
   return job;
 }
 
-export async function failFreebuffJob(env, id, errorMessage) {
+export async function failFreebuffJob(env, id, errorMessage, sessionMeter) {
   const job = await getFreebuffJob(env, id);
   if (!job) throw fail('Freebuff task not found.', 404);
   if (job.status !== 'running' && job.status !== 'queued') throw fail('Freebuff task is already finished.', 409);
   job.status = 'failed';
   job.finishedAt = new Date().toISOString();
   job.error = capText(errorMessage || 'The runner reported a failure.', 500);
+  const meter = await storeSessionMeter(env, sessionMeter);
+  if (meter) job.sessionMeter = meter;
   await env.VAULT.put(JOB_PREFIX + job.id, JSON.stringify(job), { expirationTtl: RECORD_TTL_SECONDS });
   return job;
 }
 
 export async function freebuffStatus(env) {
-  const [jobs, runnerSeenAt] = await Promise.all([
+  const [jobs, runnerSeenAt, meterRaw] = await Promise.all([
     expireStale(env, await loadJobs(env)),
-    env.VAULT.get(RUNNER_SEEN_KEY)
+    env.VAULT.get(RUNNER_SEEN_KEY),
+    env.VAULT.get(METER_KEY)
   ]);
+  let meter = null;
+  if (meterRaw) { try { meter = JSON.parse(meterRaw); } catch { meter = null; } }
   const queued = jobs.filter(j => j.status === 'queued').length;
   const running = jobs.filter(j => j.status === 'running').length;
   const last = jobs.length ? jobs[jobs.length - 1] : null;
@@ -178,6 +218,8 @@ export async function freebuffStatus(env) {
     queued, running,
     queueCap: FREEBUFF_QUEUE_CAP,
     runnerSeenAt: runnerSeenAt || null,
+    meter,
+    models: FREEBUFF_MODELS,
     lastJob: last ? { id: last.id, title: last.title, status: last.status, createdAt: last.createdAt, finishedAt: last.finishedAt } : null,
     jobs: jobs.slice(-5).reverse()
   };
