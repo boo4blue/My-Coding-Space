@@ -299,25 +299,35 @@ world.beforeEvents.chatSend.subscribe((event) => {
   system.run(() => openMenu(player));
 });
 
-/** Puts the ticket in the first hotbar slot, or the next empty slot. */
+/** The ticket always goes in the first hotbar slot. A held item moves along. */
 function giveTicket(player) {
   const container = player.getComponent('minecraft:inventory')?.container;
   if (!container) return false;
   for (let i = 0; i < container.size; i += 1) {
     if (container.getItem(i)?.typeId === TOKEN) return true;
   }
-  const stack = new ItemStack(TOKEN, 1);
-  if (!container.getItem(0)) {
-    container.setItem(0, stack);
-    return true;
-  }
-  for (let i = 1; i < container.size; i += 1) {
-    if (!container.getItem(i)) {
-      container.setItem(i, stack);
-      return true;
+
+  const old = container.getItem(0);
+  if (old) {
+    let moved = false;
+    for (let i = 1; i < container.size; i += 1) {
+      if (!container.getItem(i)) {
+        container.setItem(i, old);
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) {
+      // No free slot: put the old item at the player's feet, so nothing is lost.
+      try {
+        player.dimension.spawnItem(old, player.location);
+      } catch (e) {
+        return false;
+      }
     }
   }
-  container.addItem(stack);
+
+  container.setItem(0, new ItemStack(TOKEN, 1));
   return true;
 }
 
