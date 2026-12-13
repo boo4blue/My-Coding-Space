@@ -6,6 +6,11 @@ const json = (value, status = 200, extra = {}) => new Response(JSON.stringify(va
 const MAX_UPLOAD = 50 * 1024 * 1024;
 const MAX_DOWNLOAD = 20 * 1024 * 1024;
 const TOKEN_KEY = "telegram:bot_token";
+// One vault, one channel. The established Onion Core storage channel
+// (2026-10-30, @onioncore_ai_bot admin) is the canonical vault; the
+// "Blaze Cloud Vault" title from the Dec 6 hub build is accepted too so
+// either name verifies against the same single index.
+export const VAULT_CHANNEL_TITLES = ["Onion Core Storage", "Blaze Cloud Vault"];
 
 const toB64 = bytes => btoa(String.fromCharCode(...bytes));
 const fromB64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
@@ -132,7 +137,7 @@ export async function discoverTelegramChannel(env) {
   for (const update of Array.isArray(updates) ? updates : []) {
     for (const key of ["channel_post", "edited_channel_post"]) {
       const post = update?.[key];
-      if (post?.chat?.type === "channel" && post.chat.title === "Blaze Cloud Vault") {
+      if (post?.chat?.type === "channel" && VAULT_CHANNEL_TITLES.includes(post.chat.title)) {
         candidates.push({ post, updateId: Number(update.update_id || 0) });
       }
     }
@@ -148,7 +153,7 @@ export async function discoverTelegramChannel(env) {
       ? "Telegram returned channel posts, but none matched the expected channel title."
       : "Telegram returned no channel posts in the bot's pending update queue.";
     const seen = otherTitles.length ? " Channel titles received: " + otherTitles.slice(0, 5).join(", ") + "." : "";
-    throw new Error("Could not discover \"Blaze Cloud Vault\". " + detail + seen + " The bot token and existing webhook settings were left unchanged.");
+    throw new Error("Could not discover the vault channel (" + VAULT_CHANNEL_TITLES.join(" / ") + "). " + detail + seen + " The bot token and existing webhook settings were left unchanged.");
   }
 
   const chat = match.post.chat;
@@ -195,8 +200,8 @@ export async function verifyTelegramChannel(env, input) {
   const chatId = normalizeTelegramChatId(input);
   const chat = await telegramCall(token, "getChat", { chat_id: chatId });
   if (chat?.type !== "channel") throw new Error("That Telegram chat is not a channel.");
-  if (chat.title !== "Blaze Cloud Vault") {
-    throw new Error("The channel title returned by Telegram does not match the existing vault name.");
+  if (!VAULT_CHANNEL_TITLES.includes(chat.title)) {
+    throw new Error("The channel title returned by Telegram does not match a known vault name (" + VAULT_CHANNEL_TITLES.join(" / ") + ").");
   }
   const member = await telegramCall(token, "getChatMember", { chat_id: chat.id, user_id: bot.id });
   const isAdmin = member?.status === "administrator" || member?.status === "creator";
