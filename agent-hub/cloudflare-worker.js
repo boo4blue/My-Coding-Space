@@ -1467,7 +1467,7 @@ async function handle(request, env) {
     ]);
     const enabledJobs=jobs.filter(job=>job.enabled).length;
     const budget=getSchedulerBudget(jobs);
-    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,lastError:lastErrorRaw?JSON.parse(lastErrorRaw):null,timezone:"UTC",jobs:{total:jobs.length,enabled:enabledJobs,max:100},budget,note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
+    return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,lastError:lastErrorRaw?JSON.parse(lastErrorRaw):null,timezone:"UTC",jobs:{total:jobs.length,enabled:enabledJobs,max:25},budget,note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
   }
   if(request.method==="GET"&&url.pathname==="/auth/onion/start")return startOnionSignIn(request,env);
   if(request.method==="GET"&&url.pathname==="/auth/onion/callback")return handleOnionCallback(request,env);
