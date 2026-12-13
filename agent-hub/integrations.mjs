@@ -1,5 +1,5 @@
 const NOTION_VERSION = "2026-03-11";
-const INTEGRATIONS = new Set(["github", "notion"]);
+const INTEGRATIONS = new Set(["github", "notion", "forge3d"]);
 
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
 const fromB64 = value => Uint8Array.from(atob(value), char => char.charCodeAt(0));
@@ -17,6 +17,8 @@ async function readToken(env, id) {
   const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(item.iv) }, key, fromB64(item.data));
   return new TextDecoder().decode(plain);
 }
+
+export async function readIntegrationToken(env, id) { return readToken(env, id); }
 
 export async function saveIntegrationToken(env, id, token) {
   assertIntegration(id);
@@ -37,7 +39,8 @@ export async function deleteIntegrationToken(env, id) {
 export async function integrationStatus(env) {
   return {
     github: { configured: Boolean(await env.VAULT.get("integration:github")) },
-    notion: { configured: Boolean(await env.VAULT.get("integration:notion")) }
+    notion: { configured: Boolean(await env.VAULT.get("integration:notion")) },
+    forge3d: { configured: Boolean(await env.VAULT.get("integration:forge3d")) }
   };
 }
 
@@ -85,6 +88,16 @@ export async function testIntegration(env, id) {
   if (id === "github") {
     const user = await githubRequest(env, "/user");
     return { ok: true, integration: id, account: user.login || null, scopes: null };
+  }
+  if (id === "forge3d") {
+    const token = await readToken(env, "forge3d");
+    if (!token) throw new Error("Forge3D write token is not connected.");
+    const response = await fetch("https://api.github.com/repos/boo4blue/Forge3D", {
+      headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Free-AI-Agent-Hub" }
+    });
+    const repo = await apiJson(response, "Forge3D");
+    if (repo.full_name !== "boo4blue/Forge3D") throw new Error("The token did not resolve to the expected Forge3D repository.");
+    return { ok: true, integration: id, repository: repo.full_name, private: Boolean(repo.private), defaultBranch: repo.default_branch };
   }
   const user = await notionRequest(env, "/users/me");
   return {

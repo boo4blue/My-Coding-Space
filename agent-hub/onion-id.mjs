@@ -43,6 +43,26 @@ const ONION_ID_ORIGIN = "https://onion-id.blueblazer82.workers.dev";
 const ONION_APP_ID = "agenthub";
 const OWNER_USERNAME = "blaze";
 const OWNER_MEMBER_CODE = "OC-996KMQ";
+
+// Test-deployment overrides (e2e harness, 2026-12-13): ONLY honored
+// when HUB_TEST_MODE=1 is set in the Worker's vars, which production
+// never sets. Lets an identical copy of this code run as
+// free-ai-agent-hub-test with a diagnostic Onion ID account as its
+// configured owner, so the real sign-in flow can be tested end to
+// end without touching production's owner check.
+function testConfig(env) {
+  if (!env || env.HUB_TEST_MODE !== '1') return null;
+  return {
+    appId: env.HUB_ONION_APP_ID || ONION_APP_ID,
+    username: String(env.HUB_OWNER_USERNAME || OWNER_USERNAME).toLowerCase(),
+    memberCode: env.HUB_OWNER_MEMBER_CODE || OWNER_MEMBER_CODE,
+    requireOwnerFlag: env.HUB_OWNER_REQUIRE_FLAG !== '0',
+  };
+}
+function onionAppId(env) {
+  const t = testConfig(env);
+  return t ? t.appId : ONION_APP_ID;
+}
 const STATE_TTL_SECONDS = 600;
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const STATE_PREFIX = 'st1.';
@@ -51,12 +71,16 @@ const encode = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').
 const digest = async value => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export function isHubOwner(user) {
+export function isHubOwner(user, env = null) {
   if (!user || typeof user !== 'object') return false;
-  return user.is_owner === true
+  const t = testConfig(env);
+  const username = t ? t.username : OWNER_USERNAME;
+  const memberCode = t ? t.memberCode : OWNER_MEMBER_CODE;
+  const requireOwnerFlag = t ? t.requireOwnerFlag : true;
+  return (!requireOwnerFlag || user.is_owner === true)
     && typeof user.username === 'string'
-    && user.username.toLowerCase() === OWNER_USERNAME
-    && user.member_code === OWNER_MEMBER_CODE;
+    && user.username.toLowerCase() === username
+    && user.member_code === memberCode;
 }
 
 // Mint the same kind of hub session the one-time access link creates.
@@ -85,7 +109,7 @@ export async function startOnionSignIn(request, env) {
     await env.VAULT.put('app:onion_state:' + encode(await digest(state)), '1', { expirationTtl: STATE_TTL_SECONDS });
   } catch { /* signed state still verifies without KV */ }
   const target = new URL(ONION_ID_ORIGIN + '/authorize');
-  target.searchParams.set('app', ONION_APP_ID);
+  target.searchParams.set('app', onionAppId(env));
   target.searchParams.set('redirect', origin + '/auth/onion/callback');
   target.searchParams.set('state', state);
   return new Response(null, {
@@ -167,7 +191,7 @@ export async function handleOnionCallback(request, env, fetchImpl = null, opts =
       res = await oidFetch(ONION_ID_ORIGIN + '/api/token', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ app: ONION_APP_ID, code }),
+        body: JSON.stringify({ app: onionAppId(env), code }),
       });
     } catch { return null; }
     if (!res.ok) return null;
@@ -190,8 +214,8 @@ export async function handleOnionCallback(request, env, fetchImpl = null, opts =
     if (!res.ok) return null;
     return res.json().catch(() => null);
   }, sleep, [0, 1000, 2000, 3000, 4000]);
-  if (!user || (user.app_id || user.app) !== ONION_APP_ID) { await recordAttempt(env, 'userinfo', 'userinfo-or-app-mismatch'); return refuse('failed'); }
-  if (!isHubOwner(user)) { await recordAttempt(env, 'owner', 'not-owner'); return refuse('not-owner'); }
+  if (!user || (user.app_id || user.app) !== onionAppId(env)) { await recordAttempt(env, 'userinfo', 'userinfo-or-app-mismatch'); return refuse('failed'); }
+  if (!isHubOwner(user, env)) { await recordAttempt(env, 'owner', 'not-owner'); return refuse('not-owner'); }
 
   const session = await mintHubSession(env, 'onion-id', user);
   await recordAttempt(env, 'done', 'signed-in');
