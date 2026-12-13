@@ -14,6 +14,7 @@ import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel, getPro
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
 import { plainError, recordProviderTest, providerStatusList, recordActivity, listActivity } from "./status.mjs";
+import { verifyFreebuffRunnerToken, createFreebuffJob, listFreebuffJobs, getFreebuffJob, cancelFreebuffJob, claimNextFreebuffJob, completeFreebuffJob, failFreebuffJob, freebuffStatus } from "./freebuff-jobs.mjs";
 const WORKFLOW_DAILY_STEP_BUDGET = 2700;
 const KV_SAFE_DAILY_SCHEDULED_RUNS = 40;
 const analysisStorage = createAnalysisStorageAdapter({ getFileRecord: getTelegramFileRecord, downloadFile: downloadTelegramFile });
@@ -117,6 +118,37 @@ async function handleAnalysisRunnerRequest(request, env) {
   }
 }
 
+
+async function handleFreebuffRunnerRequest(request, env) {
+  const url = new URL(request.url);
+  const auth = request.headers.get("authorization") || "";
+  const match = auth.match(/^Bearer\s+(.+)$/i);
+  if (!match || !await verifyFreebuffRunnerToken(match[1], env)) {
+    return json({ error: "Runner authentication failed." }, 401);
+  }
+  try {
+    if (url.pathname === "/api/freebuff/runner/claim" && request.method === "POST") {
+      const job = await claimNextFreebuffJob(env);
+      if (job) await recordActivity(env, { kind: "freebuff", title: "Freebuff task started: " + job.title, detail: "Sandbox " + job.sandbox, ok: true });
+      return json({ job });
+    }
+    const route = url.pathname.match(/^\/api\/freebuff\/runner\/jobs\/([a-f0-9-]{36})\/(result|fail)$/i);
+    if (!route) return json({ error: "Not found." }, 404);
+    const [, id, action] = route;
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    const body = await readLimitedAnalysisJson(request, 32768);
+    if (action === "result") {
+      const job = await completeFreebuffJob(env, id, body?.result || {});
+      await recordActivity(env, { kind: "freebuff", title: "Freebuff task finished: " + job.title, detail: (job.result.files.length ? job.result.files.join(", ") : "No files changed") + (job.result.durationSeconds ? " · " + job.result.durationSeconds + "s" : ""), ok: true });
+      return json({ job });
+    }
+    const job = await failFreebuffJob(env, id, body?.error);
+    await recordActivity(env, { kind: "freebuff", title: "Freebuff task failed: " + job.title, detail: job.error || "", ok: false });
+    return json({ job });
+  } catch (error) {
+    return json({ error: String(error?.message || "Freebuff runner request failed.").slice(0, 300) }, error?.status || 400);
+  }
+}
 
 const headers = {
   "content-type": "text/html; charset=utf-8",
@@ -329,6 +361,18 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <div id="qaMsg" class="message" role="status"></div>
 </div>
 <div class="section">
+<div class="section-head"><h2>Freebuff coding lane</h2><span class="badge" id="fbBadge">Checking…</span></div>
+<div class="card">
+<div class="prov-head"><span class="dot" id="fbDot"></span><div class="grow"><h3>Freebuff</h3><div class="prov-meta" id="fbStatus" style="margin-top:2px">Checking lane…</div></div></div>
+<p class="muted small" style="line-height:1.5">Free coding agent running on your computer through its official app. Queue a task here; the local runner picks it up and works in a sandbox folder. Generic tasks only — Freebuff sees the prompt and code, so never send credentials, private projects, or personal data.</p>
+<label for="fbTitle">Task title</label><input id="fbTitle" maxlength="80" placeholder="e.g. CSV parser with tests">
+<label for="fbPrompt">Task for Freebuff</label><textarea id="fbPrompt" maxlength="4000" placeholder="Describe the generic coding task..."></textarea>
+<button id="fbQueue" class="bigbtn" style="margin-top:16px">Queue Freebuff task</button>
+<div id="fbMsg" class="message" role="status"></div>
+<div id="fbJobs" style="margin-top:8px"></div>
+</div>
+</div>
+<div class="section">
 <div class="section-head"><h2>Latest activity</h2><button class="ghost small" data-goto="more">See all</button></div>
 <div class="card" style="padding:8px 20px"><div class="feed" id="homeFeed"></div></div>
 </div>
@@ -539,7 +583,7 @@ document.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>goto(b.dataset
 /* rendering */
 function feedItem(ev){
   const item=document.createElement("div");item.className="feed-item";
-  const icons={"provider-test":"i-bolt","job-run":"i-clock","job":"i-clock","integration":"i-link","key":"i-key","agents":"i-bot","forge3d":"i-bot"};
+  const icons={"provider-test":"i-bolt","job-run":"i-clock","job":"i-clock","integration":"i-link","key":"i-key","agents":"i-bot","forge3d":"i-bot","freebuff":"i-bot"};
   const ic=document.createElement("div");ic.className="feed-ic "+(ev.ok?"good":"bad");
   ic.innerHTML='<svg><use href="#'+(icons[ev.kind]||"i-activity")+'"/></svg>';
   const body=document.createElement("div");body.className="feed-body";
@@ -725,7 +769,69 @@ function renderVault(){
   setInt("notion",ints.notion.configured,"Not connected");
   setInt("forge3d",ints.forge3d.configured,"Not connected");
 }
-function renderAll(){renderHome();renderProviders();renderJobs();renderVault();}
+
+function fbStateLabel(job){
+  if(job.status==="queued")return "Queued";
+  if(job.status==="running")return "Running";
+  if(job.status==="completed")return "Done";
+  if(job.status==="failed")return "Failed";
+  if(job.status==="expired")return "Expired";
+  if(job.status==="cancelled")return "Cancelled";
+  return job.status;
+}
+function renderFreebuff(){
+  if(!overview||!overview.freebuff)return;
+  const fb=overview.freebuff;
+  const active=fb.queued+fb.running;
+  $("fbDot").className="dot "+(fb.running?"slow":fb.queued?"untested":"working");
+  $("fbBadge").className="badge "+(fb.running?"slow":fb.queued?"untested":"working");
+  $("fbBadge").textContent=fb.running?"Running":fb.queued?fb.queued+" queued":"Lane ready";
+  $("fbStatus").textContent=(fb.runnerSeenAt?"Runner last seen "+relTime(fb.runnerSeenAt):"Runner has not checked in yet")+" · "+active+"/"+fb.queueCap+" active tasks"+(fb.lastJob?" · last: "+fb.lastJob.title+" ("+fbStateLabel(fb.lastJob).toLowerCase()+")":"");
+  const wrap=$("fbJobs");wrap.replaceChildren();
+  if(!fb.jobs||!fb.jobs.length){
+    const empty=document.createElement("div");empty.className="muted small";empty.style.marginTop="12px";
+    empty.textContent="No Freebuff tasks yet. Queue one above.";
+    wrap.append(empty);return;
+  }
+  for(const job of fb.jobs){
+    const item=document.createElement("div");item.style.borderTop="1px solid var(--border)";item.style.padding="12px 0";
+    const head=document.createElement("div");head.className="row";
+    const badge=document.createElement("span");
+    badge.className="badge "+(job.status==="completed"?"working":job.status==="failed"||job.status==="expired"?"failing":job.status==="running"?"slow":"untested");
+    badge.textContent=fbStateLabel(job);
+    const title=document.createElement("span");title.style.fontWeight="600";title.style.flex="1";title.textContent=job.title;
+    const when=document.createElement("span");when.className="muted small";when.textContent=relTime(job.finishedAt||job.createdAt);
+    head.append(badge,title,when);item.append(head);
+    const meta=document.createElement("div");meta.className="prov-meta";
+    meta.textContent="Sandbox "+job.sandbox+(job.result&&job.result.durationSeconds?" · "+job.result.durationSeconds+"s":"")+(job.result&&job.result.model?" · "+job.result.model:"");
+    item.append(meta);
+    if(job.status==="completed"&&job.result){
+      if(job.result.files&&job.result.files.length){const f=document.createElement("div");f.className="prov-meta";f.textContent="Files: "+job.result.files.join(", ");item.append(f);}
+      if(job.result.diff){const pre=document.createElement("pre");pre.textContent=job.result.diff;item.append(pre);}
+    }
+    if(job.error){const e=document.createElement("div");e.className="prov-error";e.textContent=job.error;item.append(e);}
+    if(job.status==="queued"){
+      const cancel=document.createElement("button");cancel.className="ghost small";cancel.style.marginTop="8px";cancel.textContent="Cancel task";
+      cancel.onclick=async()=>{try{await api("/api/freebuff/jobs/"+job.id,{method:"DELETE"});toast("Task cancelled.");await loadOverview();}catch(e){toast(e.message);}};
+      item.append(cancel);
+    }
+    wrap.append(item);
+  }
+}
+$("fbQueue").onclick=async()=>{
+  const title=$("fbTitle").value.trim(),prompt=$("fbPrompt").value.trim();
+  if(!title||!prompt){$("fbMsg").textContent="Give the task a title and a description first.";return;}
+  const b=$("fbQueue");b.disabled=true;b.innerHTML='<span class="spin"></span> Queueing…';
+  try{
+    await api("/api/freebuff/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,prompt})});
+    $("fbTitle").value="";$("fbPrompt").value="";
+    $("fbMsg").textContent="Queued. The local runner picks it up when it next checks in.";
+    toast("Freebuff task queued.");
+    await loadOverview();
+  }catch(e){$("fbMsg").textContent=e.message;}
+  b.disabled=false;b.textContent="Queue Freebuff task";
+};
+function renderAll(){renderHome();renderProviders();renderJobs();renderVault();renderFreebuff();}
 async function loadOverview(){
   overview=await api("/api/overview");
   renderAll();
@@ -1021,8 +1127,9 @@ async function callProvider(env, id, messages, options={}) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.5"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.6"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
+  if(url.pathname.startsWith("/api/freebuff/runner/"))return handleFreebuffRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const [lastTick,lastErrorRaw,jobs]=await Promise.all([
       env.VAULT.get("system:cron:last_tick"),
@@ -1111,6 +1218,31 @@ async function handle(request, env) {
     }
     return json({error:"Method not allowed."},405);
   }
+  if(url.pathname==="/api/freebuff/jobs"&&request.method==="GET"){
+    return json({jobs:await listFreebuffJobs(env,20),status:await freebuffStatus(env)});
+  }
+  if(url.pathname==="/api/freebuff/jobs"&&request.method==="POST"){
+    const len=Number(request.headers.get("content-length")||0);if(len>16384)return json({error:"Request too large."},413);
+    const body=await request.json().catch(()=>null);
+    try{
+      const job=await createFreebuffJob(env,body||{});
+      await recordActivity(env,{kind:"freebuff",title:"Freebuff task queued: "+job.title,detail:"Sandbox "+job.sandbox+" · generic tasks only",ok:true});
+      return json({job},201);
+    }catch(error){return json({error:error?.message||"Could not queue Freebuff task."},error?.status||400);}
+  }
+  const freebuffJobMatch=url.pathname.match(/^\/api\/freebuff\/jobs\/([a-f0-9-]{36})$/i);
+  if(freebuffJobMatch){
+    const id=freebuffJobMatch[1];
+    if(request.method==="GET"){
+      const job=await getFreebuffJob(env,id);
+      return job?json({job}):json({error:"Freebuff task not found."},404);
+    }
+    if(request.method==="DELETE"){
+      try{return json({job:await cancelFreebuffJob(env,id)});}
+      catch(error){return json({error:error?.message||"Could not cancel task."},error?.status||400);}
+    }
+    return json({error:"Method not allowed."},405);
+  }
   if(request.method==="GET"&&url.pathname==="/api/integrations")return json(await integrationStatus(env));
   if(request.method==="POST"&&url.pathname==="/api/integrations"){
     const body=await request.json().catch(()=>null);
@@ -1186,13 +1318,13 @@ async function handle(request, env) {
     return json({providers,agents:["Coordinator","Researcher","Coder","Reviewer","Verifier"],routing:["explicit","auto-fallback"]});
   }
   if(request.method==="GET"&&url.pathname==="/api/overview"){
-    const [providers,jobs,integrations,telegram,lastTickRaw]=await Promise.all([
-      providerStatusList(env,PROVIDERS),getCronJobs(env),integrationStatus(env),telegramStatus(env),env.VAULT.get("system:cron:last_tick")
+    const [providers,jobs,integrations,telegram,lastTickRaw,freebuff]=await Promise.all([
+      providerStatusList(env,PROVIDERS),getCronJobs(env),integrationStatus(env),telegramStatus(env),env.VAULT.get("system:cron:last_tick"),freebuffStatus(env)
     ]);
     const jobViews=jobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date())?.toISOString()||null:null}));
     jobViews.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     const activity=await listActivity(env,jobs,12);
-    return json({version:"1.9.5",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,activity,scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
+    return json({version:"1.9.6",providers,jobs:jobViews,budget:getSchedulerBudget(jobs),integrations,telegram,freebuff,activity,scheduler:{lastTick:lastTickRaw?JSON.parse(lastTickRaw):null}});
   }
   if(request.method==="GET"&&url.pathname==="/api/activity"){
     const jobs=await getCronJobs(env);
@@ -1445,7 +1577,7 @@ async function runDueCronJobs(controller,env,ctx,previousScheduledTime){
   }
 }
 async function recordCronTick(controller,env){
-  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.9.5"};
+  const tick={cron:String(controller.cron||""),scheduledTime:Number(controller.scheduledTime||Date.now()),executedAt:Date.now(),version:"1.9.6"};
   if(new Date(tick.scheduledTime).getUTCMinutes()%10!==0)return;
   await env.VAULT.put("system:cron:last_tick",JSON.stringify(tick),{expirationTtl:604800});
   const lastError=await env.VAULT.get("system:cron:last_error");
