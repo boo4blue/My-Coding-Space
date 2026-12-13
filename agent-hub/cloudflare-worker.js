@@ -8,7 +8,8 @@ import { telegramSetupHtml, handleTelegramRequest, telegramStatus, listTelegramF
 import { verifyGitHubRunnerToken } from "./analysis-runner.mjs";
 import { createAnalysisJob, getAnalysisJob, claimNextAnalysisJob, getAnalysisJobForRunner, completeAnalysisJob, failAnalysisJob } from "./analysis-jobs.mjs";
 import { createAnalysisStorageAdapter } from "./analysis-storage.mjs";
-import { authorizeToken, rotateAccessToken, redeemOneTimeLink } from "./auth.mjs";
+import { authorizeToken, rotateAccessToken, redeemOneTimeLink, deleteSession } from "./auth.mjs";
+import { startOnionSignIn, handleOnionCallback } from "./onion-id.mjs";
 import { PROVIDERS, getProvider, getCredentialProviders, getDefaultModel } from "./provider-registry.mjs";
 import { getProviderOrder, runWithFallback } from "./provider-routing.mjs";
 import { parseCron, cronMatches, cronNext, estimateWorkflowStepsPerDay } from "./cron-utils.mjs";
@@ -258,6 +259,10 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 .hero h1{font-size:28px;margin:0 0 8px;letter-spacing:-.03em}
 .hero p{color:var(--muted);line-height:1.55;margin:0}
 .bigbtn{width:100%;min-height:56px;font-size:16px;border-radius:16px}
+.onionbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%}
+.onionbtn svg{width:22px;height:22px;stroke:currentColor;flex-shrink:0}
+.ordiv{display:flex;align-items:center;gap:12px;margin:20px 0 4px;color:var(--muted);font-size:13px}
+.ordiv::before,.ordiv::after{content:"";flex:1;height:1px;background:var(--border)}
 .spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;vertical-align:-3px;animation:rot .7s linear infinite}
 @keyframes rot{to{transform:rotate(360deg)}}
 </style></head><body>
@@ -278,6 +283,7 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></symbol>
 <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8L20 3M16.5 6.5l3 3"/></symbol>
 <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="5" y="9" width="14" height="10" rx="3"/><path d="M12 9V5M12 5h.01"/><circle cx="9.5" cy="14" r=".6" fill="currentColor"/><circle cx="14.5" cy="14" r=".6" fill="currentColor"/></symbol>
+<symbol id="i-onion" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.6 1.8 1.8 3 3.4 4.2C17.6 8.8 19 10.6 19 13.4A7 7 0 0 1 5 13.4c0-2.8 1.4-4.6 3.6-6.2C10.2 6 11.4 4.8 12 3z"/><path d="M12 8.5c1.9 1.5 3.2 2.9 3.2 4.9a3.2 3.2 0 0 1-6.4 0c0-2 1.3-3.4 3.2-4.9z"/></symbol>
 <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></symbol>
 </defs></svg>
 <main>
@@ -290,9 +296,12 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 
 <section id="login" class="unlock-wrap">
 <div class="hero"><div class="logo"><svg><use href="#i-hub"/></svg></div>
-<h1>Welcome back</h1><p>Unlock your private workspace. Your token stays in this browser, and every key inside is encrypted on the server.</p></div>
+<h1>Welcome back</h1><p>Unlock your private workspace with your Onion ID, or with your workspace token. Every key inside is encrypted on the server.</p></div>
 <div class="card" style="margin-top:24px">
-<label for="token" style="margin-top:0">Workspace access token</label>
+<a href="/auth/onion/start" style="text-decoration:none"><button id="onionSignIn" class="bigbtn onionbtn" type="button"><svg aria-hidden="true"><use href="#i-onion"/></svg>Sign in with Onion ID</button></a>
+<p style="color:var(--muted);font-size:13px;line-height:1.5;margin:12px 0 0;text-align:center">No token needed — your Onion ID account unlocks this workspace.</p>
+<div class="ordiv">or use your workspace token</div>
+<label for="token">Workspace access token</label>
 <input class="secret-input" id="token" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste your token">
 <div class="row" style="margin-top:12px">
 <button id="pasteToken" class="secondary" style="flex:1">Paste token</button>
@@ -460,6 +469,7 @@ details.card[open] summary .chev{transform:rotate(180deg)}
 <script>
 const $=id=>document.getElementById(id);
 const providerCatalog=${JSON.stringify(PROVIDERS)};
+const onionFlag=new URLSearchParams(location.search).get("onion");if(onionFlag){history.replaceState(null,"",location.pathname);setTimeout(()=>{const m=document.getElementById("loginMsg");if(m)m.textContent=onionFlag==="not-owner"?"That Onion ID account is not the owner of this workspace, so it cannot unlock it. Sign in with the owner account, or use the workspace token.":"Onion ID sign-in did not finish. Try again, or use the workspace token below.";},0);}
 const recoveryMatch=location.hash.match(/^#access=([A-Za-z0-9_-]+)$/);if(recoveryMatch){localStorage.setItem("agent_hub_token",recoveryMatch[1]);history.replaceState(null,"",location.pathname+location.search);}
 let token=localStorage.getItem("agent_hub_token")||"";
 let connectorToken="";
@@ -819,6 +829,7 @@ function showApp(){
   goto(currentView);
 }
 function lock(){
+  const oldToken=token;if(oldToken){fetch("/api/logout",{method:"POST",headers:{authorization:"Bearer "+oldToken}}).catch(()=>{});}
   token="";localStorage.removeItem("agent_hub_token");
   $("app").classList.add("hidden");$("bottomNav").classList.add("hidden");$("refreshBtn").classList.add("hidden");
   $("login").classList.remove("hidden");$("token").value="";
@@ -999,7 +1010,7 @@ async function callProvider(env, id, messages) {
 }
 async function handle(request, env) {
   const url=new URL(request.url);
-  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.8.0"});
+  if(request.method==="GET"&&url.pathname==="/api/health")return json({ok:true,service:"Private AI Agent Hub",version:"1.9.0"});
   if(url.pathname.startsWith("/api/analysis/runner/"))return handleAnalysisRunnerRequest(request,env);
   if(request.method==="GET"&&url.pathname==="/api/cron/status"){
     const [lastTick,lastErrorRaw,jobs]=await Promise.all([
@@ -1011,6 +1022,8 @@ async function handle(request, env) {
     const budget=getSchedulerBudget(jobs);
     return json({enabled:true,lastTick:lastTick?JSON.parse(lastTick):null,lastError:lastErrorRaw?JSON.parse(lastErrorRaw):null,timezone:"UTC",jobs:{total:jobs.length,enabled:enabledJobs,max:100},budget,note:"Cloudflare Cron Triggers use UTC. Jobs perform AI inference and, only when enabled per job, up to four allowlisted read-only GitHub/Notion API calls. They cannot perform external writes or use interactive browser sessions."});
   }
+  if(request.method==="GET"&&url.pathname==="/auth/onion/start")return startOnionSignIn(request,env);
+  if(request.method==="GET"&&url.pathname==="/auth/onion/callback")return handleOnionCallback(request,env);
   if(request.method==="GET"&&url.pathname==="/access"){
     const code=url.searchParams.get("code")||"";const next=url.searchParams.get("next")==="/telegram-setup"?"/telegram-setup":"/";
     const session=await redeemOneTimeLink(code,env);
@@ -1023,6 +1036,7 @@ async function handle(request, env) {
   if(!env.APP_ACCESS_TOKEN && !await env.VAULT.get("app:access_token_hash"))return json({error:"Workspace access is not configured."},503);
   const supplied=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   if(!supplied||!await authorizeToken(supplied,env))return json({error:"Unauthorized."},401);
+  if(url.pathname==="/api/logout"&&request.method==="POST"){await deleteSession(supplied,env);return json({ok:true});}
   if(url.pathname==="/api/cron/jobs"&&request.method==="GET"){
     const storedJobs=await getCronJobs(env);
     const jobs=storedJobs.map(job=>({...job,nextRunAt:job.enabled?cronNext(job.cron,new Date() )?.toISOString()||null:null}));

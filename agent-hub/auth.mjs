@@ -31,3 +31,13 @@ export async function rotateAccessToken(nextToken, currentToken, env) {
   await env.VAULT.put('app:access_token_hash', encode(await digest(nextToken)));
   return { rotated: true };
 }
+// Logout for session credentials (Onion ID sign-in and one-time links):
+// deletes only the app:session record for the supplied token. The
+// workspace access token itself is never touched here.
+export async function deleteSession(supplied, env) {
+  if (typeof supplied !== 'string' || !supplied) return false;
+  const sessionKey = 'app:session:' + encode(await digest(supplied));
+  if (!await env.VAULT.get(sessionKey)) return false;
+  await env.VAULT.delete(sessionKey);
+  return true;
+}
