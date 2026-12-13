@@ -14,11 +14,20 @@ A Minecraft Bedrock add-on for phones and tablets. Spend XP levels to spin three
 4. Load the world.
 
 ## Open the machine, three ways
-1. **Slot Ticket** (custom item). Hold it and tap Use. You get one on your first join.
+1. **Slot Ticket** (custom item). Hold it and tap Use. You get one when you join.
 2. **Chat**: type `.slot` (or `!slot`). Works on a phone keyboard in under a second, and works even if the custom item fails to load.
 3. **Command**: `/scriptevent slot:open`.
 
-If the ticket picture or the item does not show up on your device, use way 2. Nothing else changes.
+## What happens when you join
+- The **Slot Ticket** goes in your first hotbar slot. If that slot holds something, it goes in the next empty slot.
+- A title says **Tap and hold it, then tap Use**.
+- One chat line says how many items the pool holds.
+
+## If nothing happens
+1. Check both packs are turned on in that world: **Slot Machine** in Behaviour Packs, **Slot Machine Resources** in Resource Packs.
+2. Join the world. A green line starts with `Slot Machine is on.` That line proves the scripts run.
+3. No green line? Turn on the error reader: **Settings > Creator > Content Log GUI**. Join again. The game then shows the reason on screen.
+4. The usual reasons: the packs are off in that world, the game is older than 1.21.90, or another add-on uses a script module version that clashes.
 
 ## Spin
 - Tap **SPIN**. It costs 3 XP levels.

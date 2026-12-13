@@ -43,16 +43,19 @@ function playerIsValid(player) {
 // nothing to wait for. The names come from the game itself.
 const pool = [];
 let poolReady = false;
+let poolFromGame = false;
 
 function itemNames() {
   try {
     const all = ItemTypes?.getAll();
     if (Array.isArray(all) && all.length) {
+      poolFromGame = true;
       return all.map((type) => type.id).filter((id) => typeof id === 'string' && id.includes(':'));
     }
   } catch (e) {
     // Falls through to the short list.
   }
+  poolFromGame = false;
   return FALLBACK_ITEMS;
 }
 
@@ -296,26 +299,70 @@ world.beforeEvents.chatSend.subscribe((event) => {
   system.run(() => openMenu(player));
 });
 
-// A ticket on the first join, and a short note about the other two ways in.
+/** Puts the ticket in the first hotbar slot, or the next empty slot. */
+function giveTicket(player) {
+  const container = player.getComponent('minecraft:inventory')?.container;
+  if (!container) return false;
+  for (let i = 0; i < container.size; i += 1) {
+    if (container.getItem(i)?.typeId === TOKEN) return true;
+  }
+  const stack = new ItemStack(TOKEN, 1);
+  if (!container.getItem(0)) {
+    container.setItem(0, stack);
+    return true;
+  }
+  for (let i = 1; i < container.size; i += 1) {
+    if (!container.getItem(i)) {
+      container.setItem(i, stack);
+      return true;
+    }
+  }
+  container.addItem(stack);
+  return true;
+}
+
+// Every join: the ticket in the first hotbar slot, and a title that says what to do.
 world.afterEvents.playerSpawn.subscribe((event) => {
-  if (!event.initialSpawn) return;
   const player = event.player;
   system.runTimeout(() => {
     try {
-      const container = player.getComponent('minecraft:inventory')?.container;
-      if (container) container.addItem(new ItemStack(TOKEN, 1));
-      player.sendMessage('§6Use the §lSlot Ticket§r§6, or type §l.slot§r§6 in chat, to open the slot machine.');
+      if (!playerIsValid(player)) return;
+      if (!giveTicket(player)) {
+        player.sendMessage('§cCould not give the Slot Ticket. Type .slot in chat to open the machine.');
+        return;
+      }
+      player.onScreenDisplay.setTitle('§6§lSLOT TICKET', {
+        subtitle: '§fTap and hold it, then tap Use',
+        fadeInDuration: 10,
+        stayDuration: 80,
+        fadeOutDuration: 10,
+      });
+      player.sendMessage('§6Slot Ticket is in hotbar slot 1. §7Tap and hold it, then tap Use. Or type .slot in chat.');
     } catch (e) {
-      // Player left, or the item is missing in this version: the chat way still works.
+      try {
+        player.sendMessage('§cThe Slot Ticket did not arrive. Type .slot in chat to open the machine.');
+      } catch (ignored) {
+        // Player is gone.
+      }
     }
   }, 40);
 });
 
+// This line proves the scripts started. No line means they did not start.
 system.runTimeout(() => {
   try {
-    world.sendMessage('§6Slot Machine ready. §7Use a Slot Ticket, or type .slot in chat.');
+    const count = getPool().length;
+    if (poolFromGame) {
+      world.sendMessage(`§aSlot Machine is on. ${count} items from the game.`);
+    } else {
+      world.sendMessage(`§eSlot Machine is on, but the game gave no item list. Using ${count} common items.`);
+    }
   } catch (e) {
-    // Nothing to do.
+    try {
+      world.sendMessage('§cSlot Machine could not start. Read the reason in Settings > Creator > Content Log.');
+    } catch (ignored) {
+      // Nothing to do.
+    }
   }
 }, 60);
 
