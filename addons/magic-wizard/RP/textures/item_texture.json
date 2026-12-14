@@ -8,6 +8,12 @@
     "chalk_flame": { "textures": "textures/items/chalk_flame" },
     "chalk_frost": { "textures": "textures/items/chalk_frost" },
     "chalk_heal": { "textures": "textures/items/chalk_heal" },
-    "chalk_moon": { "textures": "textures/items/chalk_moon" }
+    "chalk_moon": { "textures": "textures/items/chalk_moon" },
+    "chalk_wind": { "textures": "textures/items/chalk_wind" },
+    "chalk_gravity": { "textures": "textures/items/chalk_gravity" },
+    "chalk_gate": { "textures": "textures/items/chalk_gate" },
+    "chalk_spirit": { "textures": "textures/items/chalk_spirit" },
+    "chalk_storm": { "textures": "textures/items/chalk_storm" },
+    "chalk_void": { "textures": "textures/items/chalk_void" }
   }
 }
