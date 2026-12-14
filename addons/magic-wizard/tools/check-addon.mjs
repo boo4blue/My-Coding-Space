@@ -70,7 +70,7 @@ const scriptModule = bpsManifest.modules.find((m) => m.type === "script");
 ok(scriptModule && scriptModule.entry === "scripts/main.js", "script module entry is wrong");
 ok(fs.existsSync(path.join(BPS, "scripts/main.js")), "BP_script/scripts/main.js is missing");
 const scriptDep = bpsManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
-ok(scriptDep?.version === "1.13.0", "wrong @minecraft/server version");
+ok(scriptDep?.version === "2.0.0", "wrong @minecraft/server version");
 ok(bpManifest.header.min_engine_version.join(".") === "1.21.0", "BP min_engine_version should be 1.21.0");
 
 // 3. geometry: identifiers, UV bounds, texture size match
@@ -229,7 +229,7 @@ for (const [file, data] of items) {
     ok(w === 16 && h === 16, `${file}: icon is ${w}x${h}, expected 16x16`);
   }
   ok(Boolean(components["minecraft:display_name"]?.value), `${file}: no display name`);
-  ok(data.format_version === "1.20.50", `${file}: item format_version must be the old, tested version`);
+  ok(data.format_version === "1.26.70", `${file}: item format_version must match the 26.x game`);
   // the game drops the whole item if a component is unknown, so keep to the safe set
   const allowed = new Set([
     "minecraft:icon",
