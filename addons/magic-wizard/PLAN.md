@@ -2,7 +2,7 @@
 
 This is the live plan. It shows what is built, and what comes next.
 
-## Where the add-on is now (FIX 1.11.0)
+## Where the add-on is now (FIX 1.12.0)
 
 - Ten chalk runes: `F` flame, `I` ice, `M` mending, `O` moon, `W` wind, `G` weight, `P` gate, `S` spirit, `L` storm, `V` void.
 - A circle has one centre, 1 to 9 rings, and one of 5 shapes. Ring order is the program.
@@ -12,6 +12,7 @@ This is the live plan. It shows what is built, and what comes next.
 - Four spells, a wand, a mana bar, a rabbit, a kit, ten chalks and the Word Quill.
 - EMC: every item has a value, kept in a world scoreboard. Shapes, spells and the `emc` price word spend it.
 - Sigils: a `#name` that spells, circles, marks and the star shape can ask for.
+- Body words: `calm`, `follow` and `guard` in a nether circle.
 
 ## The word system as built
 
@@ -26,7 +27,8 @@ A circle is a **sentence**. Its rings are its **words**.
 | Target | and, not | players too; invert wind and weight |
 | Strength | weak, strong, mighty | 0.5, 2, 3 times the power |
 | Size | tiny, small, large, huge | 0.6, 0.8, 1.5, 2 times the width of the circle |
-| Material | chalk, ash, salt, ink, bone | power, life, and who it may touch |
+| Material | chalk, ash, salt, ink, bone, nether | power, life, and who it may touch |
+| Body | calm, follow, guard | what a ring does to a mob; nether only |
 | Price | mana, blood, item, soul, emc | what the ring pays each second |
 | Shape | circle, square, hexagon, octagon, star | first word, or `magic:shape` |
 
@@ -45,11 +47,18 @@ Strength and price multiply, and the power stops at 6.
 - A mark can carry the name of the circle that left it. A pair with a name only reacts for the player who holds that name. A pair with no name reacts as before.
 - `magic:marks` shows the name beside each mark.
 
+## Body and nether words (FIX 1.12.0)
+
+- `calm`: the mob stops fighting, loses its bad effects and mends for three seconds.
+- `follow`: the mob walks after the player who drew the circle, for one minute, at 2.5 blocks a second while it is 3 to 32 blocks away.
+- `guard`: the mob turns on the nearest monster and gets strength and speed.
+- `nether` material: power 1.5, half life, and takes 1 blaze powder when the circle is drawn. The body words only work in a nether circle.
+- `/scriptevent magic:bodies` lists the three words.
+
 ## What comes next
 
-### Phase: body and nether (1.12.0)
-- Words to control a mob, calm it, make it follow, make it fight for you, and the nether summons.
-- These need the nether material word, so they cost blaze powder.
+### Phase: the nether summons (1.12.1)
+- A nether circle that summons a nether mob, and the words to send it home.
 
 ### Phase: potions (1.13.0)
 - Potion words: speed, strength, slow falling, night vision, fire resistance, water breathing, poison, wither, weakness.
