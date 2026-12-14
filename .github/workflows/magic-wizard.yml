@@ -57,75 +57,65 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -E 'manifest.json'
-          unzip -p magic-wizard.mcaddon BP/items/magic_wand.json
-          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'ORBIT_MOTES|runInterval' | head -4
-          unzip -p magic-wizard.mcaddon BP/manifest.json | grep -E '"name"|"type"'
+          unzip -l magic-wizard.mcaddon | grep -E 'particles/magic_orbit'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'ORBIT_MOTES|COLOURS|RUNE_MOTES' | head -5
+          unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep '"name"'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.6.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.7.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.0.6
+          ### Magic wizard models - FIX 1.0.7
 
-          **Download:** `magic-wizard-FIX-1.0.6.mcaddon`
+          **Download:** `magic-wizard-FIX-1.0.7.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          This file holds three packs. In Minecraft their names end with **FIX 1.0.6**:
+          This file holds three packs. In Minecraft their names end with **FIX 1.0.7**:
 
           | Pack | Type | Name in Minecraft |
           |---|---|---|
-          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.6 |
-          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.6 |
-          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.6 |
+          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.7 |
+          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.7 |
+          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.7 |
 
           ### Install
 
           1. Tap the file and choose Minecraft.
           2. Open your world and turn on **Cheats**.
           3. Remove every older pack whose name starts with Arcane Wizard.
-          4. Add **Arcane Wizard Items FIX 1.0.6** and **Arcane Wizard Magic FIX 1.0.6** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.6** under Resource Packs.
-          5. Enter the world and run `/give @s magic:wand`.
+          4. Add **Arcane Wizard Items FIX 1.0.7** and **Arcane Wizard Magic FIX 1.0.7** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.7** under Resource Packs.
+          5. Enter the world, hold `magic:wand` and look at the middle of the screen.
 
-          ### HUD: Arcane Orbit (design 1)
+          ### What looks new in 1.0.7
 
-          Hold the wand and a ring of small glowing motes floats in front of your eyes, around the crosshair. The ring turns slowly. The bright part is the mana you have left. The faint part is the mana you spent.
+          The ring is now three layers, and it is full of colour:
 
-          The mana number and the three spell pips sit just above the hotbar:
+          - **Rose, magenta, violet, blue, cyan and mint motes** run around the ring, so it looks like a rainbow that turns.
+          - **A faint rune halo** turns the other way behind the ring, a little wider and dimmer.
+          - **Small gold stars** spin fast around the ring while the mana is full.
+          - **The ring breathes**: every mote moves in and out a little as it turns.
+          - **Low mana turns the ring red.** Above 66 the bar is cyan, above 33 it is violet, below that it is red.
 
-          `MANA 62/100   * * o`
+          The bar above the hotbar now shows ten marks:
 
-          - Mana goes down by 22 with each cast. It goes up by 1 every half second.
+          `MANA 62/100  ||||||----`
+
+          ### Controls
+
+          - Use the wand to cast. Each cast costs 22 mana and spends it from the ring.
+          - Mana grows by 1 every half second.
           - `/scriptevent magic:mana` fills the mana to 100.
-          - The ring shows only while the wand is in your hand.
+          - `/give @s magic:wand`, or `/function magic_kit` for all three items.
+          - `/function magic_rabbit` or `/summon magic:magic_rabbit` gives the rabbit.
 
-          Bedrock does not let a pack draw its own HUD, so the ring is not a picture on the screen. It is a circle of small particles in the world, placed in front of the player. It follows your view and needs no risky file overrides.
+          ### Notes
 
-          ### Earlier fixes
+          Bedrock does not let a pack draw its own HUD, so the ring is a circle of particles in the world, placed in front of the player. It follows your view. Because it is in the world, a wall can cut it off when you stand very close to it.
 
-          - 1.0.5: the wand model follows your hand. It has a bone binding and two hold animations.
-          - 1.0.4: the item files use the 26.x item format and the single word icon form, so the items load.
-
-          ### Get the items
-
-          - `/give @s magic:wand`, `/give @s magic:hat`, `/give @s magic:gloves`
-          - `/function magic_kit` gives all three
-          - `/function magic_rabbit` or `/summon magic:magic_rabbit` gives the rabbit
-          - Creative inventory, Equipment tab
-
-          ### What is inside
-
-          | Model | Boxes | Texture |
-          |---|---|---|
-          | Arcane wand | 209 | 128x128 |
-          | Wizard hat | 515 | 256x256 |
-          | Magic gloves | 230 | 128x128 |
-          | Magic rabbit | 180 | 256x256 |
-
-          Use the wand to cast a spark burst, a rune ring and a short speed boost. The hat goes in the helmet slot. The gloves go in the chest slot and hide the chestplate layer, because Bedrock has no hand armour slot.
+          The hat uses the helmet slot. The gloves use the chest slot and hide the chestplate layer, because Bedrock has no hand armour slot.
           NOTES
           echo "notes written"
 
@@ -141,7 +131,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.0.6" \
+              --title "Magic wizard models FIX 1.0.7" \
               --notes-file release-notes.md
           fi
 
@@ -149,5 +139,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.6.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.7.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"

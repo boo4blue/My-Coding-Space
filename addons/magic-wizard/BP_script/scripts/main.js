@@ -3,9 +3,23 @@ import { system, world, ItemStack } from "@minecraft/server";
 const KIT = ["magic:wand", "magic:hat", "magic:gloves"];
 const MANA_MAX = 100;
 const CAST_COST = 22;
-const ORBIT_MOTES = 18;
-const ORBIT_RADIUS = 0.34;
+const ORBIT_MOTES = 22;
+const RUNE_MOTES = 10;
+const SPARK_MOTES = 8;
+const ORBIT_RADIUS = 0.36;
+const RUNE_RADIUS = 0.5;
 const ORBIT_DISTANCE = 1.15;
+
+// Bright motes run from rose to mint around the ring.
+const COLOURS = [
+  "magic:orbit_rose",
+  "magic:orbit_magenta",
+  "magic:orbit_violet",
+  "magic:orbit_blue",
+  "magic:orbit_cyan",
+  "magic:orbit_mint",
+];
+
 const lastCast = new Map();
 const stats = new Map();
 
@@ -37,47 +51,77 @@ function heldItem(player) {
 
 function showManaBar(player, s) {
   const mana = Math.round(s.mana);
-  const pips = mana > 66 ? "* * *" : mana > 33 ? "* * o" : "* o o";
-  player.onScreenDisplay.setActionBar(`§bMANA §f${mana}§8/${MANA_MAX}   §d${pips}`);
+  const marks = Math.max(0, Math.min(10, Math.round(mana / 10)));
+  const colour = mana > 66 ? "§b" : mana > 33 ? "§d" : "§c";
+  const bar = colour + "|".repeat(marks) + "§8" + "|".repeat(10 - marks);
+  player.onScreenDisplay.setActionBar(`§dMANA §f${mana}§8/${MANA_MAX}  ${bar}`);
 }
 
-// The orbit HUD: small motes in front of the eyes, in a ring around the
-// crosshair. Filled motes show the mana that is left.
-function drawOrbit(player, s, tick) {
-  const direction = player.getViewDirection();
-  // right = up x direction
-  let rx = direction.z;
-  let rz = -direction.x;
+// Frame for the ring: right and up in the plane that faces the player.
+function frame(player) {
+  const d = player.getViewDirection();
+  let rx = d.z;
+  let rz = -d.x;
   const rl = Math.hypot(rx, rz) || 1;
   rx /= rl;
   rz /= rl;
-  // up = direction x right
-  const ux = direction.y * rz;
-  const uy = direction.z * rx - direction.x * rz;
-  const uz = -direction.y * rx;
+  const ux = d.y * rz;
+  const uy = d.z * rx - d.x * rz;
+  const uz = -d.y * rx;
   const ul = Math.hypot(ux, uy, uz) || 1;
-
   const head = player.getHeadLocation();
-  const bx = head.x + direction.x * ORBIT_DISTANCE;
-  const by = head.y + direction.y * ORBIT_DISTANCE;
-  const bz = head.z + direction.z * ORBIT_DISTANCE;
+  return {
+    right: [rx, 0, rz],
+    up: [ux / ul, uy / ul, uz / ul],
+    base: [
+      head.x + d.x * ORBIT_DISTANCE,
+      head.y + d.y * ORBIT_DISTANCE,
+      head.z + d.z * ORBIT_DISTANCE,
+    ],
+  };
+}
 
-  const filled = Math.round((s.mana / MANA_MAX) * ORBIT_MOTES);
-  const spin = tick * 0.05;
-
-  for (let i = 0; i < ORBIT_MOTES; i++) {
-    const a = spin + (i / ORBIT_MOTES) * Math.PI * 2 - Math.PI / 2;
-    const ca = Math.cos(a) * ORBIT_RADIUS;
-    const sa = Math.sin(a) * ORBIT_RADIUS;
+function drawRing(player, f, { count, radius, spin, id, size = 0 }) {
+  for (let i = 0; i < count; i++) {
+    const r = radius + (size ? Math.sin(spin * 3 + i) * size : 0);
+    const a = spin + (i / count) * Math.PI * 2 - Math.PI / 2;
+    const ca = Math.cos(a) * r;
+    const sa = Math.sin(a) * r;
     const location = {
-      x: bx + rx * ca + (ux / ul) * sa,
-      y: by + (uy / ul) * sa,
-      z: bz + rz * ca + (uz / ul) * sa,
+      x: f.base[0] + f.right[0] * ca + f.up[0] * sa,
+      y: f.base[1] + f.right[1] * ca + f.up[1] * sa,
+      z: f.base[2] + f.right[2] * ca + f.up[2] * sa,
     };
-    const id = i < filled ? "magic:orbit_mote" : "magic:orbit_dim";
-    safe("orbit " + id, () => {
-      player.dimension.spawnParticle(id, location);
+    const effect = typeof id === "function" ? id(i) : id;
+    safe("orbit " + effect, () => {
+      player.dimension.spawnParticle(effect, location);
     });
+  }
+}
+
+// The orbit HUD: coloured motes in front of the eyes, a slow rune ring behind
+// them and small sparks when the mana is full.
+function drawOrbit(player, s, tick) {
+  const f = frame(player);
+  const spin = tick * 0.05;
+  const filled = Math.round((s.mana / MANA_MAX) * ORBIT_MOTES);
+  const empty = s.mana < 30 ? "magic:orbit_dark" : "magic:orbit_dim";
+
+  // faint rune ring, turning the other way
+  drawRing(player, f, { count: RUNE_MOTES, radius: RUNE_RADIUS, spin: -spin * 0.6, id: "magic:orbit_rune" });
+
+  // main ring, with a colour for each step
+  drawRing(player, f, {
+    count: ORBIT_MOTES,
+    radius: ORBIT_RADIUS,
+    spin,
+    size: 0.012,
+    id: (i) => (i < filled ? COLOURS[Math.floor((i / ORBIT_MOTES) * COLOURS.length) % COLOURS.length] : empty),
+  });
+
+  // full mana: a fast crown of sparks
+  if (s.mana >= MANA_MAX - 1) {
+    drawRing(player, f, { count: SPARK_MOTES, radius: 0.3, spin: -spin * 2.2, id: "magic:orbit_spark" });
   }
 }
 
@@ -87,7 +131,7 @@ function cast(player) {
   const last = lastCast.get(player.id) ?? -1000;
   if (now - last < 14) return;
   if (s.mana < CAST_COST) {
-    player.onScreenDisplay.setActionBar("§bMANA §cnot enough");
+    player.onScreenDisplay.setActionBar("§cMANA too low");
     return;
   }
   lastCast.set(player.id, now);
@@ -135,7 +179,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.6.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.7.");
   }
 }
 
@@ -147,10 +191,10 @@ function summonRabbit(player) {
   };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.6.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.7.");
 }
 
-// Every player with the wand in hand gets the orbit ring and the mana bar.
+// Every player with the wand in hand gets the ring and the mana bar.
 system.runInterval(() => {
   const tick = system.currentTick;
   for (const player of world.getAllPlayers()) {
@@ -161,7 +205,7 @@ system.runInterval(() => {
     if (!item || item.typeId !== "magic:wand") continue;
 
     drawOrbit(player, s, tick);
-    if (tick % 10 === 0) showManaBar(player, s);
+    if (tick % 6 === 0) showManaBar(player, s);
   }
 }, 2);
 
