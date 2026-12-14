@@ -46,8 +46,8 @@ jobs:
           for word in ground sky forward backward left right up down diagonal inward outward all; do
             grep -q "\"$word\"" BP_script/scripts/words.js || { echo "missing direction $word"; exit 1; }
           done
-          for word in weak strong mighty tiny small large huge; do
-            grep -q "$word: {" BP_script/scripts/words.js || { echo "missing word $word"; exit 1; }
+          for word in weak strong mighty tiny small large huge emc; do
+            grep -q "$word" BP_script/scripts/words.js || { echo "missing word $word"; exit 1; }
           done
           for file in BP_script/scripts/*.js; do
             # main.js is the entry file: it imports but exports nothing
@@ -57,6 +57,9 @@ jobs:
           grep -q "magic:say" BP_script/scripts/main.js
           grep -q "payPrice" BP_script/scripts/circles.js
           grep -q "circleSize" BP_script/scripts/circles.js
+          grep -q "magic_emc" BP_script/scripts/emc.js
+          grep -q "RING_EMC" BP_script/scripts/circles.js
+          grep -q "spell.emc" BP_script/scripts/hud.js
           echo "script tables ok"
 
       - name: Check every JSON file
@@ -87,23 +90,23 @@ jobs:
           unzip -tq magic-wizard.mcaddon
           unzip -l magic-wizard.mcaddon | grep -c 'items/chalk_'
           unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/words.js | grep -cE 'STRENGTHS|SIZES'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/ring.js | grep -c 'circleSize'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/emc.js | grep -c 'MATERIALS\|itemEmc'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -c 'magic:sacrifice'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.7.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.8.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.7.0
+          ### Magic wizard models - FIX 1.8.0
 
-          **Download:** `magic-wizard-FIX-1.7.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.8.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.7.0**, **Arcane Wizard Magic FIX 1.7.0** and **Arcane Wizard Models FIX 1.7.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.8.0**, **Arcane Wizard Magic FIX 1.8.0** and **Arcane Wizard Models FIX 1.8.0**.
 
           ### Install
 
@@ -113,50 +116,49 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk.
 
-          ### New: strength words
+          ### New: EMC, the value of every item
 
-          A strength word makes one ring work harder or softer.
+          Every item in the game now has a value in **EMC**. The value comes from three things:
 
-          | Word | Power |
+          1. **What it is made of.** A diamond is worth more than a stick.
+          2. **What it can do.** A tool with long durability is worth more, and food is worth more when it feeds you well.
+          3. **Its own name.** Each kind of item gets a small extra, so two items of the same material do not share a number.
+
+          Examples: dirt 2, oak log 10, cooked beef 45, iron ingot 400, diamond 6000, diamond block 54000, netherite ingot 40000, nether star 100000.
+
+          The value of one kind of item never changes. Look at it with `/scriptevent magic:value` while you hold it.
+
+          ### Three ways to get EMC
+
+          | Command | What it does |
           |---|---|
-          | `weak` | half |
-          | `strong` | twice |
-          | `mighty` | three times |
+          | `/scriptevent magic:sacrifice` | destroys one item in your hand and gives its value |
+          | `/scriptevent magic:give` | destroys the whole stack in your hand and gives its value times the count |
+          | `/scriptevent magic:charge` | turns all your mana into EMC, 1 mana for 2 EMC |
 
-          Strength and a price multiply. `strong soul` is six times the power, and the power stops at six, so one ring cannot break the world.
+          Your store keeps the number on the world scoreboard, so it is still there after a reload. `/scriptevent magic:emc` shows it, and it is also on the bar above the hotbar when you hold the wand.
 
-          ### New: size words
+          ### Four ways to spend EMC
 
-          A size word makes the whole circle wider or tighter. It moves the rings, the drawing, and the reach of a point, all together.
-
-          | Word | Width |
-          |---|---|
-          | `tiny` | 0.6 times |
-          | `small` | 0.8 times |
-          | `large` | 1.5 times |
-          | `huge` | twice |
-
-          The first size word in the circle sets the size for everyone. A wide circle has wide bands, so more mobs stand inside one ring.
+          - **Shapes.** A circle is free. A square costs 40, a hexagon 80, an octagon 150 and a star 300. You pay when you pick the shape with `/scriptevent magic:shape`.
+          - **Spells.** Spark Bolt is free. Rune Ring costs 200, Star Fall 400 and Aegis Ward 600 EMC, on top of the mana.
+          - **Circles with the `emc` price word.** The ring pays 100 EMC a second from your store and works at 1.2 times the power. When the store is empty the ring stops and tells you.
+          - **Sigils and marks** come in a later fix. The EMC price is ready for them.
 
           ### Examples
 
-          - `/scriptevent magic:say circle F strong` - flame at twice the power.
-          - `/scriptevent magic:say circle I weak large` - a wide circle of gentle ice that slows a big group.
-          - `/scriptevent magic:say hexagon W huge all` - wind on every body in a very wide circle.
-          - `/scriptevent magic:say star L strong soul` - lightning at six times the power, paid with one mob.
+          - `/scriptevent magic:say circle F emc` - flame that runs on your store, 100 EMC a second.
+          - `magic:shape star` then `magic:say F soul` - a star with lightning that eats a mob.
+          - `/scriptevent magic:value` then `/scriptevent magic:give` - look at the value, then turn the stack into EMC.
 
-          ### `/scriptevent magic:words`
+          ### Everything from 1.7.0 still works
 
-          Lists every direction, strength and size word in chat.
-
-          ### Everything from 1.6.0 still works
-
-          Ten runes, nine rings, seals, five shapes, saved circles, the word language, the four prices (`mana`, `blood`, `item`, `soul`), the marks and the twelve combos.
+          Ten runes, nine rings, seals, five shapes, saved circles, the word language (directions, distances, repeats, `and`, `not`, strength, size), the four body prices, the marks and the twelve combos.
 
           ### Notes
 
-          Size belongs to the circle, so one size word is enough. Strength belongs to one ring, so each ring can be different.
-          Marks live in the script, so they are gone after a reload. Circles, their words, their prices and their size are saved.
+          EMC is a number in the world, so it belongs to the world and not to the pack.
+          A new item from a game update gets a value from its name and material at once. Two rare items could in theory land on the same number.
           NOTES
           echo "notes written"
 
@@ -172,7 +174,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.7.0" \
+              --title "Magic wizard models FIX 1.8.0" \
               --notes-file release-notes.md
           fi
 
@@ -180,5 +182,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.7.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.8.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
