@@ -586,11 +586,21 @@ ok(script.includes("openChalkMenu") && script.includes("RUNES[item.typeId]"), "a
 // 18. one chalk, one book: the colour picks the element, the board holds the rings
 ok(menuScript.includes("heldRune"), "the book does not read the chalk in the hand");
 ok(!/for \(const rune of Object\.values\(RUNES\)\)/.test(menuScript), "the book still lists every sigil");
-ok(menuScript.includes("openBoard"), "the book has no board");
+ok(menuScript.includes("openBoard"), "the book has no circle page");
 ok(
-  (menuScript.match(/for \(let i = 0; i < BOOK_RINGS; i\+\+\)/g) ?? []).length === 1,
-  "the board does not hold nine cells",
+  (menuScript.match(/for \(let i = 0; i < BOOK_RINGS; i\+\+\)/g) ?? []).length >= 2,
+  "the circle is not drawn over the slots",
 );
+ok(menuScript.includes("circleText"), "the circle is never drawn as text over the slots");
+ok(menuScript.includes("tabs("), "the book has no tab row");
+for (const tab of ["Circle", "Sigils", "Chalk", "Words", "Magic"]) {
+  ok(menuScript.includes(tab), `the book has no ${tab} tab`);
+}
+ok(menuScript.includes("bagChalks"), "the book never reads the chalk in the bag");
+ok(menuScript.includes("minecraft:inventory"), "the book never looks in the bag");
+ok(menuScript.includes("openSigils") && menuScript.includes("openChalk"), "the sigil and chalk tabs are missing");
+ok(menuScript.includes("pending.set"), "a sigil is never picked for the next slot");
+ok(menuScript.includes("chosen.set"), "a chalk is never picked");
 ok(menuScript.includes("BLOOD_ID") && menuScript.includes("minecraft:bone"), "blood needs no bone");
 ok(menuScript.includes("BLOOD_HEALTH"), "blood has no health cost");
 ok(menuScript.includes("hasBlood"), "the book never asks for blood");
