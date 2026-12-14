@@ -1,10 +1,10 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Arcane Wizard Magic FIX 1.1.0",
-    "description": "Four spells, four chalk circles on the floor, the orbit ring and the mana bar.",
+    "name": "Arcane Wizard Magic FIX 1.2.0",
+    "description": "Rune circles of up to nine rings, seals, four spells, the orbit ring and the mana bar.",
     "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e03",
-    "version": [1, 1, 0],
+    "version": [1, 2, 0],
     "min_engine_version": [1, 21, 0]
   },
   "modules": [
@@ -12,7 +12,7 @@
       "type": "script",
       "language": "javascript",
       "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e04",
-      "version": [1, 1, 0],
+      "version": [1, 2, 0],
       "entry": "scripts/main.js"
     }
   ],
