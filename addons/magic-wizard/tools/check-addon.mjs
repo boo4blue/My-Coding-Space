@@ -89,6 +89,8 @@ for (const [file, data] of json) {
 }
 for (const [file, data] of json) {
   if (!file.endsWith(".geo.json")) continue;
+  // a block shape is checked with its block below, not with the entity models
+  if (file.includes(`${path.sep}models${path.sep}blocks${path.sep}`)) continue;
   for (const geometry of data["minecraft:geometry"]) {
     const id = geometry.description.identifier;
     geometries.set(id, { geometry, file });
@@ -374,6 +376,8 @@ for (const letter of ["F", "I", "M", "O", "W", "G", "P", "S", "L", "V"]) {
 const runeMarks = [...runeBlock.matchAll(/mark: "([a-z]+)"/g)].map((m) => m[1]);
 ok(runeMarks.length === 10, `expected 10 rune marks, found ${runeMarks.length}`);
 ok(new Set(runeMarks).size === runeMarks.length, "two runes share a mark, so a combo is ambiguous");
+const runeKeys = [...runeBlock.matchAll(/key: "([a-z]+)"/g)].map((m) => m[1]);
+ok(runeKeys.length === 10, `expected 10 rune keys, found ${runeKeys.length}`);
 // 14. the word layer: directions, distances, repeats and magic:say
 const wordsFile = path.join(BPS, "scripts/words.js");
 ok(fs.existsSync(wordsFile), "scripts/words.js is missing");
@@ -498,6 +502,64 @@ ok(script.includes("mod.body"), "circles.js never runs a body word");
 ok(script.includes("warnNether"), "a body word without nether never says why");
 ok(script.includes("runFollowers"), "a follower is never moved toward the player");
 ok(script.includes("magic:bodies"), "the script has no magic:bodies command");
+// 16. chalk ink: the circle is drawn on the blocks, not in the air
+const inkFile = path.join(BP, "blocks/chalk_mark.json");
+ok(fs.existsSync(inkFile), "BP/blocks/chalk_mark.json is missing");
+const ink = json.get(inkFile);
+const inkDescription = ink?.["minecraft:block"]?.description;
+const inkComponents = ink?.["minecraft:block"]?.components ?? {};
+ok(inkDescription?.identifier === "magic:chalk_mark", "the chalk mark block needs the id magic:chalk_mark");
+const inkStates = inkDescription?.states?.["magic:rune"] ?? [];
+ok(inkStates.length === 10, `the chalk mark block has ${inkStates.length} rune colours, expected 10`);
+ok(inkComponents["minecraft:light_dampening"] === 0, "the chalk mark must not darken the ground");
+ok(inkComponents["minecraft:collision_box"] === false, "the chalk mark must not block a body");
+ok(inkComponents["minecraft:selection_box"] === false, "the chalk mark must not be selectable");
+ok(inkComponents["minecraft:destructible_by_mining"] === false, "only the circle may erase its chalk");
+const inkGeometryId = inkComponents["minecraft:geometry"]?.identifier;
+ok(Boolean(inkGeometryId), "the chalk mark has no geometry");
+const inkPerms = ink?.["minecraft:block"]?.permutations ?? [];
+ok(inkPerms.length === 10, `the chalk mark has ${inkPerms.length} permutations, expected 10`);
+const terrain = json.get(path.join(RP, "textures/terrain_texture.json"));
+ok(Boolean(terrain?.texture_data), "RP/textures/terrain_texture.json is missing");
+for (const key of runeKeys) {
+  ok(inkStates.includes(key), `the chalk mark block has no ${key} colour`);
+  const perm = inkPerms.find((entry) => entry.condition.includes(`'${key}'`));
+  ok(Boolean(perm), `the chalk mark has no permutation for ${key}`);
+  const texture = perm?.components?.["minecraft:material_instances"]?.["*"]?.texture;
+  ok(texture === `magic_chalk_${key}`, `${key}: the chalk mark points at ${texture}`);
+  const ref = terrain?.texture_data?.[texture]?.textures;
+  ok(Boolean(ref), `terrain_texture.json has no ${texture}`);
+  const png = ref ? path.join(RP, ref + ".png") : "";
+  ok(png && fs.existsSync(png), `${key}: missing the chalk mark tile`);
+  if (png && fs.existsSync(png)) {
+    const [w, h] = pngSize(png);
+    ok(w === 16 && h === 16, `${key}: the chalk mark tile is ${w}x${h}, expected 16x16`);
+    ok(fs.statSync(png).size > 120, `${key}: the chalk mark tile is empty`);
+  }
+}
+const inkGeoFile = path.join(RP, "models/blocks/chalk_mark.geo.json");
+ok(fs.existsSync(inkGeoFile), "the chalk mark geometry is missing");
+const inkGeo = json.get(inkGeoFile)?.["minecraft:geometry"]?.[0];
+ok(inkGeo?.description?.identifier === inkGeometryId, "the chalk mark points at the wrong geometry");
+const inkCube = inkGeo?.bones?.[0]?.cubes?.[0];
+ok(Boolean(inkCube), "the chalk mark geometry has no cube");
+if (inkCube) {
+  ok(inkCube.origin[1] < 1 && inkCube.size[1] <= 0.5, "the chalk mark must be a flat sheet on the ground");
+  ok(inkCube.size[0] === 16 && inkCube.size[2] === 16, "the chalk mark sheet must cover one block");
+  ok(inkCube.origin[0] === -8 && inkCube.origin[2] === -8, "the chalk mark sheet must sit in the middle of the block");
+}
+const inkScript = fs.readFileSync(path.join(BPS, "scripts/chalk.js"), "utf8");
+for (const name of ["INK_ID", "queueRing", "drawInk", "clearInk", "getBlockFromRay", "setPermutation", "BlockPermutation"]) {
+  ok(inkScript.includes(name), `chalk.js has no ${name}`);
+}
+ok(inkScript.includes("includePassableBlocks: false"), "chalk.js may put a mark on a plant");
+ok(!script.includes("function runeMark"), "circles.js still draws the rings in the air");
+ok(script.includes("k: circle.ink"), "a circle does not save its chalk marks");
+ok(script.includes("entry.k"), "a circle does not load its chalk marks back");
+ok(script.includes("queueRing"), "circles.js never asks for chalk marks");
+ok(script.includes("clearInk"), "circles.js never takes the chalk off the blocks");
+ok(script.includes("eraseAllCircles"), "the script cannot erase every circle and its chalk");
+
 // 15. file count and zip check
 const zipPath = path.join(ROOT, "..", "magic-wizard.mcaddon");
 if (fs.existsSync(zipPath)) {
@@ -505,6 +567,8 @@ if (fs.existsSync(zipPath)) {
   ok(listing.includes("BP/manifest.json"), "zip is missing BP/manifest.json");
   ok(listing.includes("BP_script/manifest.json"), "zip is missing BP_script/manifest.json");
   ok(listing.includes("RP/manifest.json"), "zip is missing RP/manifest.json");
+  ok(listing.includes("BP/blocks/chalk_mark.json"), "zip is missing the chalk mark block");
+  ok(listing.includes("RP/textures/terrain_texture.json"), "zip is missing the terrain atlas");
   execFileSync("unzip", ["-t", zipPath], { stdio: "pipe" });
   checks++;
   notes.push(`zip: ${(fs.statSync(zipPath).size / 1024).toFixed(1)} KB`);
