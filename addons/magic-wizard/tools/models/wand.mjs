@@ -1,5 +1,8 @@
 // Arcane wand: gilded pommel, wrapped grip, twisted shaft, winged guard and a
 // floating faceted crystal. Roughly 24 model units (1.5 blocks) tall.
+//
+// The model is drawn around y = 0 and then moved up to the hand at y = 24, so
+// binding can place it in the player hand instead of at the feet.
 import { Model, ring } from "../lib/geo.mjs";
 
 function star(m, bone, [x, y, z], size, material, rotY = 0) {
@@ -11,8 +14,13 @@ function star(m, bone, [x, y, z], size, material, rotY = 0) {
 
 export function buildWand() {
   const m = new Model("geometry.magic_wand.arcane", {
-    visibleBounds: { width: 3, height: 3, offset: [0, 1.5, 0] },
+    visibleBounds: { width: 3, height: 3, offset: [0, 23, 0] },
+    // The grip is drawn at y = 2, so move the model up to the hand at y = 24.
+    offset: [0, 22, 0],
   });
+  // A held model must bind to the player's hand bone, or the game draws it at
+  // the origin, which is the feet.
+  m.bone("root", { pivot: [0, 24, 0], binding: "q.item_slot_to_bone_name(c.item_slot)" });
 
   // ---- Pommel: amethyst spike and gold ferrule ---------------------------
   m.cube("root", [-0.45, -4.2, -0.45], [0.9, 0.9, 0.9], "amethyst_deep", { rotation: [0, 45, 0] });
