@@ -88,6 +88,9 @@ jobs:
           grep -q "tapCell" BP_script/scripts/chalk.js
           grep -q "openBoard" BP_script/scripts/menu.js
           grep -q "BLOOD_ID" BP_script/scripts/menu.js
+          grep -q "bagChalks" BP_script/scripts/menu.js
+          grep -q "openSigils" BP_script/scripts/menu.js
+          grep -q "circleText" BP_script/scripts/menu.js
           grep -q "clearInk" BP_script/scripts/circles.js
           test -f BP_script/scripts/menu.js
           grep -q "openChalkMenu" BP_script/scripts/menu.js
@@ -149,18 +152,18 @@ jobs:
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.14.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.15.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.14.0
+          ### Magic wizard models - FIX 1.15.0
 
-          **Download:** `magic-wizard-FIX-1.14.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.15.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.14.0**, **Arcane Wizard Magic FIX 1.14.0** and **Arcane Wizard Models FIX 1.14.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.15.0**, **Arcane Wizard Magic FIX 1.15.0** and **Arcane Wizard Models FIX 1.15.0**.
 
           ### Install
 
@@ -170,47 +173,43 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk, and `/function magic_quill` for the quill.
 
-          ### New: one chalk, one book
+          ### New: a storage screen for the circle
 
-          Each chalk has its own colour, and that colour is its element. Hold a chalk and tap a block: you get the book of that chalk.
+          A tap on chalk opens the book. It has five tabs at the bottom: Circle, Sigils, Chalk, Words and Magic.
 
-          - The **flame** chalk places flame rings. The **frost** chalk places frost rings. Ten chalks, ten books.
-          - The **board** has nine cells. Tap an empty cell to place a ring. Tap a ring to pick it.
-          - **Where** and **how hard** change the picked ring.
-          - **Draw with blood** needs a bone in your bag and takes 4 health to draw.
-          - **Ready-made circles** shows the circles of the chalk in your hand.
-          - **Place it on the block you look at** puts the finished circle on that one block.
+          - **Chalk** lists every chalk in your bag, with the count. Tap one and its book opens.
+          - **Sigils** lists the ten sigils. Tap one, then tap an empty slot.
+          - **Circle** draws the circle over nine slots. The colour and the name of each ring show at the top.
+          - **Words** changes the picked ring: where it works, how hard, how wide, the material and the price.
+          - **Magic** holds the materials, the prices and the ready-made circles.
 
-          ### The circle sits on one block
+          One circle can hold rings of different elements. Tap a full slot to pick it, then open **Words** to change it.
 
-          The chalk used to put a line of marks on every block under the ring. Now the circle puts one mark, on the block in the middle of your screen. The colour of the mark is the colour of the first ring. The other rings and the words still decide what the circle does and how wide it works.
+          ### The circle over the slots
 
-          ### A grid you place and pick
-
-          Bedrock menus have no drag and drop, so a tap does the work. Tap an empty cell to place a ring. Tap a ring to pick it. The cells are read left to right, top to bottom, and that is the ring order.
+          The nine slots sit under a text drawing of the circle. An empty slot shows the sigil that will go in. A green arrow marks the picked ring. The drawing sits above the slots, inside the same page.
 
           ### Blood
 
           A bone is the blood you draw with. Keep one in your bag, turn on **Draw with blood**, and the circle takes 4 health when you place it. The `blood` price still takes 3 health for each pulse.
 
-          ### Everything from 1.13.0 still works
+          ### Everything from 1.14.0 still works
 
-          The word buttons, the materials, the five prices, the twelve combos, the seals, the shapes, the saved circles and `magic:say`.
+          The one mark on the block you look at, the word buttons, the materials, the five prices, the twelve combos, the seals, the shapes, the saved circles and `magic:say`.
 
           ### How to try it
 
           1. `/function magic_chalk`
-          2. Hold a chalk and look at a block. Tap the block: the book of that chalk opens.
-          3. Tap The board, then tap cell 1. Tap Back.
-          4. Tap Place it on the block you look at. The circle is on that block.
-          5. Put a bone in your bag, open the book again, tap Draw with blood, then place it.
+          2. Hold a chalk and tap a block: the book opens.
+          3. Tap **Chalk** and pick another chalk. Tap **Sigils** and pick a sigil.
+          4. Tap **Circle**, then tap slot 1. The sigil goes in.
+          5. Tap **Place it on the block you look at**.
 
           ### Notes
 
-          The mark sits in the empty cell on top of the block you look at. If that cell is full, nothing is drawn.
-          One chalk mark for each circle. The colour shows the first ring only.
-          Bedrock cannot drag a button in a menu. A tap places a ring and a tap picks it.
-          No game test was run for this fix. The menus, the tap block and the costs are checked without Minecraft.
+          Bedrock forms hold buttons and text only. The slots are buttons and the circle is text, so there is no drag and no real chest screen.
+          The Circle tab draws the circle above the slots. It cannot draw over a real inventory screen, because a pack cannot show a screen of its own.
+          No game test was run for this fix. The tabs, the slots and the costs are checked without Minecraft.
           NOTES
           echo "notes written"
 
@@ -226,7 +225,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.14.0" \
+              --title "Magic wizard models FIX 1.15.0" \
               --notes-file release-notes.md
           fi
 
@@ -234,5 +233,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.14.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.15.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
