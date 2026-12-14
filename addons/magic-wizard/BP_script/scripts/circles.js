@@ -17,6 +17,7 @@ import {
 import { MAX_RINGS, RING_BASE, circleRadius, circleSize, ringFor, ringRadius } from "./ring.js";
 import { runeEffect, stormBolt } from "./effects.js";
 import { RING_EMC, spendEmc } from "./emc.js";
+import { heldSigil } from "./sigil.js";
 
 export const MAX_CIRCLES = 4;
 export const CIRCLE_LIFE = 3600;
@@ -69,6 +70,7 @@ export function saveCircles() {
     y: Math.round(circle.y * 100) / 100,
     z: Math.round(circle.z * 100) / 100,
     s: circle.shape,
+    n: circle.name ?? "",
     r: circle.runes.map((rune) => rune.key),
     o: circle.owner ?? "",
     m: circle.mods ?? [],
@@ -104,6 +106,7 @@ export function restoreCircles() {
       y: entry.y,
       z: entry.z,
       shape: SHAPES.includes(entry.s) ? entry.s : "circle",
+      name: typeof entry.n === "string" && entry.n ? entry.n : undefined,
       owner: entry.o ?? "",
       runes,
       mods: Array.isArray(entry.m) ? entry.m.slice(0, MAX_RINGS) : [],
@@ -444,6 +447,7 @@ export function makeFromCode(player, message) {
     fx: face.fx,
     fz: face.fz,
     owner: player.id,
+    name: parsed.name,
     runes,
     mods,
     until: system.currentTick + CIRCLE_LIFE * material.life,
@@ -457,7 +461,7 @@ export function makeFromCode(player, message) {
       { pitch: 1.9, volume: 0.5 },
     ),
   );
-  player.sendMessage(`§d${shape} circle§f: §f${wordsOf({ runes, mods })}§7 (${runes.length} rings)`);
+  player.sendMessage(`§d${shape} circle§f: §f${wordsOf({ name: parsed.name, runes, mods })}§7 (${runes.length} rings)`);
 }
 
 export function readCode(player) {
@@ -533,6 +537,22 @@ system.runInterval(() => {
       for (const player of world.getAllPlayers()) {
         if (player.dimension.id !== circle.dimensionId) continue;
         player.sendMessage(`§6${seal.grand ? names[1] : "Seal: " + names[0]} §7(${seal.count} ${seal.key} runes)`);
+      }
+    }
+
+    // a named circle only answers while its owner holds the same sigil
+    if (circle.name) {
+      const owner = ownerOf(circle);
+      if (!owner || heldSigil(owner) !== circle.name) {
+        if (tick - (circle.sigilAt ?? -1000) >= 100) {
+          circle.sigilAt = tick;
+          for (const player of world.getAllPlayers()) {
+            if (player.dimension.id !== circle.dimensionId) continue;
+            if (Math.hypot(player.location.x - circle.x, player.location.z - circle.z) > circleRadius(circle) + 6) continue;
+            player.sendMessage(`§7The circle waits for the sigil §f#${circle.name}§7.`);
+          }
+        }
+        continue;
       }
     }
 
