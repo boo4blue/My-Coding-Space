@@ -51,6 +51,22 @@ export const SIZES = {
   huge: { key: "huge", scale: 2, label: "a very wide circle" },
 };
 
+// The material the circle is drawn with. The first material word wins.
+// chalk is the normal way; the rest trade power, life or a wound for it.
+export const MATERIALS = {
+  chalk: { key: "chalk", power: 1, life: 1, blood: 0, noPlayers: false, label: "plain chalk, the normal way" },
+  ash: { key: "ash", power: 0.75, life: 1, blood: 0, noPlayers: false, label: "weaker, but it asks nothing" },
+  salt: { key: "salt", power: 1.4, life: 0.5, blood: 0, noPlayers: true, label: "strong on mobs, never on players" },
+  ink: { key: "ink", power: 1, life: 2, blood: 0, noPlayers: false, label: "lasts twice as long" },
+  bone: { key: "bone", power: 1.5, life: 1, blood: 4, noPlayers: false, label: "strong, and takes 4 health to draw" },
+};
+
+export function materialHelp() {
+  return Object.values(MATERIALS)
+    .map((word) => `§f${word.key}§7 ${word.label}`)
+    .join("\n");
+}
+
 // Power stops here, so one ring cannot flatten a village in a second.
 export const MAX_POWER = 6;
 
@@ -137,6 +153,11 @@ export function parseSentence(message) {
       last().mod.size = SIZES[lower].key;
       continue;
     }
+    if (MATERIALS[lower]) {
+      // the material belongs to the whole circle, like the size word
+      last().mod.material = MATERIALS[lower].key;
+      continue;
+    }
     if (PRICES[lower]) {
       // the ring is paid for, and pays more power because of it
       if (last().mod.price) return { shape, rings: [], error: "one price for each rune" };
@@ -161,6 +182,7 @@ export function wordsOf(circle) {
       if (mod.not) text += " not";
       if (mod.strength) text += " " + mod.strength;
       if (mod.size) text += " " + mod.size;
+      if (mod.material) text += " " + mod.material;
       if (mod.price) text += " " + mod.price;
       return text;
     })
@@ -200,6 +222,7 @@ export function describeRing(rune, mod, index) {
   if (mod.not) parts.push("§enot");
   if (mod.strength) parts.push(`§e${mod.strength}`);
   if (mod.size) parts.push(`§e${mod.size}`);
+  if (mod.material) parts.push(`§e${mod.material}`);
   if (mod.price) parts.push(`§6${mod.price}`);
   return parts.join("§7 ");
 }
