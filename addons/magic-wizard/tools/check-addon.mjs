@@ -355,6 +355,13 @@ ok(marksScript.includes("comboFor"), "marks.js has no pair lookup");
 ok(marksScript.includes("MARK_TTL"), "marks.js has no mark life time");
 ok(script.includes("runFallback"), "circles.js has no fallback for unnamed pairs");
 ok(script.includes("runCombo"), "circles.js never runs a combo");
+// a mark can carry a name, and then a pair waits for the player who holds it
+ok(marksScript.includes("canReact"), "marks.js has no name gate on a pair");
+ok(marksScript.includes('kind: "named"'), "marks.js never waits for a missing name");
+ok(marksScript.includes("markNames"), "marks.js has no name read-out for a mark");
+ok(script.includes('opts.sigil ?? ""'), "effects.js does not pass the circle name to a mark");
+ok(script.includes("canReact"), "circles.js does not pass the name gate to a mark");
+ok(script.includes("#${names.join"), "a combo does not show the name it used");
 // every rune has one letter for the code, and the letters are all different
 const runeBlock = script.slice(script.indexOf("const RUNES"), script.indexOf("const RUNE_BY_LETTER"));
 const letters = [...runeBlock.matchAll(/letter: "(.)"/g)].map((m) => m[1]);
