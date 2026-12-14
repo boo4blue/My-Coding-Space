@@ -1,6 +1,7 @@
 // The word layer. A ring is a rune plus a few words around it:
 //   F up 3 x2      flame, upward, 3 blocks, twice
 //   I -4 and       ice, 4 blocks back through the middle, and it hits players
+//   #forge F up 3  a circle named forge
 // Words only change where and how hard a ring works, never what it is.
 import { SHAPES, parseRune } from "./runes.js";
 
@@ -106,6 +107,7 @@ export function parseSentence(message) {
     start = 1;
   }
   const rings = [];
+  let sigil;
   const last = () => rings[rings.length - 1];
   for (let i = start; i < tokens.length; i++) {
     const token = tokens[i];
@@ -113,6 +115,15 @@ export function parseSentence(message) {
     const rune = parseRune(token);
     if (rune) {
       rings.push({ rune, mod: {} });
+      continue;
+    }
+    if (token.startsWith("#")) {
+      // a named sigil: the whole circle answers to this name
+      const name = lower.slice(1);
+      if (!/^[a-z0-9]{1,12}$/.test(name)) {
+        return { shape, rings: [], error: "a sigil name is 1 to 12 letters or digits" };
+      }
+      sigil = name;
       continue;
     }
     if (!last()) return { shape, rings: [], error: `"${token}" needs a rune before it` };
@@ -166,12 +177,13 @@ export function parseSentence(message) {
     }
     return { shape, rings: [], error: `I do not know the word "${token}"` };
   }
-  return { shape, rings, error: undefined };
+  return { shape, rings, name: sigil, error: undefined };
 }
 
 // The circle written as words, for the chat and for the copy line.
 export function wordsOf(circle) {
-  return circle.runes
+  const head = circle.name ? `#${circle.name} ` : "";
+  return head + circle.runes
     .map((rune, i) => {
       const mod = circle.mods?.[i] ?? {};
       let text = rune.letter;
