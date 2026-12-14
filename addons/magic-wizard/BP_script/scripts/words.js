@@ -67,6 +67,7 @@ export const PRICES = {
   blood: { key: "blood", power: 2, label: "3 of your health" },
   item: { key: "item", power: 1.5, label: "1 item from your off hand" },
   soul: { key: "soul", power: 3, label: "the life of one mob in the circle" },
+  emc: { key: "emc", power: 1.2, label: "100 EMC from your store" },
 };
 
 export function priceHelp() {
