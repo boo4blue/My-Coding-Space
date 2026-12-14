@@ -2,17 +2,18 @@
 
 export const SHAPES = ["circle", "triangle", "square", "hexagon", "star"];
 
+// mark: the word this rune leaves on a body. Two different marks make a combo.
 export const RUNES = {
-  "magic:chalk_flame": { key: "flame", letter: "F", name: "Flame", colour: "§c", dust: "magic:chalk_flame" },
-  "magic:chalk_frost": { key: "frost", letter: "I", name: "Ice", colour: "§b", dust: "magic:chalk_frost" },
-  "magic:chalk_heal": { key: "heal", letter: "M", name: "Mending", colour: "§a", dust: "magic:chalk_heal" },
-  "magic:chalk_moon": { key: "moon", letter: "O", name: "Moon", colour: "§6", dust: "magic:chalk_moon" },
-  "magic:chalk_wind": { key: "wind", letter: "W", name: "Wind", colour: "§f", dust: "magic:chalk_wind" },
-  "magic:chalk_gravity": { key: "gravity", letter: "G", name: "Weight", colour: "§5", dust: "magic:chalk_gravity" },
-  "magic:chalk_gate": { key: "gate", letter: "P", name: "Gate", colour: "§3", dust: "magic:chalk_gate" },
-  "magic:chalk_spirit": { key: "spirit", letter: "S", name: "Spirit", colour: "§d", dust: "magic:chalk_spirit" },
-  "magic:chalk_storm": { key: "storm", letter: "L", name: "Storm", colour: "§e", dust: "magic:chalk_storm" },
-  "magic:chalk_void": { key: "void", letter: "V", name: "Void", colour: "§8", dust: "magic:chalk_void" },
+  "magic:chalk_flame": { key: "flame", letter: "F", mark: "burn", name: "Flame", colour: "§c", dust: "magic:chalk_flame" },
+  "magic:chalk_frost": { key: "frost", letter: "I", mark: "chill", name: "Ice", colour: "§b", dust: "magic:chalk_frost" },
+  "magic:chalk_heal": { key: "heal", letter: "M", mark: "life", name: "Mending", colour: "§a", dust: "magic:chalk_heal" },
+  "magic:chalk_moon": { key: "moon", letter: "O", mark: "lift", name: "Moon", colour: "§6", dust: "magic:chalk_moon" },
+  "magic:chalk_wind": { key: "wind", letter: "W", mark: "push", name: "Wind", colour: "§f", dust: "magic:chalk_wind" },
+  "magic:chalk_gravity": { key: "gravity", letter: "G", mark: "pull", name: "Weight", colour: "§5", dust: "magic:chalk_gravity" },
+  "magic:chalk_gate": { key: "gate", letter: "P", mark: "port", name: "Gate", colour: "§3", dust: "magic:chalk_gate" },
+  "magic:chalk_spirit": { key: "spirit", letter: "S", mark: "spawn", name: "Spirit", colour: "§d", dust: "magic:chalk_spirit" },
+  "magic:chalk_storm": { key: "storm", letter: "L", mark: "shock", name: "Storm", colour: "§e", dust: "magic:chalk_storm" },
+  "magic:chalk_void": { key: "void", letter: "V", mark: "dark", name: "Void", colour: "§8", dust: "magic:chalk_void" },
 };
 
 export const RUNE_BY_LETTER = {};

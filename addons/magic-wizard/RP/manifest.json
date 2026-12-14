@@ -1,17 +1,17 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Arcane Wizard Models FIX 1.3.0",
+    "name": "Arcane Wizard Models FIX 1.4.0",
     "description": "Models and textures: wand, hat, gloves, ten chalk, magic rabbit, magic particles.",
     "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e05",
-    "version": [1, 3, 0],
+    "version": [1, 4, 0],
     "min_engine_version": [1, 21, 0]
   },
   "modules": [
     {
       "type": "resources",
       "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e06",
-      "version": [1, 3, 0]
+      "version": [1, 4, 0]
     }
   ]
 }
