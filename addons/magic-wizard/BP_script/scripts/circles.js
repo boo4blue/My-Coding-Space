@@ -3,8 +3,17 @@ import { system, world } from "@minecraft/server";
 import { CIRCLES, playerStats, safe, shapes } from "./state.js";
 import { sweepMarks } from "./marks.js";
 import { RUNE_BY_KEY, SEAL_NAMES, SHAPES, describeRunes, shapeRadius } from "./runes.js";
-import { MAX_TIMES, PRICES, describeRing, parseSentence, targetPoint, wordsOf } from "./words.js";
-import { MAX_RINGS, RING_BASE, RING_GAP, circleRadius, ringFor } from "./ring.js";
+import {
+  MAX_POWER,
+  MAX_TIMES,
+  PRICES,
+  STRENGTHS,
+  describeRing,
+  parseSentence,
+  targetPoint,
+  wordsOf,
+} from "./words.js";
+import { MAX_RINGS, RING_BASE, circleRadius, circleSize, ringFor, ringRadius } from "./ring.js";
 import { runeEffect, stormBolt } from "./effects.js";
 
 export const MAX_CIRCLES = 4;
@@ -161,7 +170,7 @@ export function drawCircle(circle, tick) {
   const y = circle.y + 0.09;
   for (let i = 0; i < circle.runes.length; i++) {
     const rune = circle.runes[i];
-    const radius = RING_BASE + i * RING_GAP;
+    const radius = ringRadius(circle, i);
     const spin = tick * 0.008 * (i % 2 === 0 ? 1 : -1);
     const dots = circle.shape === "circle" ? 12 : 16;
     for (let k = 0; k < dots; k++) {
@@ -381,7 +390,7 @@ export function makeFromCode(player, message) {
     player.sendMessage(`§7Shapes: §f${SHAPES.join(" ")}`);
     player.sendMessage(`§7Runes: ${describeRunes()}`);
     player.sendMessage(
-      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, a price §fmana blood item soul",
+      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, strength §fweak strong mighty§7, size §ftiny small large huge§7, a price §fmana blood item soul",
     );
     player.sendMessage("§7Example: §f/scriptevent magic:say star F up 3 x2 I -4");
     return;
@@ -513,25 +522,31 @@ system.runInterval(() => {
       continue;
     }
 
-    // Each ring reads its own words: where it works, how often, and on whom.
+    // Each ring reads its own words: where it works, how hard, how often, on whom.
     for (let i = 0; i < circle.runes.length; i++) {
       const rune = circle.runes[i];
       const mod = circle.mods?.[i] ?? {};
       const times = Math.max(1, Math.min(MAX_TIMES, mod.times ?? 1));
       const opts = { hitPlayers: Boolean(mod.hitPlayers), flip: Boolean(mod.not) };
+      // strength is how hard this ring works, before the price is added
+      const strength = STRENGTHS[mod.strength]?.power ?? 1;
       // equivalent exchange: the ring pays its price before it works
-      let power = 1;
+      let power = strength;
       if (mod.price) {
-        power = payPrice(circle, mod.price);
-        if (!power) {
+        const paid = payPrice(circle, mod.price);
+        if (!paid) {
           warnUnpaid(circle, mod.price, tick);
           continue;
         }
+        power = Math.min(MAX_POWER, strength * paid);
       }
-      const point = targetPoint(circle, mod, RING_BASE + i * RING_GAP);
+      // size is how wide the whole circle is, so a point reaches further too
+      const reach = circleSize(circle);
+      const point = targetPoint(circle, mod, ringRadius(circle, i));
       let targets;
       if (point) {
-        targets = bodies.filter((body) => bodyNear(body, point, point.wide ? Math.max(2, point.wide) : 2.2));
+        const wide = point.wide ? Math.max(2, point.wide) : 2.2;
+        targets = bodies.filter((body) => bodyNear(body, point, wide * reach));
       } else if (mod.dir === "all") {
         targets = bodies.filter((body) => flatDistance(body, circle) <= circleRadius(circle) + 0.4);
       } else {
