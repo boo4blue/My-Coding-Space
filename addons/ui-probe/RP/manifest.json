@@ -1,0 +1,17 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "UI Probe Textures",
+    "description": "The item icon, the custom button icon and four images for the size test.",
+    "uuid": "b1a0c001-0000-4000-8000-000000000031",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 90]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "b1a0c001-0000-4000-8000-000000000032",
+      "version": [1, 0, 0]
+    }
+  ]
+}

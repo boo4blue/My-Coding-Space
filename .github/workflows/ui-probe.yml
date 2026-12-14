@@ -1,0 +1,120 @@
+name: Build UI probe
+
+# Builds ui-probe.mcaddon from the pack sources and attaches it to the
+# ui-probe-v1.0.0 release, so it has a one tap link for a phone.
+on:
+  push:
+    paths:
+      - 'addons/ui-probe/**'
+      - 'research/bedrock-ui/**'
+      - '.github/workflows/ui-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Draw the textures
+        working-directory: addons/ui-probe
+        run: node tools/png.mjs
+
+      - name: Check the packs before the zip
+        working-directory: addons/ui-probe
+        run: node tools/check-probe.mjs
+
+      - name: Pack the four packs
+        working-directory: addons/ui-probe
+        run: zip -r -X ../ui-probe.mcaddon BP BP_ui23 BP_ui24 RP
+
+      - name: Check the zip too
+        working-directory: addons/ui-probe
+        run: |
+          node tools/check-probe.mjs
+          ls -l ../ui-probe.mcaddon
+          unzip -tq ../ui-probe.mcaddon
+          for pack in BP BP_ui23 BP_ui24 RP; do
+            unzip -p ../ui-probe.mcaddon "$pack/manifest.json" | grep -E '"name"'
+          done
+          unzip -p ../ui-probe.mcaddon BP_ui24/manifest.json | grep -c '2.4.0'
+
+      - name: Check the notes links
+        working-directory: research/bedrock-ui
+        continue-on-error: true
+        run: node tools/check-links.mjs
+
+      - name: Write the notes
+        run: |
+          cat > release-notes.md <<'NOTES'
+          ### UI probe pack - v1.0.0
+
+          **Download:** `ui-probe.mcaddon`
+
+          A small test pack for the five open questions in `research/bedrock-ui/logic.json`.
+
+          Made for Minecraft Bedrock **1.26.70**. It needs **1.26.30** or newer, because one test uses `CustomForm`.
+
+          ### Install
+
+          1. Tap the file and choose Minecraft. Four packs import.
+          2. Make a world with **Cheats** on.
+          3. Add all four packs: **UI Probe Items**, **UI Probe Test Pack 2.3.0**, **UI Probe 2.4.0 Check** and **UI Probe Textures**.
+          4. Enter the world and type `/function probe/give`.
+          5. Tap the **UI Probe** item in your hand.
+
+          ### The tests
+
+          | Test | Question |
+          |---|---|
+          | T1 | Does a custom button icon path need `.png`? |
+          | T2 | Does a `MessageFormData` button take an icon? |
+          | T3 | Does the line cut hit `CustomForm` too? |
+          | T4 | Which image call works, and how big can the image be? |
+          | T5 | Is `server-ui 2.4.0` in this game? |
+
+          T4 tries three calls: `image(path)`, `image(path, pack name)` and `image(path, pack UUID)`. A wrong call can show no picture and no error, so the pack prints the call it used in chat.
+
+          T5 has two parts: the chat line `PROBE 2.4.0 loaded` at world start, which only shows if the second script pack loaded, and the `multiButtonRow` read-out on the form.
+
+          Commands: `/scriptevent probe:t1` to `/scriptevent probe:t5`, and `/scriptevent probe:check24`.
+
+          ### Record the answer
+
+          Open `research/bedrock-ui/probe-results.md` and fill one line per test. Write what you saw.
+
+          ### Limits
+
+          T4 needs a human eye. The script cannot time the client draw, so the pack asks you to watch for the wait.
+
+          No game test was run before this release. The pack is built to be the test, not to prove a result.
+          NOTES
+          echo "notes written"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view ui-probe-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit ui-probe-v1.0.0 --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
+          else
+            gh release create ui-probe-v1.0.0 \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "UI probe pack v1.0.0" \
+              --notes-file release-notes.md
+          fi
+
+      - name: Attach the file
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload ui-probe-v1.0.0 addons/ui-probe.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release view ui-probe-v1.0.0 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'

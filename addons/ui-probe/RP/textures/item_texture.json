@@ -1,0 +1,9 @@
+{
+  "resource_pack_name": "ui_probe",
+  "texture_name": "atlas.items",
+  "texture_data": {
+    "probe_item": {
+      "textures": "textures/items/probe_item"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "UI Probe 2.4.0 Check",
+    "description": "Only asks the game for @minecraft/server-ui 2.4.0. If the game has no 2.4.0, this pack does not load and prints nothing.",
+    "uuid": "b1a0c001-0000-4000-8000-000000000021",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 26, 30]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "b1a0c001-0000-4000-8000-000000000022",
+      "version": [1, 0, 0],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server", "version": "2.0.0" },
+    { "module_name": "@minecraft/server-ui", "version": "2.4.0" }
+  ]
+}

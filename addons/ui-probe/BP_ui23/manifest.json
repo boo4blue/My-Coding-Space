@@ -1,0 +1,23 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "UI Probe Test Pack 2.3.0",
+    "description": "Five tests for the open UI questions. This pack asks for @minecraft/server-ui 2.3.0.",
+    "uuid": "b1a0c001-0000-4000-8000-000000000011",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 26, 30]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "b1a0c001-0000-4000-8000-000000000012",
+      "version": [1, 0, 0],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server", "version": "2.0.0" },
+    { "module_name": "@minecraft/server-ui", "version": "2.3.0" }
+  ]
+}
