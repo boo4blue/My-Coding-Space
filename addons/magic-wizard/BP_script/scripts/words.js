@@ -60,6 +60,16 @@ export const MATERIALS = {
   salt: { key: "salt", power: 1.4, life: 0.5, blood: 0, noPlayers: true, label: "strong on mobs, never on players" },
   ink: { key: "ink", power: 1, life: 2, blood: 0, noPlayers: false, label: "lasts twice as long" },
   bone: { key: "bone", power: 1.5, life: 1, blood: 4, noPlayers: false, label: "strong, and takes 4 health to draw" },
+  nether: {
+    key: "nether",
+    power: 1.5,
+    life: 0.5,
+    blood: 0,
+    blaze: 1,
+    nether: true,
+    noPlayers: false,
+    label: "strong, and takes 1 blaze powder to draw",
+  },
 };
 
 export function materialHelp() {
@@ -70,6 +80,19 @@ export function materialHelp() {
 
 // Power stops here, so one ring cannot flatten a village in a second.
 export const MAX_POWER = 6;
+
+// Body words change what a ring does to a mob. They need the nether material.
+export const BODIES = {
+  calm: { key: "calm", label: "the mob stops fighting and mends" },
+  follow: { key: "follow", label: "the mob walks after you" },
+  guard: { key: "guard", label: "the mob fights the monsters near it" },
+};
+
+export function bodyHelp() {
+  return Object.values(BODIES)
+    .map((word) => `§f${word.key}§7 ${word.label}`)
+    .join("\n");
+}
 
 export function powerHelp() {
   const lines = Object.values(STRENGTHS).map((word) => `§f${word.key}§7 ${word.label}`);
@@ -169,6 +192,11 @@ export function parseSentence(message) {
       last().mod.material = MATERIALS[lower].key;
       continue;
     }
+    if (BODIES[lower]) {
+      // a body word changes the mob, and needs the nether material
+      last().mod.body = BODIES[lower].key;
+      continue;
+    }
     if (PRICES[lower]) {
       // the ring is paid for, and pays more power because of it
       if (last().mod.price) return { shape, rings: [], error: "one price for each rune" };
@@ -195,6 +223,7 @@ export function wordsOf(circle) {
       if (mod.strength) text += " " + mod.strength;
       if (mod.size) text += " " + mod.size;
       if (mod.material) text += " " + mod.material;
+      if (mod.body) text += " " + mod.body;
       if (mod.price) text += " " + mod.price;
       return text;
     })
@@ -235,6 +264,7 @@ export function describeRing(rune, mod, index) {
   if (mod.strength) parts.push(`§e${mod.strength}`);
   if (mod.size) parts.push(`§e${mod.size}`);
   if (mod.material) parts.push(`§e${mod.material}`);
+  if (mod.body) parts.push(`§a${mod.body}`);
   if (mod.price) parts.push(`§6${mod.price}`);
   return parts.join("§7 ");
 }
