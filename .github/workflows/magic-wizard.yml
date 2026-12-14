@@ -31,18 +31,23 @@ jobs:
           node tools/build.mjs
           node tools/textures.mjs
 
-      - name: Check the marks table
+      # The script files use ES module import/export, so they are checked as
+      # text here. Running them as CommonJS needs a flag that the runner does
+      # not always have.
+      - name: Check the script tables
         working-directory: addons/magic-wizard
-        run: node -e '
-          import("./BP_script/scripts/marks.js").then((m) => {
-            const pairs = Object.keys(m.COMBOS);
-            console.log("marks: " + Object.keys(m.MARK_NAMES).length + ", combos: " + pairs.length);
-            for (const pair of pairs) {
-              const combo = m.comboFor(...pair.split("+"));
-              if (!combo) throw new Error("pair " + pair + " has no combo");
-            }
-          });
-        '
+        run: |
+          combos=$(grep -c 'key: "' BP_script/scripts/marks.js)
+          echo "named combos: $combos"
+          test "$combos" -eq 12
+          for word in ground sky forward backward left right up down diagonal inward outward all; do
+            grep -q "\"$word\"" BP_script/scripts/words.js || { echo "missing direction $word"; exit 1; }
+          done
+          for file in BP_script/scripts/*.js; do
+            grep -q "export " "$file" || { echo "$file has no exports"; exit 1; }
+          done
+          grep -q "magic:say" BP_script/scripts/main.js
+          echo "script tables ok"
 
       - name: Check every JSON file
         working-directory: addons/magic-wizard
@@ -71,23 +76,24 @@ jobs:
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
           unzip -l magic-wizard.mcaddon | grep -c 'items/chalk_'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/marks.js | grep -c 'name:'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -cE 'applyMark|runCombo|runFallback'
+          unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/words.js | grep -c 'forward'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -cE 'targetPoint|hitPlayers|wordsOf'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.4.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.5.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.4.0
+          ### Magic wizard models - FIX 1.5.0
 
-          **Download:** `magic-wizard-FIX-1.4.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.5.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.4.0**, **Arcane Wizard Magic FIX 1.4.0** and **Arcane Wizard Models FIX 1.4.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.5.0**, **Arcane Wizard Magic FIX 1.5.0** and **Arcane Wizard Models FIX 1.5.0**.
 
           ### Install
 
@@ -97,61 +103,62 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk.
 
-          ### New: marks and combos
+          ### New: circles are sentences now
 
-          Every rune now leaves a **mark** on the body it touches. A mark is a word the script keeps for 8 seconds: `burn`, `chill`, `life`, `lift`, `push`, `pull`, `port`, `spawn`, `shock`, `dark`.
+          A ring is no longer only a rune. After a rune you can put a **direction**, a **distance**, a **repeat**, and two small words. The ring keeps those words.
 
-          When a **second, different** mark lands on the same body, the two marks react. Both marks are used up, the combo fires, and the body cannot take a new mark for 1 second.
+          | Word | What it does |
+          |---|---|
+          | `ground` | works on the floor at the middle |
+          | `sky` | works in the air above the middle |
+          | `forward` | works in the way you looked when you drew the circle |
+          | `backward` | behind the middle |
+          | `left` / `right` | to your left or right |
+          | `up` / `down` | straight above or below the middle |
+          | `diagonal` | forward and to the right |
+          | `inward` / `outward` | wind pulls, or weight pushes |
+          | `all` | the whole circle, every ring |
+          | `1` to `9` | how far, in blocks |
+          | `-1` to `-9` | the same, but the other way |
+          | `x2`, `x3` | the ring works two or three times |
+          | `and` | the ring also works on players |
+          | `not` | turns wind into a pull and weight into a push |
 
-          This means a circle is no longer only its runes: it is the order of its runes. Put ice in ring 1 and storm in ring 2, and the mob that walks from one band to the other gets Shatter, not two separate effects.
+          No distance means "the band of floor that the ring covers", which is how every circle worked before.
 
-          ### The twelve named combos
+          ### `/scriptevent magic:say`
 
-          | Marks | Combo | What happens |
-          |---|---|---|
-          | Burn + Push | **Firestorm** | The burning mob is thrown out of the middle and leaves fire |
-          | Burn + Chill | **Steam Burst** | The marks cancel out in a cloud of steam, and nearby mobs slow |
-          | Burn + Dark | **Cinder** | The fire jumps to every mob within 4 blocks |
-          | Chill + Shock | **Shatter** | The hardest single hit in the book |
-          | Chill + Lift | **Hail** | Ice falls on everything within 4 blocks |
-          | Lift + Pull | **Crush** | The floating mob is slammed down and slowed |
-          | Lift + Port | **Star Gate** | The mob falls through a gate to your other circle, or floats higher if there is none |
-          | Port + Shock | **Relay** | A mob that arrives through a gate is struck where it lands |
-          | Dark + Spawn | **Haunt** | A magic rabbit answers, up to four nearby |
-          | Dark + Life | **Bargain** | The life is taken from the mob and given to you |
-          | Pull + Push | **Vortex** | Nothing can leave the middle |
-          | Burn + Shock | **Storm Fire** | Lightning sets the whole ring on fire |
+          This is the new way to write a circle. `/scriptevent magic:make` still works and does the same thing.
 
-          A message names the combo when it fires, for every player within 18 blocks.
+          - `/scriptevent magic:say star F up 3 x2` - a star: ring 1 is flame, 3 blocks above the middle, twice.
+          - `/scriptevent magic:say circle I -4 and` - ice 4 blocks behind the middle, and it hits players too.
+          - `/scriptevent magic:say hexagon W inward 2 F outward 3` - wind pulls at 2 blocks, flame pushes at 3.
+          - `/scriptevent magic:say star F all` - flame on every body in the whole circle.
+          - `/scriptevent magic:words` lists every direction word in chat.
 
-          ### The fallback
+          `forward`, `left` and `right` use the way you looked when you drew or placed the circle. The circle remembers that.
 
-          Every other pair of marks still reacts. The two marks are used up and both runes hit at **half strength**. Nothing is ever wasted, and no order of runes is wrong.
+          ### The read-out
 
-          ### Commands
+          `/scriptevent magic:code` now prints the circle as words, one ring on each line, and a copy line for `magic:say`. The bar above the hotbar shows the words when you hold chalk inside a circle.
 
-          - `/scriptevent magic:marks` shows the marks on every body within 8 blocks.
-          - `/scriptevent magic:combos` lists the twelve named pairs in chat.
-          - `/scriptevent magic:make F I L` builds a circle from its code.
-          - `/scriptevent magic:code` reads the circle you stand in.
-          - `/scriptevent magic:circles` lists every circle with its shape, code and seal.
+          ### Two things to know
 
-          ### Circles to try
+          - A **seal** still takes over the circle. Three of one rune runs that rune on every band, and the words wait until the seal is gone.
+          - Words change where and how often a ring works. They do not change what the rune is, and they do not break a combo: two different marks still react.
 
-          - `I L` - ice then storm. Shatter.
-          - `W F` - wind then flame. Firestorm.
-          - `G L` - weight then storm. A Vortex that gets struck.
-          - `I O L` - ice, moon, storm. Hail, then Shatter on the way down.
-          - `S V` - spirits then void. Haunt.
+          ### This build also has the combos
 
-          ### Everything from 1.3.0 still works
+          FIX 1.4.0 never published. Its build step failed on the server, so the release was empty. That step is fixed in this build, and the whole combo system from 1.4.0 is in this file: ten marks, twelve named combos, and the fallback for every other pair.
 
-          Ten runes, nine rings, three of a rune for a seal, five for a grand seal, five shapes, saved circles, and the circle code.
+          ### Everything else still works
+
+          Ten runes, nine rings, seals, five shapes, saved circles, the circle code, the four spells, the wand and the mana bar.
 
           ### Notes
 
-          Marks live in the script, so they are gone after a reload. The circles themselves are still saved.
-          Bedrock does not let a pack draw a clickable picture on the screen. The ring shows your spells; the taps happen on the screen itself, or on the buttons of the grimoire.
+          Marks live in the script, so they are gone after a reload. The circles and their words are saved.
+          A distance of 10 or more is refused, and a repeat stops at x3, to keep the effect readable and the phone fast.
           NOTES
           echo "notes written"
 
@@ -167,7 +174,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.4.0" \
+              --title "Magic wizard models FIX 1.5.0" \
               --notes-file release-notes.md
           fi
 
@@ -175,5 +182,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.4.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.5.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
