@@ -68,6 +68,10 @@ jobs:
           grep -q "heldSigil(owner)" BP_script/scripts/circles.js
           grep -q "spell.sigil" BP_script/scripts/hud.js
           grep -q "magic:sigil" BP_script/scripts/main.js
+          grep -q "canReact" BP_script/scripts/marks.js
+          grep -q 'opts.sigil ?? ""' BP_script/scripts/effects.js
+          grep -q "markNames" BP_script/scripts/main.js
+          grep -q "canReact" BP_script/scripts/circles.js
           echo "script tables ok"
 
       - name: Check every JSON file
@@ -99,22 +103,23 @@ jobs:
           unzip -p magic-wizard.mcaddon BP_script/scripts/sigil.js | grep -c 'sigilCost'
           unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -c 'circle.name'
           unzip -p magic-wizard.mcaddon BP_script/scripts/hud.js | grep -c 'spell.sigil'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/marks.js | grep -c 'canReact'
           unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.10.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.11.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.10.0
+          ### Magic wizard models - FIX 1.11.0
 
-          **Download:** `magic-wizard-FIX-1.10.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.11.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.10.0**, **Arcane Wizard Magic FIX 1.10.0** and **Arcane Wizard Models FIX 1.10.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.11.0**, **Arcane Wizard Magic FIX 1.11.0** and **Arcane Wizard Models FIX 1.11.0**.
 
           ### Install
 
@@ -152,6 +157,18 @@ jobs:
 
           Spark Bolt needs nothing. A named circle that waits says which name it needs, but not more than once in five seconds.
 
+          ### New in this fix: named marks
+
+          A circle with a name leaves that name on every mark it puts on a body.
+
+          `/scriptevent magic:say #forge F up 3` puts a burn on the body with the name forge. A second mark then only reacts for a player who holds `#forge`. Without the name, the two marks stay on the body and the rune just hits again.
+
+          A pair with no name reacts as it always did, so the twelve combos still work.
+
+          `/scriptevent magic:marks` shows each mark on the body you look at, with its name: `Burn #forge  +  Push`.
+
+          A combo that used a name says it: `Firestorm (Burn + Push) #forge`.
+
           ### How to start
 
           1. Get EMC: `/scriptevent magic:value` on an item, then `/scriptevent magic:sacrifice` or `/scriptevent magic:give`.
@@ -188,7 +205,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.10.0" \
+              --title "Magic wizard models FIX 1.11.0" \
               --notes-file release-notes.md
           fi
 
@@ -196,5 +213,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.10.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.11.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
