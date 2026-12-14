@@ -1,4 +1,4 @@
-// Builds every model, its geometry file and its texture.
+// Builds every model, its texture, the chalk mark block, and a 4x preview sheet.
 import fs from "node:fs";
 import path from "node:path";
 import { Canvas } from "./lib/png.mjs";
@@ -6,10 +6,13 @@ import { buildWand } from "./models/wand.mjs";
 import { buildHat } from "./models/hat.mjs";
 import { buildGloves } from "./models/gloves.mjs";
 import { buildRabbit } from "./models/rabbit.mjs";
+import { RUNES } from "../BP_script/scripts/runes.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
+const BP = path.join(ROOT, "BP");
 const RP = path.join(ROOT, "RP");
 const OUT_MODELS = path.join(RP, "models/entity");
+const OUT_TEXTURES = path.join(RP, "textures/entity");
 const OUT_PREVIEW = path.join(ROOT, "tools/preview");
 
 const MODELS = [
@@ -55,3 +58,80 @@ fs.writeFileSync(path.join(ROOT, "tools/model-report.json"), JSON.stringify(repo
 for (const r of report) {
   console.log(`${r.model.padEnd(14)} ${String(r.cubes).padStart(4)} boxes  ${String(r.bones).padStart(2)} bones  ${r.texture}  ${r.identifier}`);
 }
+
+// ---- The chalk mark block -----------------------------------------------
+// A circle is drawn on the blocks. One flat block lies on the top of the
+// block below it and keeps the colour of its rune in a state, so all ten
+// runes share one block type. It has no collision and no selection box: you
+// walk over the drawing, and the circle erases its own chalk.
+const runeKeys = Object.values(RUNES).map((rune) => rune.key);
+
+const INK_GEOMETRY = {
+  format_version: "1.12.0",
+  "minecraft:geometry": [
+    {
+      description: {
+        identifier: "geometry.magic_chalk_mark",
+        texture_width: 16,
+        texture_height: 16,
+        visible_bounds_width: 2,
+        visible_bounds_height: 1,
+        visible_bounds_offset: [0, 0.2, 0],
+      },
+      bones: [
+        {
+          name: "mark",
+          pivot: [0, 0, 0],
+          cubes: [
+            {
+              origin: [-8, 0.05, -8],
+              size: [16, 0.1, 16],
+              uv: Object.fromEntries(
+                ["up", "down", "north", "south", "east", "west"].map((face) => [
+                  face,
+                  { uv: [0, 0], uv_size: [16, 16] },
+                ]),
+              ),
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+const material = (key) => ({
+  "*": { texture: `magic_chalk_${key}`, render_method: "alpha_test" },
+});
+
+const INK_BLOCK = {
+  format_version: "1.21.0",
+  "minecraft:block": {
+    description: {
+      identifier: "magic:chalk_mark",
+      menu_category: { category: "none" },
+      states: {
+        "magic:rune": runeKeys,
+      },
+    },
+    components: {
+      "minecraft:geometry": { identifier: "geometry.magic_chalk_mark" },
+      "minecraft:material_instances": material(runeKeys[0]),
+      "minecraft:light_dampening": 0,
+      "minecraft:collision_box": false,
+      "minecraft:selection_box": false,
+      "minecraft:destructible_by_mining": false,
+      "minecraft:destructible_by_explosion": false,
+    },
+    permutations: runeKeys.map((key) => ({
+      condition: `q.block_state('magic:rune') == '${key}'`,
+      components: { "minecraft:material_instances": material(key) },
+    })),
+  },
+};
+
+fs.mkdirSync(path.join(BP, "blocks"), { recursive: true });
+fs.mkdirSync(path.join(RP, "models/blocks"), { recursive: true });
+fs.writeFileSync(path.join(BP, "blocks/chalk_mark.json"), JSON.stringify(INK_BLOCK, null, 2) + "\n");
+fs.writeFileSync(path.join(RP, "models/blocks/chalk_mark.geo.json"), JSON.stringify(INK_GEOMETRY, null, 2) + "\n");
+console.log(`chalk mark block: 1 block, ${runeKeys.length} rune colours`);

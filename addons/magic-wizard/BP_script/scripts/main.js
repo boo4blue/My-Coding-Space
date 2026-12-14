@@ -1,9 +1,17 @@
 // Wires the add-on together: items, chalk, the wand, and the chat commands.
 import { system, world, ItemStack } from "@minecraft/server";
 import { COMBOS, MARK_NAMES, markList, markNames } from "./marks.js";
-import { CIRCLES, heldItem, lastTap, playerStats, safe, shapes } from "./state.js";
+import { heldItem, lastTap, playerStats, safe, shapes } from "./state.js";
 import { RUNES, SHAPES } from "./runes.js";
-import { circleUnder, drawRune, listCircles, makeFromCode, readCode, saveCircles } from "./circles.js";
+import {
+  circleUnder,
+  drawRune,
+  eraseAllCircles,
+  eraseCircle,
+  listCircles,
+  makeFromCode,
+  readCode,
+} from "./circles.js";
 import { bodyHelp, directionHelp, powerHelp, priceHelp } from "./words.js";
 import { SHAPE_EMC, chargeMana, getEmc, sacrifice, showPrices, showValue, spendEmc } from "./emc.js";
 import { clearPage, quillBar, quillHelp, remember, useQuill } from "./quill.js";
@@ -46,7 +54,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.12.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.12.1.");
   }
 }
 
@@ -74,7 +82,7 @@ function giveChalk(player) {
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.12.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.12.1.");
   }
 }
 
@@ -110,7 +118,7 @@ function summonRabbit(player) {
   const spawn = { x: player.location.x + 1.5, y: player.location.y, z: player.location.z + 1.5 };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.12.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.12.1.");
 }
 
 // Every player with the wand in hand gets the ring, the icons and the mana bar.
@@ -249,14 +257,12 @@ system.afterEvents.scriptEventReceive.subscribe(
           player.sendMessage("§7Stand inside a circle to erase it.");
           return;
         }
-        CIRCLES.splice(CIRCLES.indexOf(circle), 1);
-        saveCircles();
-        player.sendMessage("§7Circle erased.");
+        eraseCircle(circle);
+        player.sendMessage("§7Circle erased. The chalk is off the blocks.");
       }
       if (event.id === "magic:clear") {
-        CIRCLES.length = 0;
-        saveCircles();
-        player.sendMessage("§7Every circle is gone.");
+        eraseAllCircles();
+        player.sendMessage("§7Every circle is gone, and the chalk is off the blocks.");
       }
       // /scriptevent magic:cast 2  casts the second spell
       if (event.id === "magic:cast") {
