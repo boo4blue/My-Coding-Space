@@ -1,0 +1,78 @@
+# Circle magic: the plan
+
+This is the live plan. It shows what is built, and what comes next.
+
+## Where the add-on is now (FIX 1.9.0)
+
+- Ten chalk runes: `F` flame, `I` ice, `M` mending, `O` moon, `W` wind, `G` weight, `P` gate, `S` spirit, `L` storm, `V` void.
+- A circle has one centre, 1 to 9 rings, and one of 5 shapes. Ring order is the program.
+- 3 of one rune seals the circle, 5 makes a grand seal.
+- Circles are saved in the world, with their words, prices, size and material.
+- Every rune leaves a mark on the body it touches. Two different marks make a combo: 12 named pairs, and a fallback for the rest.
+- Four spells, a wand, a mana bar, a rabbit, a kit, ten chalks and the Word Quill.
+- EMC: every item has a value, kept in a world scoreboard. Shapes, spells and the `emc` price word spend it.
+
+## The word system as built
+
+A circle is a **sentence**. Its rings are its **words**.
+
+| Kind | Words | What it does |
+|---|---|---|
+| Rune | F I M O W G P S L V | the element of one ring |
+| Direction | ground, sky, forward, backward, left, right, up, down, diagonal, inward, outward, all | where the ring works |
+| Number | 1 to 9, and -1 to -9 | how far, or the other way |
+| Repeat | x2, x3 | how many times |
+| Target | and, not | players too; invert wind and weight |
+| Strength | weak, strong, mighty | 0.5, 2, 3 times the power |
+| Size | tiny, small, large, huge | 0.6, 0.8, 1.5, 2 times the width of the circle |
+| Material | chalk, ash, salt, ink, bone | power, life, and who it may touch |
+| Price | mana, blood, item, soul, emc | what the ring pays each second |
+| Shape | circle, square, hexagon, octagon, star | first word, or `magic:shape` |
+
+Example: `circle F up 3 x2` reads "flame, upward, 3 blocks, twice".
+
+Strength and price multiply, and the power stops at 6.
+
+## Sigils (FIX 1.10.0)
+
+- `#name` names the whole circle. One to twelve letters or digits.
+- `/scriptevent magic:sigil name` learns and holds a name. A new name costs 100 EMC for each letter, at least 300 and at most 1200.
+- `/scriptevent magic:sigil` shows the names you know. `/scriptevent magic:unsigil` holds none.
+- A named circle only works while its owner holds that name. Otherwise it waits and says so.
+- Spells need names: Star Fall needs `#star`, Rune Ring needs `#ring`, Aegis Ward needs `#ward`. Spark Bolt is free.
+- The star shape needs `#star`.
+
+## What comes next
+
+### Phase: body and nether (1.11.0)
+- Words to control a mob, calm it, make it follow, make it fight for you, and the nether summons.
+- These need the nether material word, so they cost blaze powder.
+
+### Phase: potions (1.12.0)
+- Potion words: speed, strength, slow falling, night vision, fire resistance, water breathing, poison, wither, weakness.
+- They need the lapis material word.
+
+### Phase: world words (1.13.0)
+- Words that change the ground: place, remove, light, water, fire, grow, freeze, melt.
+- Hard caps: 64 blocks for each cast, 3 blocks high, and a list that can never be touched (bedrock, chests, spawners, signs, doors, beds).
+- A confirm step the first time, and `/scriptevent magic:world off`.
+
+### Phase: the book and polish (1.14.0)
+- A page in the grimoire that lists every word, combo and sigil you have found.
+- A light mode for phones: one ring instead of nine.
+- A balance pass on mana, power, EMC and the cap.
+
+## Rules that apply to every phase
+
+- **One version, one release.** The pack names keep the fix number.
+- **Saved circles stay saved.** Anything new goes into the same save, and old saves still load.
+- **Marks, seals and shapes keep working.** An unknown word gives a message, not a crash.
+- **Every new file gets a check** in `tools/check-addon.mjs`.
+- **The game must stay playable on a phone.** Particle budget, mana, a cap on entities.
+- **No new model unless it earns its place.** Items first, entities later.
+
+## What Bedrock cannot do
+
+- No picture drawn on the screen by a pack. Menus are Bedrock forms and the action bar.
+- No more than nine rings: each ring costs particles.
+- No way to read the block the player tapped. Directions and distance are the way around it.
