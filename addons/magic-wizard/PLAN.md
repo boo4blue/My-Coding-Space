@@ -2,7 +2,7 @@
 
 This is the live plan. It shows what is built, and what comes next.
 
-## Where the add-on is now (FIX 1.15.0)
+## Where the add-on is now (FIX 1.15.1)
 
 - Ten chalk runes: `F` flame, `I` ice, `M` mending, `O` moon, `W` wind, `G` weight, `P` gate, `S` spirit, `L` storm, `V` void.
 - A circle has one centre, 1 to 9 rings, and one of 5 shapes. Ring order is the program.
@@ -89,17 +89,19 @@ Strength and price multiply, and the power stops at 6.
 
 ## The storage screen (FIX 1.15.0)
 
-- The book has five tabs: Circle, Sigils, Chalk, Words and Magic. Each tab is one page, and the tab row sits at the bottom of every page.
+- The book has five tabs: Circle, Sigils, Chalk, Words and Magic. Each tab is one page, and the tab row is the first row of every page.
+- Every slot button and every chalk button shows the picture of its chalk, taken from the item icon.
 - The Chalk tab lists every chalk in the bag with its count. Tap one and its book opens on the Circle page.
 - The Sigils tab lists the ten sigils. Tap one and the next empty slot takes it, so one circle can hold rings of different elements.
 - The Circle page draws the circle over the slots: nine lines, the colour and the name of each ring, and a marker on the picked ring.
 - Nine slot buttons follow the drawing. An empty slot shows the sigil that will go in; a full slot picks its ring.
 - The Words tab changes the picked ring: where it works, how hard, how wide, the material and the price.
+- The Circle page keeps only the rings, the chalk, the sigil and the code, so it fits a phone screen.
 - Bedrock forms hold buttons and text only. The slots are buttons and the circle is text, so there is no drag and no real chest screen.
 
 ## What comes next
 
-### Phase: the nether summons (1.15.1)
+### Phase: the nether summons (1.15.2)
 - A nether circle that summons a nether mob, and the words to send it home.
 
 ### Phase: potions (1.16.0)
