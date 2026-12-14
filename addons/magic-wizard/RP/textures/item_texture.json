@@ -4,6 +4,10 @@
   "texture_data": {
     "magic_wand": { "textures": "textures/items/magic_wand" },
     "wizard_hat": { "textures": "textures/items/wizard_hat" },
-    "magic_gloves": { "textures": "textures/items/magic_gloves" }
+    "magic_gloves": { "textures": "textures/items/magic_gloves" },
+    "chalk_flame": { "textures": "textures/items/chalk_flame" },
+    "chalk_frost": { "textures": "textures/items/chalk_frost" },
+    "chalk_heal": { "textures": "textures/items/chalk_heal" },
+    "chalk_moon": { "textures": "textures/items/chalk_moon" }
   }
 }
