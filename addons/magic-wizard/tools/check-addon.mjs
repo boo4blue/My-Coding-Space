@@ -560,6 +560,29 @@ ok(script.includes("queueRing"), "circles.js never asks for chalk marks");
 ok(script.includes("clearInk"), "circles.js never takes the chalk off the blocks");
 ok(script.includes("eraseAllCircles"), "the script cannot erase every circle and its chalk");
 
+// 17. the Chalk Book: a phone menu for the sigils, the circles and the prices
+const menuFile = path.join(BPS, "scripts/menu.js");
+ok(fs.existsSync(menuFile), "scripts/menu.js is missing");
+const menuScript = fs.existsSync(menuFile) ? fs.readFileSync(menuFile, "utf8") : "";
+for (const name of ["openChalkMenu", "openCircles", "openWhere", "openHow", "openMagic", "openPrice", "openMaterial", "openShapes", "codeOf", "PRESETS", "ActionFormData"]) {
+  ok(menuScript.includes(name), `menu.js has no ${name}`);
+}
+const presetCount = [...menuScript.matchAll(/code: "/g)].length;
+ok(presetCount === 10, `expected 10 ready-made circles, found ${presetCount}`);
+for (const preset of ["Fire Ring", "Frost Trap", "Mending Circle", "Gate Ring", "Spirit Ring", "Storm Ring", "Void Ring", "Blood Pact", "Nether Guard", "EMC Well"]) {
+  ok(menuScript.includes(preset), `menu.js has no ${preset} circle`);
+}
+// blood and equivalent exchange are gated by a value before the book draws
+ok(menuScript.includes("bone"), "the book has no blood material");
+ok(menuScript.includes("RING_EMC") && menuScript.includes("getEmc(player) < RING_EMC"), "the book does not check the EMC value");
+ok(menuScript.includes("healthOf(player) <= 6"), "the book does not check the health for a blood price");
+ok(menuScript.includes("offhandOf"), "the book does not check the off hand for the item price");
+ok(menuScript.includes("BOOK_RINGS"), "the book has no ring limit");
+ok(menuScript.includes("parseSentence") && menuScript.includes("makeFromCode"), "the book does not use the word rules");
+ok(script.includes("magic:book"), "the script has no magic:book command");
+ok(script.includes("openChalkMenu(player)"), "main.js never opens the Chalk Book");
+ok(script.includes("openChalkMenu") && script.includes("RUNES[item.typeId]"), "a chalk never opens the book");
+
 // 15. file count and zip check
 const zipPath = path.join(ROOT, "..", "magic-wizard.mcaddon");
 if (fs.existsSync(zipPath)) {
