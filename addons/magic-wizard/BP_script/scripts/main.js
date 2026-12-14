@@ -5,6 +5,7 @@ import { RUNES, SHAPES } from "./runes.js";
 import { circleUnder, drawRune, listCircles, makeFromCode, readCode, saveCircles } from "./circles.js";
 import { COMBOS, MARK_NAMES, markList } from "./marks.js";
 import { directionHelp, powerHelp, priceHelp } from "./words.js";
+import { SHAPE_EMC, chargeMana, getEmc, sacrifice, showPrices, showValue, spendEmc } from "./emc.js";
 import { SPELLS, castSpell, cycleSpell, drawOrbit, openSpellMenu, showManaBar } from "./hud.js";
 
 const KIT = ["magic:wand", "magic:hat", "magic:gloves"];
@@ -43,7 +44,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.7.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.8.0.");
   }
 }
 
@@ -71,7 +72,7 @@ function giveChalk(player) {
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.7.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.8.0.");
   }
 }
 
@@ -105,7 +106,7 @@ function summonRabbit(player) {
   const spawn = { x: player.location.x + 1.5, y: player.location.y, z: player.location.z + 1.5 };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.7.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.8.0.");
 }
 
 // Every player with the wand in hand gets the ring, the icons and the mana bar.
@@ -178,6 +179,12 @@ system.afterEvents.scriptEventReceive.subscribe(
       if (event.id === "magic:marks") showMarks(player);
       if (event.id === "magic:combos") showCombos(player);
       if (event.id === "magic:make" || event.id === "magic:say") makeFromCode(player, event.message);
+      if (event.id === "magic:value" || event.id === "magic:values") showValue(player);
+      if (event.id === "magic:sacrifice") sacrifice(player, false);
+      if (event.id === "magic:give") sacrifice(player, true);
+      if (event.id === "magic:charge") chargeMana(player);
+      if (event.id === "magic:prices") showPrices(player);
+      if (event.id === "magic:emc") player.sendMessage(`§6EMC§f store: §e${getEmc(player)}`);
       if (event.id === "magic:trade") {
         player.sendMessage("§dEquivalent exchange§7: a price word makes the ring pay before it works.");
         player.sendMessage(priceHelp());
@@ -187,17 +194,23 @@ system.afterEvents.scriptEventReceive.subscribe(
         player.sendMessage("§dWords§7: after a rune you can put a direction, a distance, x2 or x3, and, not, a strength word and a size word.");
         player.sendMessage(directionHelp());
         player.sendMessage(powerHelp());
-        player.sendMessage("§7Prices: §fmana blood item soul§7. Try §f/scriptevent magic:trade");
+        player.sendMessage("§7Prices: §fmana blood item soul emc§7. Try §f/scriptevent magic:trade");
         player.sendMessage("§7Example: §f/scriptevent magic:say star F up 3 x2 I -4");
       }
       if (event.id === "magic:shape") {
         const pick = (event.message ?? "").trim().toLowerCase();
         if (!SHAPES.includes(pick)) {
           player.sendMessage(`§7Shapes: §f${SHAPES.join(" ")}`);
+          player.sendMessage(`§7Prices: §f${SHAPES.map((s) => `${s} ${SHAPE_EMC[s] ?? 0}`).join(", ")}§7 EMC`);
+          return;
+        }
+        const cost = SHAPE_EMC[pick] ?? 0;
+        if (cost && !spendEmc(player, cost)) {
+          player.sendMessage(`§cA ${pick} costs ${cost} EMC. You have ${getEmc(player)}.`);
           return;
         }
         shapes.set(player.id, pick);
-        player.sendMessage(`§dYour next circle is a ${pick}.`);
+        player.sendMessage(`§dYour next circle is a ${pick}.${cost ? ` §7(${cost} EMC paid)` : ""}`);
       }
       if (event.id === "magic:erase") {
         const circle = circleUnder(player);
