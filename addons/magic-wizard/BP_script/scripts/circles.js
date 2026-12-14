@@ -19,6 +19,7 @@ import { runeEffect, stormBolt } from "./effects.js";
 import { RING_EMC, spendEmc } from "./emc.js";
 import { heldSigil } from "./sigil.js";
 import { bodyEffect, runFollowers, takeBlaze } from "./body.js";
+import { clearInk, drawInk, queueRing } from "./chalk.js";
 
 export const MAX_CIRCLES = 4;
 export const CIRCLE_LIFE = 3600;
@@ -78,6 +79,7 @@ export function saveCircles() {
     fx: circle.fx ?? 1,
     fz: circle.fz ?? 0,
     left: Math.max(0, circle.until - system.currentTick),
+    k: circle.ink ?? [],
   }));
   safe("save circles", () => world.setDynamicProperty(SAVE_KEY, JSON.stringify(data)));
 }
@@ -114,6 +116,7 @@ export function restoreCircles() {
       fx: Number.isFinite(entry.fx) ? entry.fx : 1,
       fz: Number.isFinite(entry.fz) ? entry.fz : 0,
       until: system.currentTick + Math.max(200, Math.min(CIRCLE_LIFE, Number(entry.left) || 0)),
+      ink: Array.isArray(entry.k) ? entry.k : [],
     });
   }
   while (CIRCLES.length > MAX_CIRCLES) CIRCLES.shift();
@@ -122,77 +125,13 @@ export function restoreCircles() {
 restoreCircles();
 
 // ---- Drawing ------------------------------------------------------------
-// Each rune gets its own small mark on its ring, so the rings are easy to read.
-function runeMark(rune, circle, radius, y) {
-  const a0 = -Math.PI / 2;
-  const dot = (a, r, effect = rune.dust) =>
-    safe("mark", () =>
-      circle.dimension.spawnParticle(effect, {
-        x: circle.x + Math.cos(a) * r,
-        y,
-        z: circle.z + Math.sin(a) * r,
-      }),
-    );
-  const key = rune.key;
-  if (key === "flame") {
-    dot(a0, radius * 0.96);
-    dot(a0, radius * 0.9);
-    dot(a0 - 0.06, radius * 0.84);
-  } else if (key === "frost") {
-    dot(a0 - 0.05, radius * 0.92);
-    dot(a0 + 0.05, radius * 0.92);
-    dot(a0, radius * 0.84);
-  } else if (key === "heal") {
-    dot(a0, radius * 0.94);
-    dot(a0 - 0.04, radius * 0.88);
-    dot(a0 + 0.04, radius * 0.88);
-  } else if (key === "moon") {
-    for (let k = 0; k < 4; k++) dot(a0 + (k / 4) * 0.5, radius * 0.9);
-  } else if (key === "wind" || key === "gravity") {
-    // an arrow on the ring: wind points out, weight points in
-    const out = key === "wind" ? 1 : -1;
-    for (let k = 0; k < 3; k++) dot(a0, radius + out * (0.04 + k * 0.06));
-    dot(a0 - 0.07, radius + out * 0.06);
-    dot(a0 + 0.07, radius + out * 0.06);
-  } else if (key === "gate") {
-    dot(a0 - 0.09, radius);
-    dot(a0 + 0.09, radius);
-    safe("gate mark", () => circle.dimension.spawnParticle("magic:orbit_cyan", { x: circle.x, y, z: circle.z }));
-  } else if (key === "spirit") {
-    dot(a0 - 0.05, radius * 0.94);
-    dot(a0 + 0.05, radius * 0.94);
-    dot(a0 - 0.1, radius * 0.86);
-    dot(a0 + 0.1, radius * 0.86);
-  } else if (key === "storm") {
-    dot(a0, radius * 0.98);
-    dot(a0 - 0.05, radius * 0.9);
-    dot(a0 + 0.05, radius * 0.84);
-  } else if (key === "void") {
-    for (let k = 0; k < 5; k++) dot(a0 + (k / 5) * Math.PI * 2, radius * 0.9, "magic:orbit_dark");
-  }
-}
-
-export function drawCircle(circle, tick) {
-  const y = circle.y + 0.09;
-  for (let i = 0; i < circle.runes.length; i++) {
-    const rune = circle.runes[i];
-    const radius = ringRadius(circle, i);
-    const spin = tick * 0.008 * (i % 2 === 0 ? 1 : -1);
-    const dots = circle.shape === "circle" ? 12 : 16;
-    for (let k = 0; k < dots; k++) {
-      const a = spin + (k / dots) * Math.PI * 2;
-      const r = radius * shapeRadius(circle.shape, a);
-      safe("rune dot", () =>
-        circle.dimension.spawnParticle(rune.dust, {
-          x: circle.x + Math.cos(a) * r,
-          y,
-          z: circle.z + Math.sin(a) * r,
-        }),
-      );
-    }
-    runeMark(rune, circle, radius, y + 0.01);
-  }
-  safe("rune centre", () => circle.dimension.spawnParticle("magic:orbit_gold", { x: circle.x, y: y + 0.05, z: circle.z }));
+// The rings are chalk marks on the blocks themselves (see chalk.js), so the
+// drawing follows the ground and stays on it. Only a soft glow in the middle
+// of the circle is left in the air.
+export function drawCircle(circle) {
+  safe("rune centre", () =>
+    circle.dimension.spawnParticle("magic:orbit_gold", { x: circle.x, y: circle.y + 0.15, z: circle.z }),
+  );
 }
 
 // ---- Equivalent exchange ------------------------------------------------
@@ -357,6 +296,7 @@ export function drawRune(player, rune) {
     existing.mods.push({});
     existing.until = system.currentTick + CIRCLE_LIFE;
     existing.seal = undefined;
+    queueRing(existing, existing.runes.length - 1);
     saveCircles();
     const size = existing.runes.length;
     player.sendMessage(`${rune.colour}Ring ${size}§f: ${rune.colour}${rune.name}§f. Code: §f${wordsOf(existing)}`);
@@ -388,7 +328,11 @@ export function drawRune(player, rune) {
     until: system.currentTick + CIRCLE_LIFE,
   };
   CIRCLES.push(circle);
-  while (CIRCLES.length > MAX_CIRCLES) CIRCLES.shift();
+  while (CIRCLES.length > MAX_CIRCLES) {
+    const gone = CIRCLES.shift();
+    if (gone) clearInk(gone);
+  }
+  queueRing(circle, 0);
   saveCircles();
 
   for (let i = 0; i < 20; i++) {
@@ -434,7 +378,10 @@ export function makeFromCode(player, message) {
 
   // a code replaces the circle you stand in
   const old = circleUnder(player);
-  if (old) CIRCLES.splice(CIRCLES.indexOf(old), 1);
+  if (old) {
+    clearInk(old);
+    CIRCLES.splice(CIRCLES.indexOf(old), 1);
+  }
 
   // the material decides how long the circle lasts, and what it takes to draw
   const material = materialOf({ mods });
@@ -469,7 +416,11 @@ export function makeFromCode(player, message) {
     mods,
     until: system.currentTick + CIRCLE_LIFE * material.life,
   });
-  while (CIRCLES.length > MAX_CIRCLES) CIRCLES.shift();
+  while (CIRCLES.length > MAX_CIRCLES) {
+    const gone = CIRCLES.shift();
+    if (gone) clearInk(gone);
+  }
+  for (let i = 0; i < runes.length; i++) queueRing(CIRCLES[CIRCLES.length - 1], i);
   saveCircles();
   safe("code sound", () =>
     player.dimension.playSound(
@@ -494,6 +445,20 @@ export function readCode(player) {
   player.sendMessage(`§7Copy: §f/scriptevent magic:say ${circle.shape} ${wordsOf(circle)}`);
 }
 
+// Erase one circle, or all of them, and take the chalk off the blocks.
+export function eraseCircle(circle) {
+  clearInk(circle);
+  const at = CIRCLES.indexOf(circle);
+  if (at >= 0) CIRCLES.splice(at, 1);
+  saveCircles();
+}
+
+export function eraseAllCircles() {
+  for (const circle of CIRCLES) clearInk(circle);
+  CIRCLES.length = 0;
+  saveCircles();
+}
+
 export function listCircles(player) {
   if (!CIRCLES.length) {
     player.sendMessage("§7No circles on the ground.");
@@ -516,11 +481,13 @@ system.runInterval(() => {
   let expired = false;
   for (let i = CIRCLES.length - 1; i >= 0; i--) {
     if (tick >= CIRCLES[i].until) {
+      clearInk(CIRCLES[i]);
       CIRCLES.splice(i, 1);
       expired = true;
     }
   }
   if (expired) saveCircles();
+  if (drawInk()) saveCircles();
   if (tick % 400 === 0) sweepMarks(tick);
   if (tick % 20 === 0) runFollowers(tick);
 
@@ -536,7 +503,7 @@ system.runInterval(() => {
         break;
       }
     }
-    if (seen && tick % 6 === 0) drawCircle(circle, tick);
+    if (seen && tick % 20 === 0) drawCircle(circle);
     if (tick % 10 !== 0) continue;
 
     const bodies = bodiesIn(circle);
