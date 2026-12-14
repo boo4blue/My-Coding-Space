@@ -40,11 +40,14 @@ jobs:
           combos=$(grep -c 'key: "' BP_script/scripts/marks.js)
           echo "named combos: $combos"
           test "$combos" -eq 12
-          prices=$(grep -c 'label: "' BP_script/scripts/words.js)
-          echo "prices: $prices"
-          test "$prices" -eq 4
+          for table in PRICES STRENGTHS SIZES; do
+            grep -q "export const $table" BP_script/scripts/words.js || { echo "words.js has no $table table"; exit 1; }
+          done
           for word in ground sky forward backward left right up down diagonal inward outward all; do
             grep -q "\"$word\"" BP_script/scripts/words.js || { echo "missing direction $word"; exit 1; }
+          done
+          for word in weak strong mighty tiny small large huge; do
+            grep -q "$word: {" BP_script/scripts/words.js || { echo "missing word $word"; exit 1; }
           done
           for file in BP_script/scripts/*.js; do
             # main.js is the entry file: it imports but exports nothing
@@ -53,6 +56,7 @@ jobs:
           done
           grep -q "magic:say" BP_script/scripts/main.js
           grep -q "payPrice" BP_script/scripts/circles.js
+          grep -q "circleSize" BP_script/scripts/circles.js
           echo "script tables ok"
 
       - name: Check every JSON file
@@ -83,23 +87,23 @@ jobs:
           unzip -tq magic-wizard.mcaddon
           unzip -l magic-wizard.mcaddon | grep -c 'items/chalk_'
           unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/words.js | grep -c 'power:'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -cE 'payPrice|warnUnpaid|owner'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/words.js | grep -cE 'STRENGTHS|SIZES'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/ring.js | grep -c 'circleSize'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.6.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.7.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.6.0
+          ### Magic wizard models - FIX 1.7.0
 
-          **Download:** `magic-wizard-FIX-1.6.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.7.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.6.0**, **Arcane Wizard Magic FIX 1.6.0** and **Arcane Wizard Models FIX 1.6.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.7.0**, **Arcane Wizard Magic FIX 1.7.0** and **Arcane Wizard Models FIX 1.7.0**.
 
           ### Install
 
@@ -109,42 +113,50 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk.
 
-          ### New: equivalent exchange
+          ### New: strength words
 
-          A circle can now carry a **price word**. A ring with a price pays every time it works, and it hits harder because of it. If the price cannot be paid, that ring does nothing and tells you why. There is no free magic.
+          A strength word makes one ring work harder or softer.
 
-          | Price word | What it takes | Power |
-          |---|---|---|
-          | `mana` | 6 mana from the caster | x1 |
-          | `blood` | 3 of the caster's health | x2 |
-          | `item` | 1 item from the caster's off hand | x1.5 |
-          | `soul` | the life of one mob inside the circle | x3 |
+          | Word | Power |
+          |---|---|
+          | `weak` | half |
+          | `strong` | twice |
+          | `mighty` | three times |
 
-          The price is taken once a second, for each ring that has one. The price comes from the player who drew the circle. A circle left behind by a player who has gone takes no blood and no items, so those rings stop.
+          Strength and a price multiply. `strong soul` is six times the power, and the power stops at six, so one ring cannot break the world.
 
-          `soul` does not need the caster. It looks for a mob in the circle and kills it. If no mob is inside, nothing happens.
+          ### New: size words
 
-          Blood stops at 2 hearts. The circle will not kill you to pay itself.
+          A size word makes the whole circle wider or tighter. It moves the rings, the drawing, and the reach of a point, all together.
+
+          | Word | Width |
+          |---|---|
+          | `tiny` | 0.6 times |
+          | `small` | 0.8 times |
+          | `large` | 1.5 times |
+          | `huge` | twice |
+
+          The first size word in the circle sets the size for everyone. A wide circle has wide bands, so more mobs stand inside one ring.
 
           ### Examples
 
-          - `/scriptevent magic:say circle F blood` - flame that costs 3 health a second and hits twice as hard.
-          - `/scriptevent magic:say star L soul` - lightning powered by one mob inside the circle, three times as strong.
-          - `/scriptevent magic:say square I item` - ice that eats one item from your off hand each second.
-          - `/scriptevent magic:say circle M mana` - the cheap way: healing paid with mana.
+          - `/scriptevent magic:say circle F strong` - flame at twice the power.
+          - `/scriptevent magic:say circle I weak large` - a wide circle of gentle ice that slows a big group.
+          - `/scriptevent magic:say hexagon W huge all` - wind on every body in a very wide circle.
+          - `/scriptevent magic:say star L strong soul` - lightning at six times the power, paid with one mob.
 
-          ### `/scriptevent magic:trade`
+          ### `/scriptevent magic:words`
 
-          Lists the four prices in chat.
+          Lists every direction, strength and size word in chat.
 
-          ### Everything from 1.5.0 still works
+          ### Everything from 1.6.0 still works
 
-          Ten runes, nine rings, seals, five shapes, saved circles, the word language (`magic:say`, directions, distances, `x2`, `and`, `not`), the marks and the twelve combos.
+          Ten runes, nine rings, seals, five shapes, saved circles, the word language, the four prices (`mana`, `blood`, `item`, `soul`), the marks and the twelve combos.
 
           ### Notes
 
-          A price word is the last word of its ring. One price for each rune: two price words on one rune is refused.
-          Marks live in the script, so they are gone after a reload. Circles, their words and their prices are saved.
+          Size belongs to the circle, so one size word is enough. Strength belongs to one ring, so each ring can be different.
+          Marks live in the script, so they are gone after a reload. Circles, their words, their prices and their size are saved.
           NOTES
           echo "notes written"
 
@@ -160,7 +172,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.6.0" \
+              --title "Magic wizard models FIX 1.7.0" \
               --notes-file release-notes.md
           fi
 
@@ -168,5 +180,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.6.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.7.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"

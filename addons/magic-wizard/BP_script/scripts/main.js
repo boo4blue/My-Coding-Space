@@ -4,7 +4,7 @@ import { CIRCLES, heldItem, lastTap, playerStats, safe, shapes } from "./state.j
 import { RUNES, SHAPES } from "./runes.js";
 import { circleUnder, drawRune, listCircles, makeFromCode, readCode, saveCircles } from "./circles.js";
 import { COMBOS, MARK_NAMES, markList } from "./marks.js";
-import { directionHelp, priceHelp } from "./words.js";
+import { directionHelp, powerHelp, priceHelp } from "./words.js";
 import { SPELLS, castSpell, cycleSpell, drawOrbit, openSpellMenu, showManaBar } from "./hud.js";
 
 const KIT = ["magic:wand", "magic:hat", "magic:gloves"];
@@ -43,7 +43,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.6.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.7.0.");
   }
 }
 
@@ -71,7 +71,7 @@ function giveChalk(player) {
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.6.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.7.0.");
   }
 }
 
@@ -105,7 +105,7 @@ function summonRabbit(player) {
   const spawn = { x: player.location.x + 1.5, y: player.location.y, z: player.location.z + 1.5 };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.6.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.7.0.");
 }
 
 // Every player with the wand in hand gets the ring, the icons and the mana bar.
@@ -184,8 +184,10 @@ system.afterEvents.scriptEventReceive.subscribe(
         player.sendMessage("§7Example: §f/scriptevent magic:say circle F blood");
       }
       if (event.id === "magic:words") {
-        player.sendMessage("§dWords§7: after a rune you can put a direction, a distance, x2 or x3, and, not.");
+        player.sendMessage("§dWords§7: after a rune you can put a direction, a distance, x2 or x3, and, not, a strength word and a size word.");
         player.sendMessage(directionHelp());
+        player.sendMessage(powerHelp());
+        player.sendMessage("§7Prices: §fmana blood item soul§7. Try §f/scriptevent magic:trade");
         player.sendMessage("§7Example: §f/scriptevent magic:say star F up 3 x2 I -4");
       }
       if (event.id === "magic:shape") {
