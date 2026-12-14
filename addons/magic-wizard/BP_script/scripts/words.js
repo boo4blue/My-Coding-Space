@@ -36,6 +36,30 @@ export const DIRECTION_HELP = {
 
 export const MAX_TIMES = 3;
 
+// Strength is how hard one ring works. The price multiplies it.
+export const STRENGTHS = {
+  weak: { key: "weak", power: 0.5, label: "half power" },
+  strong: { key: "strong", power: 2, label: "twice the power" },
+  mighty: { key: "mighty", power: 3, label: "three times the power" },
+};
+
+// Size is how wide the whole circle is. The first size word in the circle wins.
+export const SIZES = {
+  tiny: { key: "tiny", scale: 0.6, label: "a small circle" },
+  small: { key: "small", scale: 0.8, label: "a tighter circle" },
+  large: { key: "large", scale: 1.5, label: "a wider circle" },
+  huge: { key: "huge", scale: 2, label: "a very wide circle" },
+};
+
+// Power stops here, so one ring cannot flatten a village in a second.
+export const MAX_POWER = 6;
+
+export function powerHelp() {
+  const lines = Object.values(STRENGTHS).map((word) => `§f${word.key}§7 ${word.label}`);
+  lines.push(...Object.values(SIZES).map((word) => `§f${word.key}§7 ${word.label}`));
+  return lines.join("\n");
+}
+
 // Equivalent exchange: a price word makes the circle pay before it works.
 // More value taken, more power given.
 export const PRICES = {
@@ -103,6 +127,15 @@ export function parseSentence(message) {
       last().mod.not = true;
       continue;
     }
+    if (STRENGTHS[lower]) {
+      last().mod.strength = STRENGTHS[lower].key;
+      continue;
+    }
+    if (SIZES[lower]) {
+      // the size word belongs to the whole circle, not to one ring
+      last().mod.size = SIZES[lower].key;
+      continue;
+    }
     if (PRICES[lower]) {
       // the ring is paid for, and pays more power because of it
       if (last().mod.price) return { shape, rings: [], error: "one price for each rune" };
@@ -125,6 +158,8 @@ export function wordsOf(circle) {
       if (mod.times) text += " x" + mod.times;
       if (mod.hitPlayers) text += " and";
       if (mod.not) text += " not";
+      if (mod.strength) text += " " + mod.strength;
+      if (mod.size) text += " " + mod.size;
       if (mod.price) text += " " + mod.price;
       return text;
     })
@@ -162,6 +197,8 @@ export function describeRing(rune, mod, index) {
   if (mod.times) parts.push(`§ex${mod.times}`);
   if (mod.hitPlayers) parts.push("§eand");
   if (mod.not) parts.push("§enot");
+  if (mod.strength) parts.push(`§e${mod.strength}`);
+  if (mod.size) parts.push(`§e${mod.size}`);
   if (mod.price) parts.push(`§6${mod.price}`);
   return parts.join("§7 ");
 }
