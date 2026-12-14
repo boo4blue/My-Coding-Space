@@ -1,0 +1,38 @@
+{
+  "resource_pack_name": "arcane_wizard",
+  "texture_name": "atlas.terrain",
+  "padding": 8,
+  "num_mip_levels": 4,
+  "texture_data": {
+    "magic_chalk_flame": {
+      "textures": "textures/blocks/chalk_mark_flame"
+    },
+    "magic_chalk_frost": {
+      "textures": "textures/blocks/chalk_mark_frost"
+    },
+    "magic_chalk_heal": {
+      "textures": "textures/blocks/chalk_mark_heal"
+    },
+    "magic_chalk_moon": {
+      "textures": "textures/blocks/chalk_mark_moon"
+    },
+    "magic_chalk_wind": {
+      "textures": "textures/blocks/chalk_mark_wind"
+    },
+    "magic_chalk_gravity": {
+      "textures": "textures/blocks/chalk_mark_gravity"
+    },
+    "magic_chalk_gate": {
+      "textures": "textures/blocks/chalk_mark_gate"
+    },
+    "magic_chalk_spirit": {
+      "textures": "textures/blocks/chalk_mark_spirit"
+    },
+    "magic_chalk_storm": {
+      "textures": "textures/blocks/chalk_mark_storm"
+    },
+    "magic_chalk_void": {
+      "textures": "textures/blocks/chalk_mark_void"
+    }
+  }
+}
