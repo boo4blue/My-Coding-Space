@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const BP = path.join(ROOT, "BP");
 const RP = path.join(ROOT, "RP");
+const BPS = path.join(ROOT, "BP_script");
 const errors = [];
 const notes = [];
 let checks = 0;
@@ -25,7 +26,7 @@ const ok = (condition, message) => {
 };
 
 // 1. every JSON file parses
-const files = [...walk(BP), ...walk(RP)];
+const files = [...walk(BP), ...walk(BPS), ...walk(RP)];
 const json = new Map();
 for (const file of files.filter((f) => f.endsWith(".json"))) {
   try {
@@ -38,7 +39,8 @@ for (const file of files.filter((f) => f.endsWith(".json"))) {
 // 2. manifests
 const bpManifest = json.get(path.join(BP, "manifest.json"));
 const rpManifest = json.get(path.join(RP, "manifest.json"));
-for (const [name, manifest] of [["BP", bpManifest], ["RP", rpManifest]]) {
+const bpsManifest = json.get(path.join(BPS, "manifest.json"));
+for (const [name, manifest] of [["BP", bpManifest], ["RP", rpManifest], ["BP_script", bpsManifest]]) {
   ok(Boolean(manifest), `${name} manifest missing`);
   if (!manifest) continue;
   ok(manifest.format_version === 2, `${name} manifest format_version must be 2`);
@@ -46,17 +48,29 @@ for (const [name, manifest] of [["BP", bpManifest], ["RP", rpManifest]]) {
   ok(Array.isArray(manifest.header.min_engine_version), `${name} min_engine_version must be an array`);
   for (const module of manifest.modules) ok(Array.isArray(module.version), `${name} module version must be an array`);
 }
-const uuids = [bpManifest.header.uuid, ...bpManifest.modules.map((m) => m.uuid), rpManifest.header.uuid, ...rpManifest.modules.map((m) => m.uuid)];
+const uuids = [
+  bpManifest.header.uuid,
+  ...bpManifest.modules.map((m) => m.uuid),
+  rpManifest.header.uuid,
+  ...rpManifest.modules.map((m) => m.uuid),
+  bpsManifest.header.uuid,
+  ...bpsManifest.modules.map((m) => m.uuid),
+];
 ok(new Set(uuids).size === uuids.length, "manifest UUIDs are not unique");
+for (const [name, manifest] of [["BP", bpManifest], ["RP", rpManifest], ["BP_script", bpsManifest]]) {
+  ok(manifest.header.name.includes("FIX"), `${name} name must say FIX so the phone user can tell it apart`);
+}
+// the items pack must hold no script, so a script error can never hide the items
 ok(
-  bpManifest.dependencies.some((d) => d.uuid === rpManifest.header.uuid),
-  "BP does not depend on the RP",
+  bpManifest.modules.every((m) => m.type === "data"),
+  "BP must have no script module, or a script error hides the items",
 );
-const scriptModule = bpManifest.modules.find((m) => m.type === "script");
+ok(!bpManifest.dependencies, "BP must have no dependencies, or a missing pack hides the items");
+const scriptModule = bpsManifest.modules.find((m) => m.type === "script");
 ok(scriptModule && scriptModule.entry === "scripts/main.js", "script module entry is wrong");
-ok(fs.existsSync(path.join(BP, "scripts/main.js")), "scripts/main.js is missing");
-const scriptDep = bpManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
-ok(scriptDep?.version === "1.16.0", "wrong @minecraft/server version");
+ok(fs.existsSync(path.join(BPS, "scripts/main.js")), "BP_script/scripts/main.js is missing");
+const scriptDep = bpsManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
+ok(scriptDep?.version === "1.13.0", "wrong @minecraft/server version");
 ok(bpManifest.header.min_engine_version.join(".") === "1.21.0", "BP min_engine_version should be 1.21.0");
 
 // 3. geometry: identifiers, UV bounds, texture size match
@@ -215,16 +229,14 @@ for (const [file, data] of items) {
     ok(w === 16 && h === 16, `${file}: icon is ${w}x${h}, expected 16x16`);
   }
   ok(Boolean(components["minecraft:display_name"]?.value), `${file}: no display name`);
-  ok(data.format_version === "1.21.10", `${file}: item format_version must be a released version`);
+  ok(data.format_version === "1.20.50", `${file}: item format_version must be the old, tested version`);
   // the game drops the whole item if a component is unknown, so keep to the safe set
   const allowed = new Set([
     "minecraft:icon",
     "minecraft:display_name",
     "minecraft:max_stack_size",
     "minecraft:hand_equipped",
-    "minecraft:glint",
     "minecraft:durability",
-    "minecraft:repairable",
     "minecraft:wearable",
   ]);
   for (const key of Object.keys(components)) {
@@ -254,7 +266,7 @@ for (const file of files.filter((f) => f.endsWith(".js"))) {
 }
 
 // 11. the script gives every item without a custom component
-const script = fs.readFileSync(path.join(BP, "scripts/main.js"), "utf8");
+const script = fs.readFileSync(path.join(BPS, "scripts/main.js"), "utf8");
 for (const [, data] of items) {
   const id = data["minecraft:item"].description.identifier;
   ok(script.includes(`"${id}"`), `script never mentions ${id}`);
@@ -270,6 +282,7 @@ const zipPath = path.join(ROOT, "..", "magic-wizard.mcaddon");
 if (fs.existsSync(zipPath)) {
   const listing = execFileSync("unzip", ["-l", zipPath], { encoding: "utf8" });
   ok(listing.includes("BP/manifest.json"), "zip is missing BP/manifest.json");
+  ok(listing.includes("BP_script/manifest.json"), "zip is missing BP_script/manifest.json");
   ok(listing.includes("RP/manifest.json"), "zip is missing RP/manifest.json");
   execFileSync("unzip", ["-t", zipPath], { stdio: "pipe" });
   checks++;
