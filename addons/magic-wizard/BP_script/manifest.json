@@ -1,10 +1,10 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Arcane Wizard Magic FIX 1.12.1",
-    "description": "Ten rune circles drawn in chalk on the blocks, with words and prices, shapes, seals, saved circles, marks, twelve combos and equivalent exchange.",
+    "name": "Arcane Wizard Magic FIX 1.13.0",
+    "description": "The Chalk Book menu for sigils, words, materials and ready-made circles, with prices, shapes, seals, saved circles, marks, twelve combos and equivalent exchange.",
     "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e03",
-    "version": [1, 12, 1],
+    "version": [1, 13, 0],
     "min_engine_version": [1, 21, 0]
   },
   "modules": [
@@ -12,7 +12,7 @@
       "type": "script",
       "language": "javascript",
       "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e04",
-      "version": [1, 12, 1],
+      "version": [1, 13, 0],
       "entry": "scripts/main.js"
     }
   ],
