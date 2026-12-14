@@ -1,0 +1,27 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "magic:magic_rabbit",
+      "materials": { "default": "entity_alphatest" },
+      "textures": { "default": "textures/entity/magic_rabbit" },
+      "geometry": { "default": "geometry.magic_rabbit.arcane" },
+      "animations": {
+        "idle": "animation.magic_rabbit.idle",
+        "walk": "animation.magic_rabbit.walk",
+        "aura": "animation.magic_rabbit.aura"
+      },
+      "particle_effects": {
+        "aura": "magic:mote_swirl"
+      },
+      "scripts": {
+        "animate": ["idle", "walk", "aura"]
+      },
+      "render_controllers": ["controller.render.magic_rabbit"],
+      "spawn_egg": {
+        "base_color": "#cbbbef",
+        "overlay_color": "#3b3388"
+      }
+    }
+  }
+}

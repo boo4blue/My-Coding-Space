@@ -78,7 +78,7 @@ jobs:
           | Magic gloves | 230 | 128x128 |
           | Magic rabbit | 180 | 256x256 |
 
-          - **Arcane wand** - amethyst pommel, wrapped grip, twisted shaft, rune rings, winged gold guard, floating faceted crystal, drifting gems.
+          - **Arcane wand** - amethyst pommel, wrapped grip, twisted shaft, rune rings, winged gold guard, floating faceted crystal and drifting gems.
           - **Wizard hat** - wavy brim with gold piping and gems, tall bent cone, buckled gold band, jewels and gold studs.
           - **Magic gloves** - two gauntlets with flared cuffs, runed bracers, plated palms, jointed fingers, thumb and knuckle gems.
           - **Magic rabbit** - fluffy fur, glowing eyes, long ears, spiral horn, circlet, velvet cape and chest pendant. It moves its ears, head, legs and tail.
@@ -112,4 +112,3 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
-﻿

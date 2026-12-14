@@ -1,0 +1,7 @@
+item.magic:wand=Arcane Wand
+item.magic:hat=Wizard Hat
+item.magic:gloves=Magic Gloves
+entity.magic:magic_rabbit.name=Magic Rabbit
+item.spawn_egg.entity.magic:magic_rabbit.name=Magic Rabbit Spawn Egg
+pack.name=Arcane Wizard Models
+pack.description=Detailed wand, hat, gloves, magic rabbit and magic particles.

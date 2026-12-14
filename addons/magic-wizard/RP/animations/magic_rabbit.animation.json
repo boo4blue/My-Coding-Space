@@ -1,0 +1,67 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.magic_rabbit.idle": {
+      "loop": true,
+      "animation_length": 4.0,
+      "bones": {
+        "body": {
+          "position": [0, "math.sin(query.anim_time * 45) * 0.18", 0]
+        },
+        "head": {
+          "rotation": [0, "math.cos(query.anim_time * 22) * 4", "math.sin(query.anim_time * 17) * 3"]
+        },
+        "ear_left": {
+          "rotation": ["math.cos(query.anim_time * 50) * 4", 0, "math.sin(query.anim_time * 44) * 6 - 4"]
+        },
+        "ear_right": {
+          "rotation": ["math.cos(query.anim_time * 50 + 40) * 4", 0, "math.sin(query.anim_time * 44 + 30) * -6 + 4"]
+        },
+        "tail": {
+          "rotation": ["math.sin(query.anim_time * 65) * 6", 0, 0]
+        },
+        "cape": {
+          "rotation": ["math.sin(query.anim_time * 30) * 3 + 4", 0, "math.cos(query.anim_time * 25) * 2"]
+        }
+      }
+    },
+    "animation.magic_rabbit.walk": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "position": [0, "math.abs(math.sin(query.anim_time * 340)) * 1.4 * math.min(query.modified_move_speed * 14, 1)", 0],
+          "rotation": ["math.sin(query.anim_time * 340) * 4 * math.min(query.modified_move_speed * 14, 1)", 0, 0]
+        },
+        "front_leg_left": {
+          "rotation": ["math.cos(query.anim_time * 340) * 26 * math.min(query.modified_move_speed * 14, 1)", 0, 0]
+        },
+        "front_leg_right": {
+          "rotation": ["math.cos(query.anim_time * 340 + 180) * 26 * math.min(query.modified_move_speed * 14, 1)", 0, 0]
+        },
+        "rear_leg_left": {
+          "rotation": ["math.cos(query.anim_time * 340 + 180) * 22 * math.min(query.modified_move_speed * 14, 1)", 0, 0]
+        },
+        "rear_leg_right": {
+          "rotation": ["math.cos(query.anim_time * 340) * 22 * math.min(query.modified_move_speed * 14, 1)", 0, 0]
+        },
+        "head": {
+          "rotation": ["math.cos(query.anim_time * 680) * 3 * math.min(query.modified_move_speed * 14, 1)", 0, 0]
+        },
+        "ear_left": {
+          "rotation": ["math.sin(query.anim_time * 340 + 90) * 10 * math.min(query.modified_move_speed * 14, 1)", 0, 0]
+        },
+        "ear_right": {
+          "rotation": ["math.sin(query.anim_time * 340 + 90) * 10 * math.min(query.modified_move_speed * 14, 1)", 0, 0]
+        }
+      }
+    },
+    "animation.magic_rabbit.aura": {
+      "loop": true,
+      "animation_length": 2.0,
+      "particle_effects": {
+        "0.0": "aura",
+        "1.0": "aura"
+      }
+    }
+  }
+}
