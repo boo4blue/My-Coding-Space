@@ -1,33 +1,37 @@
-// The Chalk Book: a phone menu for the sigils, the words, the circles and the
-// prices. Tap a chalk on the ground to open it.
+// The Chalk Book: the menu of the chalk in your hand.
 //
-// A circle is a sentence and each ring is a word in it. The book builds that
-// sentence with buttons, then draws it with the normal rules, so the costs
-// (blood, blaze powder, EMC) are the same as when you type the words.
+// Each chalk has its own colour, so each chalk has its own book. The board
+// holds the rings you place. Bedrock cannot drag a button, so a tap places a
+// ring, and a tap on a ring picks it for the word buttons.
 import { system } from "@minecraft/server";
 import { ActionFormData } from "@minecraft/server-ui";
 import { heldItem, playerStats, safe } from "./state.js";
-import { circleUnder, drawRune, makeFromCode, readCode } from "./circles.js";
+import { circleUnder, makeFromCode, readCode } from "./circles.js";
 import { BODIES, DIRECTIONS, MATERIALS, PRICES, SIZES, STRENGTHS, parseSentence } from "./words.js";
 import { RUNES, SHAPES } from "./runes.js";
 import { RING_EMC, getEmc } from "./emc.js";
 
 export const BOOK_RINGS = 9;
+// A bone is the blood you draw with.
+export const BLOOD_ID = "minecraft:bone";
+export const BLOOD_HEALTH = 4;
 
-// One book for each player. It holds the circle that the buttons are building.
+// One page for each player and each chalk.
 const books = new Map();
 
-export function bookOf(player) {
-  let book = books.get(player.id);
-  if (!book) {
-    book = { shape: "circle", name: "", rings: [] };
-    books.set(player.id, book);
-  }
-  return book;
+export function heldRune(player) {
+  const item = heldItem(player);
+  return item ? RUNES[item.typeId] : undefined;
 }
 
-function runeOf(id) {
-  return RUNES[id];
+export function bookOf(player, rune) {
+  const key = `${player.id}:${rune.key}`;
+  let book = books.get(key);
+  if (!book) {
+    book = { shape: "circle", name: "", blood: false, rings: [], pick: -1 };
+    books.set(key, book);
+  }
+  return book;
 }
 
 function ringCode(ring) {
@@ -53,8 +57,8 @@ export function codeOf(book) {
   return [...head, ...rings].join(" ").trim();
 }
 
-function lastRing(book) {
-  return book.rings[book.rings.length - 1];
+function pickedRing(book) {
+  return book.rings[book.pick] ?? book.rings[book.rings.length - 1];
 }
 
 function healthOf(player) {
@@ -65,6 +69,27 @@ function offhandOf(player) {
   const equippable = safe("equippable", () => player.getComponent("minecraft:equippable"));
   if (!equippable) return undefined;
   return safe("offhand", () => equippable.getEquipment("Offhand"));
+}
+
+// A bone in the bag is the blood you can draw with.
+function hasBlood(player) {
+  const container = safe("bag", () => player.getComponent("minecraft:inventory")?.container);
+  if (!container) return false;
+  for (let slot = 0; slot < container.size; slot++) {
+    const item = safe("bag slot", () => container.getItem(slot));
+    if (item?.typeId === BLOOD_ID) return true;
+  }
+  return false;
+}
+
+// The chalk in the hand and the book that belongs to it.
+function bookFor(player) {
+  const rune = heldRune(player);
+  if (!rune) {
+    player.sendMessage("§7Hold a chalk to open its book.");
+    return undefined;
+  }
+  return { rune, book: bookOf(player, rune) };
 }
 
 // Show a form, then run the action for the button that was tapped. The action
@@ -90,40 +115,37 @@ function addButton(form, actions, label, action) {
 
 // ---- The book -----------------------------------------------------------
 export function openChalkMenu(player) {
-  const book = bookOf(player);
-  const item = heldItem(player);
-  const rune = item ? runeOf(item.typeId) : undefined;
+  const found = bookFor(player);
+  if (!found) return;
+  const { rune, book } = found;
   const stats = playerStats(player.id);
   const circle = circleUnder(player);
   const body = [
+    `§7${rune.colour}${rune.name}§7 chalk. ${book.rings.length ? `${book.rings.length} of ${BOOK_RINGS} rings on the board` : "the board is empty"}.`,
     `§7EMC §f${getEmc(player)}  §cHealth §f${Math.round(healthOf(player))}  §bMana §f${Math.round(stats.mana)}`,
-    `§7Code: §f${codeOf(book) || "nothing yet"}`,
-    circle ? `§7You stand in a §f${circle.shape}§7 circle: §f${circle.runes.length} rings` : "§7Tap a sigil to add a ring.",
-  ].join("\n");
-  const form = new ActionFormData().title("§5The Chalk Book").body(body);
+    `§7Code: §f${codeOf(book)}`,
+    book.blood ? "§cBlood on: 4 health to draw." : "",
+    circle ? `§7You stand in a §f${circle.shape}§7 circle: §f${circle.runes.length} rings` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const form = new ActionFormData().title(`${rune.colour}${rune.name} chalk`).body(body);
   const actions = [];
-  if (rune) {
-    addButton(form, actions, `§aQuick draw: ${rune.colour}${rune.name}`, () => drawRune(player, rune));
-  }
-  for (const rune of Object.values(RUNES)) {
-    addButton(form, actions, `${rune.colour}${rune.name} §8(${rune.letter})`, () => {
-      if (book.rings.length >= BOOK_RINGS) {
-        player.sendMessage(`§cThe book has all ${BOOK_RINGS} rings. Draw it, or tap Clear.`);
-        return;
-      }
-      book.rings.push({ key: rune.key, letter: rune.letter });
-      openChalkMenu(player);
-    });
-  }
-  addButton(form, actions, "§eWords: where it works", () => openWhere(player));
-  addButton(form, actions, "§eWords: how hard and how wide", () => openHow(player));
+  addButton(form, actions, `§eThe board §8${book.rings.length}/${BOOK_RINGS}`, () => openBoard(player));
+  addButton(form, actions, "§eWhere the picked ring works", () => openWhere(player));
+  addButton(form, actions, "§eHow hard and how wide", () => openHow(player));
+  addButton(form, actions, book.blood ? "§cDraw with blood: §aon" : "§cDraw with blood: §7off", () =>
+    toggleBlood(player),
+  );
   addButton(form, actions, `§eShape: ${book.shape}`, () => openShapes(player));
-  addButton(form, actions, "§6Magic: material and price", () => openMagic(player));
+  addButton(form, actions, "§6Material and price", () => openMagic(player));
   addButton(form, actions, "§dReady-made circles", () => openCircles(player));
   addButton(form, actions, "§7Read the circle under you", () => readCode(player));
-  addButton(form, actions, "§a§lDraw this circle", () => drawBook(player));
+  addButton(form, actions, "§a§lPlace it on the block you look at", () => drawBook(player));
   addButton(form, actions, "§7Clear the book", () => {
     book.rings = [];
+    book.pick = -1;
+    book.blood = false;
     book.name = "";
     book.shape = "circle";
     openChalkMenu(player);
@@ -132,27 +154,96 @@ export function openChalkMenu(player) {
   pick(player, form, actions);
 }
 
+// ---- The board ----------------------------------------------------------
+// Nine cells. Tap an empty cell to place a ring, tap a ring to pick it. The
+// cells are read left to right, top to bottom, and that is the ring order.
+function openBoard(player) {
+  const found = bookFor(player);
+  if (!found) return;
+  const { rune, book } = found;
+  const form = new ActionFormData()
+    .title("§eThe board")
+    .body(
+      "§7Tap an empty cell to place a ring. Tap a ring to pick it, then change its words.\n§7Bedrock cannot drag a button, so a tap does the moving.",
+    );
+  const actions = [];
+  for (let i = 0; i < BOOK_RINGS; i++) {
+    const ring = book.rings[i];
+    const mark = i === book.pick ? "§a> " : "§8  ";
+    if (ring) {
+      const ringRune = Object.values(RUNES).find((r) => r.key === ring.key) ?? rune;
+      const words = ringCode(ring).split(" ").slice(1).join(" ");
+      addButton(form, actions, `${mark}§7${i + 1} ${ringRune.colour}${ringRune.name}§8 ${words}`, () => {
+        book.pick = i;
+        openBoard(player);
+      });
+      continue;
+    }
+    addButton(form, actions, `${mark}§8${i + 1} empty`, () => {
+      book.rings.push({ key: rune.key, letter: rune.letter });
+      book.pick = book.rings.length - 1;
+      openBoard(player);
+    });
+  }
+  addButton(form, actions, "§cTake the picked ring away", () => {
+    if (book.pick < 0) {
+      player.sendMessage("§7Tap a ring first.");
+      openBoard(player);
+      return;
+    }
+    book.rings.splice(book.pick, 1);
+    book.pick = Math.min(book.pick, book.rings.length - 1);
+    openBoard(player);
+  });
+  addButton(form, actions, "§8Back", () => openChalkMenu(player));
+  pick(player, form, actions);
+}
+
 function drawBook(player) {
-  const book = bookOf(player);
+  const found = bookFor(player);
+  if (!found) return;
+  const { book } = found;
   if (!book.rings.length) {
-    player.sendMessage("§7Add at least one sigil first.");
+    player.sendMessage("§7Place at least one ring on the board.");
+    openBoard(player);
+    return;
+  }
+  if (book.blood) book.rings[0].material = "bone";
+  makeFromCode(player, codeOf(book));
+}
+
+function toggleBlood(player) {
+  const found = bookFor(player);
+  if (!found) return;
+  const { book } = found;
+  if (!book.blood && !hasBlood(player)) {
+    player.sendMessage("§cYou need a bone to draw with blood.");
     openChalkMenu(player);
     return;
   }
-  makeFromCode(player, codeOf(book));
+  book.blood = !book.blood;
+  player.sendMessage(
+    book.blood
+      ? `§cBlood on. The circle takes ${BLOOD_HEALTH} health to draw.`
+      : "§7Blood off. The circle uses plain chalk.",
+  );
+  openChalkMenu(player);
 }
 
 // ---- Words --------------------------------------------------------------
 function openWhere(player) {
-  const book = bookOf(player);
+  const found = bookFor(player);
+  if (!found) return;
+  const { book } = found;
+  const ring = pickedRing(book);
   const form = new ActionFormData()
     .title("§eWhere the ring works")
-    .body(`§7The last ring is §f${lastRing(book) ? lastRing(book).letter : "empty"}§7. Tap a place.`);
+    .body(ring ? `§7The picked ring is §f${ring.letter}§7. Tap a place.` : "§7Place a ring on the board first.");
   const actions = [];
   for (const dir of DIRECTIONS) {
     addButton(form, actions, dir, () => {
       if (!setRing(player, book, { dir })) return;
-      openChalkMenu(player);
+      openWhere(player);
     });
   }
   addButton(form, actions, "§8Back", () => openChalkMenu(player));
@@ -160,7 +251,9 @@ function openWhere(player) {
 }
 
 function openHow(player) {
-  const book = bookOf(player);
+  const found = bookFor(player);
+  if (!found) return;
+  const { book } = found;
   const form = new ActionFormData()
     .title("§eHow hard, how wide")
     .body("§7Strength and size change the ring. A repeat makes it work more than once.");
@@ -168,35 +261,35 @@ function openHow(player) {
   for (const word of Object.values(STRENGTHS)) {
     addButton(form, actions, `${word.key} §8${word.label}`, () => {
       if (!setRing(player, book, { strength: word.key })) return;
-      openChalkMenu(player);
+      openHow(player);
     });
   }
   for (const word of Object.values(SIZES)) {
     addButton(form, actions, `${word.key} §8${word.label}`, () => {
       if (!setRing(player, book, { size: word.key })) return;
-      openChalkMenu(player);
+      openHow(player);
     });
   }
   addButton(form, actions, "x2 §8works twice", () => {
     if (!setRing(player, book, { times: 2 })) return;
-    openChalkMenu(player);
+    openHow(player);
   });
   addButton(form, actions, "x3 §8works three times", () => {
     if (!setRing(player, book, { times: 3 })) return;
-    openChalkMenu(player);
+    openHow(player);
   });
   addButton(form, actions, "and §8also hits players", () => {
     if (!setRing(player, book, { hitPlayers: true })) return;
-    openChalkMenu(player);
+    openHow(player);
   });
   addButton(form, actions, "not §8wind pulls, weight pushes", () => {
     if (!setRing(player, book, { not: true })) return;
-    openChalkMenu(player);
+    openHow(player);
   });
   for (const word of Object.values(BODIES)) {
     addButton(form, actions, `${word.key} §8${word.label}`, () => {
       if (!setRing(player, book, { body: word.key })) return;
-      openChalkMenu(player);
+      openHow(player);
     });
   }
   addButton(form, actions, "§8Back", () => openChalkMenu(player));
@@ -204,10 +297,10 @@ function openHow(player) {
 }
 
 function setRing(player, book, words) {
-  const ring = lastRing(book);
+  const ring = pickedRing(book);
   if (!ring) {
-    player.sendMessage("§7Add a sigil first, then its words.");
-    openChalkMenu(player);
+    player.sendMessage("§7Place a ring on the board first.");
+    openBoard(player);
     return false;
   }
   Object.assign(ring, words);
@@ -229,7 +322,9 @@ function openMagic(player) {
 }
 
 function openMaterial(player) {
-  const book = bookOf(player);
+  const found = bookFor(player);
+  if (!found) return;
+  const { book } = found;
   const form = new ActionFormData()
     .title("§7Material")
     .body("§7The first material word decides for the whole circle. Blood is bone: it takes 4 health.");
@@ -238,20 +333,24 @@ function openMaterial(player) {
     const name = material.key === "bone" ? "§cblood §8(bone)" : material.key;
     addButton(form, actions, `${name} §8${material.label}`, () => {
       if (material.key === "bone" && healthOf(player) <= material.blood + 2) {
-        player.sendMessage(`§cBlood needs more than ${material.blood + 2} health. You have ${Math.round(healthOf(player))}.`);
-        openChalkMenu(player);
+        player.sendMessage(
+          `§cBlood needs more than ${material.blood + 2} health. You have ${Math.round(healthOf(player))}.`,
+        );
+        openMaterial(player);
         return;
       }
       if (!setRing(player, book, { material: material.key })) return;
-      openChalkMenu(player);
+      openMaterial(player);
     });
   }
-  addButton(form, actions, "§8Back", () => openChalkMenu(player));
+  addButton(form, actions, "§8Back", () => openMagic(player));
   pick(player, form, actions);
 }
 
 function openPrice(player) {
-  const book = bookOf(player);
+  const found = bookFor(player);
+  if (!found) return;
+  const { book } = found;
   const mana = Math.round(playerStats(player.id).mana);
   const form = new ActionFormData()
     .title("§6Price")
@@ -263,26 +362,26 @@ function openPrice(player) {
     addButton(form, actions, `${price.key} §8${price.label}, power x${price.power}`, () => {
       if (price.key === "emc" && getEmc(player) < RING_EMC) {
         player.sendMessage(`§cEquivalent exchange needs ${RING_EMC} EMC. You have ${getEmc(player)}.`);
-        openChalkMenu(player);
+        openPrice(player);
         return;
       }
       if (price.key === "blood" && healthOf(player) <= 6) {
         player.sendMessage("§cBlood needs more than 6 health to draw.");
-        openChalkMenu(player);
+        openPrice(player);
         return;
       }
       if (price.key === "mana" && mana < 6) {
         player.sendMessage("§cMana needs 6 to pay a ring. Wait for the bar to fill.");
-        openChalkMenu(player);
+        openPrice(player);
         return;
       }
       if (price.key === "item" && !offhandOf(player)) {
         player.sendMessage("§cThe item price needs one item in your off hand.");
-        openChalkMenu(player);
+        openPrice(player);
         return;
       }
       if (!setRing(player, book, { price: price.key })) return;
-      openChalkMenu(player);
+      openPrice(player);
     });
   }
   addButton(form, actions, "§8Back", () => openMagic(player));
@@ -290,8 +389,8 @@ function openPrice(player) {
 }
 
 // ---- Ready-made circles -------------------------------------------------
-// Each one is a full sentence. Tap it to load it into the book, so you can add
-// more rings and words before you draw it.
+// Each one is a full sentence. The list holds the circles of the chalk in
+// your hand, so a flame chalk shows the fire circles.
 export const PRESETS = [
   { name: "Fire Ring", note: "burns every mob in the circle", code: "circle F all strong" },
   { name: "Frost Trap", note: "slows every mob, wide", code: "circle I all large" },
@@ -305,14 +404,24 @@ export const PRESETS = [
   { name: "EMC Well", note: `${RING_EMC} EMC for each pulse, 1.2x power`, code: "circle W all emc" },
 ];
 
-function openCircles(player) {
+function openCircles(player, all = false) {
+  const found = bookFor(player);
+  if (!found) return;
+  const { rune } = found;
+  const list = all ? PRESETS : PRESETS.filter((preset) => preset.code.split(" ")[1] === rune.letter);
   const form = new ActionFormData()
-    .title("§dReady-made circles")
-    .body("§7Tap one to load it into the book. Add your own rings and words, then draw it.");
+    .title(all ? "§dAll the circles" : `§d${rune.name} circles`)
+    .body(
+      list.length
+        ? "§7Tap one to load it into the book. Then place it on the block you look at."
+        : "§7This chalk has no ready circle. Place a ring on the board.",
+    );
   const actions = [];
-  for (const preset of PRESETS) {
+  for (const preset of list) {
     addButton(form, actions, `${preset.name}\n§8${preset.note}`, () => {
-      const book = bookOf(player);
+      const current = bookFor(player);
+      if (!current) return;
+      const { book } = current;
       const parsed = parseSentence(preset.code);
       if (parsed.error) {
         player.sendMessage(`§c${parsed.error}.`);
@@ -325,9 +434,13 @@ function openCircles(player) {
         letter: ring.rune.letter,
         ...ring.mod,
       }));
+      book.pick = book.rings.length - 1;
       player.sendMessage(`§d${preset.name}§7 loaded: §f${codeOf(book)}`);
       openChalkMenu(player);
     });
+  }
+  if (!all && list.length < PRESETS.length) {
+    addButton(form, actions, "§dAll the circles", () => openCircles(player, true));
   }
   addButton(form, actions, "§8Back", () => openChalkMenu(player));
   pick(player, form, actions);
@@ -335,13 +448,15 @@ function openCircles(player) {
 
 // ---- Shapes and help ----------------------------------------------------
 export function openShapes(player) {
-  const book = bookOf(player);
+  const found = bookFor(player);
+  if (!found) return;
+  const { book } = found;
   const form = new ActionFormData().title("§5The shape").body(`§7Now: §f${book.shape}`);
   const actions = [];
   for (const shape of SHAPES) {
     addButton(form, actions, shape, () => {
       book.shape = shape;
-      openChalkMenu(player);
+      openShapes(player);
     });
   }
   addButton(form, actions, "§8Back", () => openChalkMenu(player));
@@ -349,9 +464,14 @@ export function openShapes(player) {
 }
 
 export function bookHelp(player) {
-  player.sendMessage("§dThe Chalk Book§7: tap a chalk on the ground to open it.");
-  player.sendMessage("§7Tap a sigil to add a ring. Tap Words to say where and how hard it works.");
-  player.sendMessage("§7Magic holds the material (blood, nether, salt) and the price (mana, blood, item, soul, emc).");
-  player.sendMessage("§7Ready-made circles load a whole sentence into the book. Add to it, then tap Draw.");
-  player.sendMessage("§7The code line shows the words. §f/scriptevent magic:say§7 types them by hand.");
+  const rune = heldRune(player);
+  player.sendMessage("§dThe Chalk Book§7: each chalk has its own colour and its own book.");
+  player.sendMessage(
+    rune
+      ? `§7You hold the ${rune.colour}${rune.name}§7 chalk, so this book places ${rune.name} rings.`
+      : "§7Hold a chalk to open its book.",
+  );
+  player.sendMessage("§7The board holds the rings. Tap a cell to place one, tap a ring to pick it.");
+  player.sendMessage("§7Tap Draw with blood to pay 4 health. You need a bone in your bag.");
+  player.sendMessage("§7Place it puts the finished circle on the block you look at.");
 }
