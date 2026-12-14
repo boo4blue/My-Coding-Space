@@ -1,9 +1,9 @@
 // The rune circles: saving, drawing, the words of each ring, and the commands.
 import { system, world } from "@minecraft/server";
-import { CIRCLES, safe, shapes } from "./state.js";
+import { CIRCLES, playerStats, safe, shapes } from "./state.js";
 import { sweepMarks } from "./marks.js";
 import { RUNE_BY_KEY, SEAL_NAMES, SHAPES, describeRunes, shapeRadius } from "./runes.js";
-import { MAX_TIMES, describeRing, parseSentence, targetPoint, wordsOf } from "./words.js";
+import { MAX_TIMES, PRICES, describeRing, parseSentence, targetPoint, wordsOf } from "./words.js";
 import { MAX_RINGS, RING_BASE, RING_GAP, circleRadius, ringFor } from "./ring.js";
 import { runeEffect, stormBolt } from "./effects.js";
 
@@ -59,6 +59,7 @@ export function saveCircles() {
     z: Math.round(circle.z * 100) / 100,
     s: circle.shape,
     r: circle.runes.map((rune) => rune.key),
+    o: circle.owner ?? "",
     m: circle.mods ?? [],
     fx: circle.fx ?? 1,
     fz: circle.fz ?? 0,
@@ -92,6 +93,7 @@ export function restoreCircles() {
       y: entry.y,
       z: entry.z,
       shape: SHAPES.includes(entry.s) ? entry.s : "circle",
+      owner: entry.o ?? "",
       runes,
       mods: Array.isArray(entry.m) ? entry.m.slice(0, MAX_RINGS) : [],
       fx: Number.isFinite(entry.fx) ? entry.fx : 1,
@@ -176,6 +178,70 @@ export function drawCircle(circle, tick) {
     runeMark(rune, circle, radius, y + 0.01);
   }
   safe("rune centre", () => circle.dimension.spawnParticle("magic:orbit_gold", { x: circle.x, y: y + 0.05, z: circle.z }));
+}
+
+// ---- Equivalent exchange ------------------------------------------------
+// A price word makes the circle pay every time it works. If it cannot pay,
+// the ring does nothing: no free magic.
+function ownerOf(circle) {
+  if (!circle.owner) return undefined;
+  return world.getAllPlayers().find((player) => player.id === circle.owner);
+}
+
+function payPrice(circle, price) {
+  if (price === "soul") {
+    const bodies = bodiesIn(circle).filter(
+      (body) => body.typeId !== "minecraft:player" && flatDistance(body, circle) <= circleRadius(circle) + 0.4,
+    );
+    if (!bodies.length) return 0;
+    safe("soul price", () => bodies[0].applyDamage(999));
+    return PRICES.soul.power;
+  }
+
+  const owner = ownerOf(circle);
+  if (!owner) return 0;
+
+  if (price === "blood") {
+    const health = safe("health", () => owner.getComponent("minecraft:health")?.currentValue) ?? 20;
+    if (health <= 4) return 0;
+    safe("blood price", () => owner.applyDamage(3));
+    return PRICES.blood.power;
+  }
+
+  if (price === "item") {
+    const equippable = safe("equippable", () => owner.getComponent("minecraft:equippable"));
+    if (!equippable) return 0;
+    const offhand = safe("offhand", () => equippable.getEquipment("Offhand"));
+    if (!offhand) return 0;
+    safe("item price", () => {
+      if (offhand.amount > 1) {
+        offhand.amount -= 1;
+        equippable.setEquipment("Offhand", offhand);
+      } else {
+        equippable.setEquipment("Offhand", undefined);
+      }
+    });
+    return PRICES.item.power;
+  }
+
+  if (price === "mana") {
+    const stats = playerStats(owner.id);
+    if (stats.mana < 6) return 0;
+    stats.mana -= 6;
+    return PRICES.mana.power;
+  }
+
+  return 0;
+}
+
+function warnUnpaid(circle, price, tick) {
+  if (tick - (circle.warnAt ?? -1000) < 100) return;
+  circle.warnAt = tick;
+  for (const player of world.getAllPlayers()) {
+    if (player.dimension.id !== circle.dimensionId) continue;
+    if (Math.hypot(player.location.x - circle.x, player.location.z - circle.z) > circleRadius(circle) + 8) continue;
+    player.sendMessage(`§cThe circle cannot pay its price (${price}). Nothing happens.`);
+  }
 }
 
 // ---- Helpers -------------------------------------------------------------
@@ -275,6 +341,7 @@ export function drawRune(player, rune) {
     shape,
     fx: face.fx,
     fz: face.fz,
+    owner: player.id,
     runes: [rune],
     mods: [{}],
     until: system.currentTick + CIRCLE_LIFE,
@@ -314,7 +381,7 @@ export function makeFromCode(player, message) {
     player.sendMessage(`§7Shapes: §f${SHAPES.join(" ")}`);
     player.sendMessage(`§7Runes: ${describeRunes()}`);
     player.sendMessage(
-      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot",
+      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, a price §fmana blood item soul",
     );
     player.sendMessage("§7Example: §f/scriptevent magic:say star F up 3 x2 I -4");
     return;
@@ -339,6 +406,7 @@ export function makeFromCode(player, message) {
     shape,
     fx: face.fx,
     fz: face.fz,
+    owner: player.id,
     runes,
     mods,
     until: system.currentTick + CIRCLE_LIFE,
@@ -451,6 +519,15 @@ system.runInterval(() => {
       const mod = circle.mods?.[i] ?? {};
       const times = Math.max(1, Math.min(MAX_TIMES, mod.times ?? 1));
       const opts = { hitPlayers: Boolean(mod.hitPlayers), flip: Boolean(mod.not) };
+      // equivalent exchange: the ring pays its price before it works
+      let power = 1;
+      if (mod.price) {
+        power = payPrice(circle, mod.price);
+        if (!power) {
+          warnUnpaid(circle, mod.price, tick);
+          continue;
+        }
+      }
       const point = targetPoint(circle, mod, RING_BASE + i * RING_GAP);
       let targets;
       if (point) {
@@ -466,7 +543,7 @@ system.runInterval(() => {
       }
       for (const body of targets) {
         for (let k = 0; k < times; k++) {
-          safe("ring effect", () => runeEffect(rune, body, circle, tick, 1, opts));
+          safe("ring effect", () => runeEffect(rune, body, circle, tick, power, opts));
         }
       }
     }
