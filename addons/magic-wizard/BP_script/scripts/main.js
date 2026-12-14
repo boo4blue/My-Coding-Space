@@ -60,7 +60,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.3.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.4.");
   }
 }
 
@@ -72,7 +72,7 @@ function summonRabbit(player) {
   };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.3.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.4.");
 }
 
 // The wand casts when a player uses it. This needs no custom item component.

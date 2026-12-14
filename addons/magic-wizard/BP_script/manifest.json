@@ -1,10 +1,10 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Arcane Wizard Magic FIX 1.0.3",
+    "name": "Arcane Wizard Magic FIX 1.0.4",
     "description": "Optional: wand cast, kit command and rabbit command. If this pack fails, the items still work.",
     "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e03",
-    "version": [1, 0, 3],
+    "version": [1, 0, 4],
     "min_engine_version": [1, 21, 0]
   },
   "modules": [
@@ -12,11 +12,11 @@
       "type": "script",
       "language": "javascript",
       "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e04",
-      "version": [1, 0, 3],
+      "version": [1, 0, 4],
       "entry": "scripts/main.js"
     }
   ],
   "dependencies": [
-    { "module_name": "@minecraft/server", "version": "1.13.0" }
+    { "module_name": "@minecraft/server", "version": "2.0.0" }
   ]
 }
