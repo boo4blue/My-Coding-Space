@@ -44,6 +44,8 @@ jobs:
             grep -q "\"$word\"" BP_script/scripts/words.js || { echo "missing direction $word"; exit 1; }
           done
           for file in BP_script/scripts/*.js; do
+            # main.js is the entry file: it imports but exports nothing
+            case "$file" in *main.js) continue ;; esac
             grep -q "export " "$file" || { echo "$file has no exports"; exit 1; }
           done
           grep -q "magic:say" BP_script/scripts/main.js
