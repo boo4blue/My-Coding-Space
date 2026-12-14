@@ -1,0 +1,356 @@
+{
+  "$comment": "Minecraft Bedrock custom GUI/UI/UX rules. Game 1.26.70. status: confirmed = in Microsoft docs or the vanilla pack; community = widely reported, not official; open = not verified.",
+  "game_version": "1.26.70",
+  "updated": "2026-12-14",
+  "layers": [
+    {
+      "id": "LAYER-01",
+      "name": "Script forms",
+      "module": "@minecraft/server-ui",
+      "surface": "ActionFormData, MessageFormData, ModalFormData",
+      "can": ["a list of buttons with one icon each", "body text with line breaks", "text, dropdown, slider, toggle input", "header, label, divider (2.0.0+)"],
+      "cannot": ["free layout or absolute position", "a picture in the body", "open over the inventory, chat or another form", "stay open while the player moves"],
+      "status": "confirmed"
+    },
+    {
+      "id": "LAYER-02",
+      "name": "Data-driven UI",
+      "module": "@minecraft/server-ui 2.1.0+",
+      "surface": "CustomForm, MessageBox, Observable*",
+      "can": ["the same as forms, in one class", "an image control (2.2.0+)", "live values while the form is open", "show, hide, disable a control at run time", "a row of up to 3 buttons (2.4.0-rc)"],
+      "cannot": ["free layout or absolute position", "open over another screen", "draw the game HUD"],
+      "status": "confirmed"
+    },
+    {
+      "id": "LAYER-03",
+      "name": "JSON-UI",
+      "module": "resource pack ui/ folder",
+      "surface": "hud_screen.json, server_form.json, chest_screen.json, ...",
+      "can": ["change the look of a screen that already exists", "add a custom HUD image or label", "reskin the form screen with the title-prefix trick", "show a live chest grid"],
+      "cannot": ["create a new screen", "be opened by a script", "survive a game update as a contract", "touch a screen that moved to Ore UI"],
+      "status": "confirmed"
+    },
+    {
+      "id": "LAYER-04",
+      "name": "Engine text channels",
+      "module": "ScreenDisplay, chat, scoreboard, chest, NPC",
+      "surface": "setTitle, setActionBar, sendMessage, sidebar, container",
+      "can": ["one large line (title)", "one short line (actionbar)", "a list of lines (chat)", "a value that stays (sidebar)", "a live grid of items (chest)"],
+      "cannot": ["style or place text freely", "show a custom picture, except through JSON-UI", "be read on the client side"],
+      "status": "confirmed"
+    },
+    {
+      "id": "LAYER-05",
+      "name": "Ore UI",
+      "module": "hard-coded game UI",
+      "surface": "play screen, settings, permissions, ...",
+      "can": ["nothing for an add-on"],
+      "cannot": ["be modified by a resource pack"],
+      "status": "confirmed"
+    },
+    {
+      "id": "LAYER-06",
+      "name": "HTML custom UI",
+      "module": "manifest capability experimental_custom_ui",
+      "surface": "HTML files",
+      "can": ["nothing now"],
+      "cannot": ["work: removed and unsupported since 1.18.10"],
+      "status": "community"
+    }
+  ],
+  "rules": [
+    {
+      "id": "FORM-01",
+      "title": "A form is modal",
+      "rule": "A form opens only when no other screen is open. The engine reports UserBusy if it is not.",
+      "why": "The game does not stack dialogs, and add-ons get no stacking call.",
+      "action": "Check response.canceled and cancelationReason before you act.",
+      "status": "confirmed"
+    },
+    {
+      "id": "FORM-02",
+      "title": "Do not open a form from a before event",
+      "rule": "show() cannot run in restricted execution. It throws.",
+      "why": "Before events run in a mode that blocks UI calls.",
+      "action": "Use an after event, or defer with system.run.",
+      "status": "confirmed"
+    },
+    {
+      "id": "FORM-03",
+      "title": "ActionForm has no layout",
+      "rule": "Buttons sit in one column, in the order you add them. The only visual control is the icon.",
+      "why": "The form is drawn by the game, not by your pack.",
+      "action": "Design with order, short labels and one icon per row. Do not plan columns.",
+      "status": "confirmed"
+    },
+    {
+      "id": "FORM-04",
+      "title": "Button label is one line",
+      "rule": "Keep a button label to one line. Since 26.50 a label with a line break shows the first line and then three dots.",
+      "why": "Reported as a regression in 26.50 and still seen in 26.52.",
+      "action": "Put the second line in the body or under the button, not in the label.",
+      "status": "community"
+    },
+    {
+      "id": "FORM-05",
+      "title": "Soft cap of 256 buttons",
+      "rule": "Do not plan more than 256 buttons in one form.",
+      "why": "The wiki reports that more can break the form. Microsoft documents no cap.",
+      "action": "Page long lists. 8 to 15 rows per page is better on a phone anyway.",
+      "status": "community"
+    },
+    {
+      "id": "FORM-06",
+      "title": "Dropdown returns an index",
+      "rule": "A dropdown gives the position, not the label. A slider gives a number, a toggle a boolean, a text field a string.",
+      "why": "formValues is a list in control order.",
+      "action": "Read formValues by position, or read the value from the control object in DDUI.",
+      "status": "confirmed"
+    },
+    {
+      "id": "FORM-07",
+      "title": "Guard the empty form",
+      "rule": "Never show a form with no buttons and never a modal form with no controls.",
+      "why": "Before 1.21.40 the promise never resolved, so the code hung.",
+      "action": "Check the count before show().",
+      "status": "confirmed"
+    },
+    {
+      "id": "FORM-08",
+      "title": "Player busy is normal",
+      "rule": "Treat UserBusy as a normal result, not an error.",
+      "why": "A player can tap an item while chat or a chest is open.",
+      "action": "Send a short message and stop. Do not retry in a loop.",
+      "status": "confirmed"
+    },
+    {
+      "id": "DDUI-01",
+      "title": "DDUI is stable, not free-form",
+      "rule": "CustomForm is safe from 26.30. It is still a vertical dialog.",
+      "why": "Mojang calls it the first step of the UI work.",
+      "action": "Use it for pictures, live values and inline callbacks. Do not expect a canvas.",
+      "status": "confirmed"
+    },
+    {
+      "id": "DDUI-02",
+      "title": "Callbacks run while the form stays open",
+      "rule": "A CustomForm button callback runs at once. The form is still open.",
+      "why": "That is the point of the reactive design.",
+      "action": "Make the callback update state and an Observable. Close the form only when the task is done.",
+      "status": "confirmed"
+    },
+    {
+      "id": "DDUI-03",
+      "title": "Clean up an interval",
+      "rule": "If an Observable is fed by system.runInterval, clear the interval when the form closes.",
+      "why": "The promise resolves on close, but the interval keeps running.",
+      "action": "system.clearRun(id) in the then() and in the catch().",
+      "status": "confirmed"
+    },
+    {
+      "id": "DDUI-04",
+      "title": "Image costs load time",
+      "rule": "A CustomForm image loads from a texture path. A GIF is very slow.",
+      "why": "Documented limit.",
+      "action": "Use a small PNG. Do not use a GIF for a menu.",
+      "status": "confirmed"
+    },
+    {
+      "id": "JSONUI-01",
+      "title": "JSON-UI attaches, it does not create",
+      "rule": "A pack can only change a screen the engine already opens: HUD, inventory, chest, server form, NPC dialogue.",
+      "why": "There is no client script and no screen router.",
+      "action": "Pick the host first: which existing screen has the input and update you need?",
+      "status": "confirmed"
+    },
+    {
+      "id": "JSONUI-02",
+      "title": "The form screen is one screen for every form",
+      "rule": "Every form opens as server_form.third_party_server_screen.",
+      "why": "The pack cannot open a different file; it can only change what is drawn.",
+      "action": "Put a unique prefix in the title and branch on it in JSON. Add the opposite condition to the vanilla panel so the two do not overlap.",
+      "status": "confirmed"
+    },
+    {
+      "id": "JSONUI-03",
+      "title": "Use a long, unique prefix",
+      "rule": "A short prefix can collide with another pack or with a player title.",
+      "why": "Several packs may share one world.",
+      "action": "Use 8 or more characters, and hide the prefix in play if you can.",
+      "status": "community"
+    },
+    {
+      "id": "JSONUI-04",
+      "title": "Insert, do not redeclare",
+      "rule": "Add your control with modifications (insert_back or insert_front) instead of copying a vanilla screen.",
+      "why": "A copy breaks when the game changes the screen, and it fights other packs.",
+      "action": "One small entry point per screen.",
+      "status": "community"
+    },
+    {
+      "id": "JSONUI-05",
+      "title": "HUD image goes in the background slot",
+      "rule": "Put a custom HUD layer in the screen background slot, not inside the vanilla root panel.",
+      "why": "If the player hides the HUD, root panel controls vanish with it.",
+      "action": "Mount on the background content of the base screen, then toggle your layer with a data channel.",
+      "status": "community"
+    },
+    {
+      "id": "JSONUI-06",
+      "title": "JSON-UI has no version",
+      "rule": "The game can change a vanilla screen at any update and your patch can break.",
+      "why": "The system is unversioned and is being replaced by Ore UI.",
+      "action": "Touch as little as possible. Test after each game update. Keep a fallback that still works without the resource pack.",
+      "status": "confirmed"
+    },
+    {
+      "id": "JSONUI-07",
+      "title": "Cooperative add-ons should not touch ui/",
+      "rule": "Mojang's cooperative add-on guide asks packs not to override ui files.",
+      "why": "Two packs that override one screen fight, and the last one loaded wins.",
+      "action": "If the pack must share a world, prefer script forms and engine channels.",
+      "status": "confirmed"
+    },
+    {
+      "id": "CHANNEL-01",
+      "title": "The title is one slot",
+      "rule": "A second setTitle replaces the first. Chat adds lines instead.",
+      "why": "The title channel holds one string; the chat channel holds a list.",
+      "action": "Use the title for the newest status. Use chat for notices that must stack.",
+      "status": "community"
+    },
+    {
+      "id": "CHANNEL-02",
+      "title": "The actionbar is one short line",
+      "rule": "Several add-ons write to the actionbar and overwrite each other.",
+      "why": "One channel, short text, no history.",
+      "action": "Keep it under about 40 characters. Refresh it on a timer if it must stay.",
+      "status": "community"
+    },
+    {
+      "id": "CHANNEL-03",
+      "title": "The sidebar shows numbers only",
+      "rule": "A scoreboard sidebar shows a title and one line per entry. A pack cannot style it.",
+      "why": "It is drawn by the game from scoreboard data.",
+      "action": "Use short fake player names as labels.",
+      "status": "confirmed"
+    },
+    {
+      "id": "CHANNEL-04",
+      "title": "A chest screen can update live",
+      "rule": "A container screen refreshes when the slots change, and a script can read the slot numbers.",
+      "why": "The chest screen binds to the container, not to a form snapshot.",
+      "action": "Use it only when the player must watch values change. Copy prevention matters: a refilled slot can duplicate an item. There is no read-only lock.",
+      "status": "community"
+    },
+    {
+      "id": "CHANNEL-05",
+      "title": "Nothing follows a block in the world",
+      "rule": "No layer can attach a screen to a 3D position.",
+      "why": "The UI is drawn in screen space, not world space.",
+      "action": "Use a particle, a marker entity or an armor stand, or draw on the block itself (for example a flat custom block).",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX-01",
+      "title": "One page, one decision",
+      "rule": "A page asks one question or shows one list.",
+      "why": "A phone shows about 4 to 6 form rows without scrolling.",
+      "action": "Split a big menu into tabs, and keep the tab row first or last on every page.",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX-02",
+      "title": "State first, screen second",
+      "rule": "Keep the state in one object per player. Draw the screen from that object. Never read the screen to learn the state.",
+      "why": "The form is a snapshot. The next page is a new form.",
+      "action": "Open a page as a function of state. Every tap changes state and reopens the page.",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX-03",
+      "title": "Say what happened without a new form",
+      "rule": "Use the actionbar, a sound or a particle for a result. Do not reopen a form only to say OK.",
+      "why": "Every form is a new screen and a new wait.",
+      "action": "Show the new value on the button label itself when you reopen the page.",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX-04",
+      "title": "Confirm destructive actions",
+      "rule": "A clear or delete action gets its own page and an explicit word in the button.",
+      "why": "A mis-tap on a phone is common, and there is no undo.",
+      "action": "Two steps: pick, then confirm. Say the result in the body.",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX-05",
+      "title": "Give every button an icon when the pack has icons",
+      "rule": "An icon helps a phone user find a row fast, and works with a short label.",
+      "why": "Form buttons accept a texture path.",
+      "action": "Use a 16x16 PNG in the pack. Keep the label text short. See the open question about the .png suffix.",
+      "status": "community"
+    },
+    {
+      "id": "UX-06",
+      "title": "Show the cost before the tap",
+      "rule": "Put the price, the count or the limit in the label or the body.",
+      "why": "A form cannot show a warning after the payload is placed.",
+      "action": "Check the cost in code, then show the button disabled or short (DDUI) or say why in a message.",
+      "status": "confirmed"
+    },
+    {
+      "id": "RISK-01",
+      "title": "Do not mix layers without a reason",
+      "rule": "A script form is stable. JSON-UI is not versioned.",
+      "why": "Each layer adds a way to break.",
+      "action": "Start with forms. Add JSON-UI only for a look or a HUD image that a form cannot give.",
+      "status": "confirmed"
+    },
+    {
+      "id": "RISK-02",
+      "title": "A resource pack is optional on the player side",
+      "rule": "A world can run with the behaviour pack and without the resource pack.",
+      "why": "The player can remove the resource pack.",
+      "action": "Keep the menu usable without icons or a custom skin. Text must carry the meaning.",
+      "status": "confirmed"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "OPEN-01",
+      "question": "Does a custom button icon path need a .png suffix?",
+      "note": "The wiki says yes. Some packs use the path without it. Not tested in game here.",
+      "probe": "T1: UI Probe item > T1 · icon path, buttons A, B and C",
+      "test": "One form with two buttons: one path with .png, one without."
+    },
+    {
+      "id": "OPEN-02",
+      "question": "Does MessageFormData.button1 accept an icon?",
+      "note": "The wiki says it does. Microsoft's signature takes text only.",
+      "probe": "T2: UI Probe item > T2 · MessageForm icon",
+      "test": "Show a message form with an icon path and look at the button."
+    },
+    {
+      "id": "OPEN-03",
+      "question": "Is server-ui 2.4.0 stable in 1.26.70?",
+      "note": "Docs list 2.3.0 as the newest release and 2.4.0 as a release candidate.",
+      "probe": "T5: watch chat at world start for 'PROBE 2.4.0 loaded', then /scriptevent probe:check24",
+      "test": "Set 2.4.0 in a test pack and see if the script module loads."
+    },
+    {
+      "id": "OPEN-04",
+      "question": "Does the 26.50 button line-cut also hit CustomForm buttons?",
+      "note": "Reported for ActionFormData only.",
+      "probe": "T3: UI Probe item > T3 · line break, compare T3a and T3b",
+      "test": "One custom form button with a line break."
+    },
+    {
+      "id": "OPEN-05",
+      "question": "How big can a CustomForm image be before it lags?",
+      "note": "Docs warn only about GIFs.",
+      "probe": "T4: UI Probe item > T4 · image size, 16, 64, 256 and 1024 px",
+      "test": "Measure the open time for 64, 256 and 1024 pixel images."
+    }
+  ]
+}
