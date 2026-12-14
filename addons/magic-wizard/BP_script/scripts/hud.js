@@ -3,6 +3,7 @@ import { system } from "@minecraft/server";
 import { ActionFormData } from "@minecraft/server-ui";
 import { MANA_MAX, playerStats, safe } from "./state.js";
 import { getEmc, spendEmc } from "./emc.js";
+import { heldSigil } from "./sigil.js";
 
 const ORBIT_MOTES = 22;
 const RUNE_MOTES = 8;
@@ -143,11 +144,12 @@ function ward(player) {
 }
 
 // cost is mana. emc is the extra price in the store: 0 means the spell is free of EMC.
+// sigil is the #name you must hold, or "" for no sigil.
 export const SPELLS = [
-  { id: "bolt", name: "Spark Bolt", cost: 18, emc: 0, icon: "magic:icon_bolt", flash: "magic:orbit_cyan", run: bolt },
-  { id: "star", name: "Star Fall", cost: 30, emc: 400, icon: "magic:icon_star", flash: "magic:orbit_rose", run: starfall },
-  { id: "ring", name: "Rune Ring", cost: 24, emc: 200, icon: "magic:icon_ring", flash: "magic:orbit_violet", run: runeRing },
-  { id: "ward", name: "Aegis Ward", cost: 26, emc: 600, icon: "magic:icon_ward", flash: "magic:orbit_mint", run: ward },
+  { id: "bolt", name: "Spark Bolt", cost: 18, emc: 0, sigil: "", icon: "magic:icon_bolt", flash: "magic:orbit_cyan", run: bolt },
+  { id: "star", name: "Star Fall", cost: 30, emc: 400, sigil: "star", icon: "magic:icon_star", flash: "magic:orbit_rose", run: starfall },
+  { id: "ring", name: "Rune Ring", cost: 24, emc: 200, sigil: "ring", icon: "magic:icon_ring", flash: "magic:orbit_violet", run: runeRing },
+  { id: "ward", name: "Aegis Ward", cost: 26, emc: 600, sigil: "ward", icon: "magic:icon_ward", flash: "magic:orbit_mint", run: ward },
 ];
 
 // ---- The orbit ring -----------------------------------------------------
@@ -270,6 +272,10 @@ export function castSpell(player, index) {
     player.onScreenDisplay.setActionBar(`§cNot enough mana for ${spell.name}`);
     return;
   }
+  if (spell.sigil && heldSigil(player) !== spell.sigil) {
+    player.onScreenDisplay.setActionBar(`§c${spell.name} needs the #${spell.sigil} sigil`);
+    return;
+  }
   if (spell.emc && getEmc(player) < spell.emc) {
     player.onScreenDisplay.setActionBar(`§c${spell.name} needs ${spell.emc} EMC. You have ${getEmc(player)}`);
     return;
@@ -299,7 +305,7 @@ export function cycleSpell(player) {
   const spell = SPELLS[s.spell];
   safe("cycle title", () =>
     player.onScreenDisplay.setTitle(`§e${spell.name}`, {
-      subtitle: `§7${s.spell + 1} of 4  -  ${spell.cost} mana  -  tap again to cast`,
+      subtitle: `§7${s.spell + 1} of 4  -  ${spell.cost} mana${spell.sigil ? "  -  #" + spell.sigil : ""}  -  tap again to cast`,
       fadeInDuration: 0,
       stayDuration: 18,
       fadeOutDuration: 6,
@@ -313,10 +319,10 @@ export function openSpellMenu(player) {
   const s = playerStats(player.id);
   const form = new ActionFormData()
     .title("§5Arcane Grimoire")
-    .body(`§bMana §f${Math.round(s.mana)}§8/§f${MANA_MAX}\n§7Tap an icon to cast that spell.`);
+    .body(`§bMana §f${Math.round(s.mana)}§8/§f${MANA_MAX}\n§6EMC §f${getEmc(player)}\n§7Tap an icon to cast that spell.`);
   for (const spell of SPELLS) {
     form.button(
-      `${spell.name}\n§8${spell.cost} mana${spell.emc ? " + " + spell.emc + " EMC" : ""}`,
+      `${spell.name}\n§8${spell.cost} mana${spell.emc ? " + " + spell.emc + " EMC" : ""}${spell.sigil ? " + #" + spell.sigil : ""}`,
       `textures/gui/spell_${spell.id}.png`,
     );
   }
