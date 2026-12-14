@@ -57,23 +57,22 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -E 'items/chalk|chalk_'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'CIRCLES|drawChalkCircle|circleEffect' | head -6
+          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'MAX_RINGS|sealOf|ringFor|drawRune' | head -8
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.1.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.2.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.1.0
+          ### Magic wizard models - FIX 1.2.0
 
-          **Download:** `magic-wizard-FIX-1.1.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.2.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.1.0**, **Arcane Wizard Magic FIX 1.1.0** and **Arcane Wizard Models FIX 1.1.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.2.0**, **Arcane Wizard Magic FIX 1.2.0** and **Arcane Wizard Models FIX 1.2.0**.
 
           ### Install
 
@@ -81,37 +80,60 @@ jobs:
           2. Turn on **Cheats** in your world.
           3. Remove every older pack whose name starts with Arcane Wizard.
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
-          5. Type `/function magic_chalk` to get the four chalk.
+          5. Type `/function magic_chalk` to get 8 of each chalk.
 
-          ### Chalk: draw on the ground
+          ### Rune circles: a tiny program on the floor
 
-          Hold a chalk and **tap the screen**. A circle of coloured dust appears on the floor 2 blocks in front of you. The circle shows a turning dust ring, an inner rune ring, and a gold spark in the middle. It stays for **90 seconds**.
+          A circle is one centre and a list of runes. The first rune is **ring 1**, the second is **ring 2**, up to **nine rings**. The circle is a program: the order of the runes decides what happens where.
 
-          | Chalk | Circle | Colour | What it does inside |
+          - **Tap with a chalk on open ground.** That starts a circle with ring 1 in that chalk's colour.
+          - **Tap again while you stand inside the circle.** You add the next ring. Ring 2 is wider than ring 1, ring 3 is wider again, up to ring 9. That is how the circle grows.
+          - **Each ring only works on the band of floor it covers.** So the inner runes touch what stands close to the middle, and the outer runes touch what stands further out.
+          - **The colours on the floor tell the program.** Each ring is a turning line of its own dust, with four rune marks on it.
+
+          A circle starts at 1 block and grows by 0.9 blocks for each ring, so ring 9 reaches about 8 blocks from the centre.
+
+          ### The four runes
+
+          | Chalk | Rune | On the floor | What it does in its ring |
           |---|---|---|---|
-          | `magic:chalk_flame` | Circle of Flame | Red | Every mob inside takes 2 damage twice a second, and burns in red dust. This is the killer circle. |
-          | `magic:chalk_frost` | Circle of Frost | Blue | Mobs inside are frozen in place with a strong slow. They can still be hit. |
-          | `magic:chalk_heal` | Circle of Mending | Green | You and your friends heal and keep full hunger while you stand in it. |
-          | `magic:chalk_moon` | Circle of the Moon | Gold | Mobs inside float up off the floor and cannot reach you. |
+          | `magic:chalk_flame` | Flame | Red | Mobs take 2 damage, twice a second. The killer rune. |
+          | `magic:chalk_frost` | Frost | Blue | Mobs freeze with a strong slow. |
+          | `magic:chalk_heal` | Mending | Green | Players heal and keep full hunger. |
+          | `magic:chalk_moon` | Moon | Gold | Mobs float up off the floor. |
 
-          A circle only touches bodies inside its 2 block ring, so you can stand on the edge and be safe. Up to 8 circles can be on the ground at once; the oldest one goes when you draw a ninth.
+          ### Seals: the rules on top
+
+          The runes are also checked as a group, twice a second:
+
+          - **Three or more of the same rune** turns the whole circle into a **Seal**. Every band then runs that one rune, at double strength. A message tells you: `Seal: Seal of Fire (3 flame runes)`.
+          - **Five or more of the same rune** is a **GRAND SEAL**. Stronger again, and the whole circle announces it.
+
+          Examples to try:
+
+          - `Flame, Flame, Flame` - a burning arena that never lets go.
+          - `Heal, Frost, Frost, Frost` - you stand in the middle and heal while the ring of ice holds the mobs.
+          - `Moon, Moon, Moon, Moon, Moon` - GRAND SEAL OF THE MOON. The whole field floats.
+          - `Frost, Flame, Heal` - a layered trap: ice close in, fire in the middle, healing on the outer edge.
 
           ### Commands
 
-          - `/function magic_chalk` or `/scriptevent magic:chalk` gives 4 of each chalk.
-          - `/scriptevent magic:clear` removes every chalk circle at once.
-          - `/give @s magic:chalk_flame` gives one kind of chalk.
+          - `/scriptevent magic:circles` lists every circle, its rings and its seal.
+          - `/scriptevent magic:erase` removes the circle you stand in.
+          - `/scriptevent magic:clear` removes every circle.
+          - `/scriptevent magic:chalk` gives 8 of each chalk.
+
+          A circle lasts 2 minutes from the last rune you put down. Up to 4 circles can be on the ground at once.
 
           ### The wand works as before
 
-          - Tap the wand to cast the chosen spell. Chalk also works on a tap, so put the chalk away when you want to cast.
-          - Tap twice quickly to take the next spell.
+          - Tap the wand to cast the chosen spell, tap twice for the next spell.
           - `/scriptevent magic:spells` opens the grimoire with the four spell icons.
           - The bar above the hotbar keeps your mana and the spell name on screen.
 
           ### Notes
 
-          Chalk circles are kept by the script, not by the world file. They are gone after you leave the world or reload.
+          Circles are kept by the script, not by the world file, so they are gone after you leave the world or reload.
           Bedrock does not let a pack draw a clickable picture on the screen. The ring shows your spells; the taps happen on the screen itself, or on the buttons of the grimoire.
 
           The hat uses the helmet slot. The gloves use the chest slot, because Bedrock has no hand armour slot.
@@ -130,7 +152,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.1.0" \
+              --title "Magic wizard models FIX 1.2.0" \
               --notes-file release-notes.md
           fi
 
@@ -138,5 +160,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.1.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.2.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
