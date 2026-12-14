@@ -54,7 +54,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.14.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.15.0.");
   }
 }
 
@@ -78,11 +78,11 @@ function giveChalk(player) {
   }
   if (added.length) {
     player.sendMessage(`§dChalk added: §f${added.length} kinds.`);
-    player.sendMessage("§7Tap a chalk to open its book. The book holds that chalk's colour and rings.");
+    player.sendMessage("§7Tap a chalk to open the book. The Chalk tab shows every chalk you carry.");
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.14.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.15.0.");
   }
 }
 
@@ -118,7 +118,7 @@ function summonRabbit(player) {
   const spawn = { x: player.location.x + 1.5, y: player.location.y, z: player.location.z + 1.5 };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.14.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.15.0.");
 }
 
 // Every player with the wand in hand gets the ring, the icons and the mana bar.

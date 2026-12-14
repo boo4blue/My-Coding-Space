@@ -2,7 +2,7 @@
 
 This is the live plan. It shows what is built, and what comes next.
 
-## Where the add-on is now (FIX 1.14.0)
+## Where the add-on is now (FIX 1.15.0)
 
 - Ten chalk runes: `F` flame, `I` ice, `M` mending, `O` moon, `W` wind, `G` weight, `P` gate, `S` spirit, `L` storm, `V` void.
 - A circle has one centre, 1 to 9 rings, and one of 5 shapes. Ring order is the program.
@@ -14,7 +14,7 @@ This is the live plan. It shows what is built, and what comes next.
 - Sigils: a `#name` that spells, circles, marks and the star shape can ask for.
 - Body words: `calm`, `follow` and `guard` in a nether circle.
 - A circle is drawn in chalk on the blocks, not in the air.
-- A tap on chalk opens the book of that chalk: its colour is its element, its board holds the rings, and the circle goes on the block you look at.
+- A tap on chalk opens a storage screen: the chalk you carry at the bottom, its sigils, nine slots under the drawn circle, and the finished circle on the block you look at.
 
 ## The word system as built
 
@@ -87,21 +87,31 @@ Strength and price multiply, and the power stops at 6.
 - The save keeps the mark cell as an offset, so the chalk comes off the right block after a reload.
 - A cell that holds anything else is left alone, so a player build is never removed.
 
+## The storage screen (FIX 1.15.0)
+
+- The book has five tabs: Circle, Sigils, Chalk, Words and Magic. Each tab is one page, and the tab row sits at the bottom of every page.
+- The Chalk tab lists every chalk in the bag with its count. Tap one and its book opens on the Circle page.
+- The Sigils tab lists the ten sigils. Tap one and the next empty slot takes it, so one circle can hold rings of different elements.
+- The Circle page draws the circle over the slots: nine lines, the colour and the name of each ring, and a marker on the picked ring.
+- Nine slot buttons follow the drawing. An empty slot shows the sigil that will go in; a full slot picks its ring.
+- The Words tab changes the picked ring: where it works, how hard, how wide, the material and the price.
+- Bedrock forms hold buttons and text only. The slots are buttons and the circle is text, so there is no drag and no real chest screen.
+
 ## What comes next
 
-### Phase: the nether summons (1.14.1)
+### Phase: the nether summons (1.15.1)
 - A nether circle that summons a nether mob, and the words to send it home.
 
-### Phase: potions (1.15.0)
+### Phase: potions (1.16.0)
 - Potion words: speed, strength, slow falling, night vision, fire resistance, water breathing, poison, wither, weakness.
 - They need the lapis material word.
 
-### Phase: world words (1.16.0)
+### Phase: world words (1.17.0)
 - Words that change the ground: place, remove, light, water, fire, grow, freeze, melt.
 - Hard caps: 64 blocks for each cast, 3 blocks high, and a list that can never be touched (bedrock, chests, spawners, signs, doors, beds).
 - A confirm step the first time, and `/scriptevent magic:world off`.
 
-### Phase: the book and polish (1.17.0)
+### Phase: the book and polish (1.18.0)
 - A page in the grimoire that lists every word, combo and sigil you have found.
 - A light mode for phones: one ring instead of nine.
 - A balance pass on mana, power, EMC and the cap.

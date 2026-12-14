@@ -1,10 +1,10 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Arcane Wizard Magic FIX 1.14.0",
-    "description": "The Chalk Book: each chalk opens its own menu with a board of nine rings, blood drawing and a place on the block you look at, plus prices, shapes, seals, saved circles, marks, twelve combos and equivalent exchange.",
+    "name": "Arcane Wizard Magic FIX 1.15.0",
+    "description": "The Chalk Book: a tabbed storage screen with the chalk you carry, the sigils of that chalk, nine slots under the circle drawing, blood drawing and a place on the block you look at, plus prices, shapes, seals, saved circles, marks, twelve combos and equivalent exchange.",
     "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e03",
-    "version": [1, 14, 0],
+    "version": [1, 15, 0],
     "min_engine_version": [1, 21, 0]
   },
   "modules": [
@@ -12,7 +12,7 @@
       "type": "script",
       "language": "javascript",
       "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e04",
-      "version": [1, 14, 0],
+      "version": [1, 15, 0],
       "entry": "scripts/main.js"
     }
   ],
