@@ -69,7 +69,7 @@ Strength and price multiply, and the power stops at 6.
 
 ## What comes next
 
-### Phase: the nether summons (1.12.1)
+### Phase: the nether summons (1.12.2)
 - A nether circle that summons a nether mob, and the words to send it home.
 
 ### Phase: potions (1.13.0)

@@ -132,7 +132,7 @@ jobs:
           unzip -p magic-wizard.mcaddon BP_script/scripts/marks.js | grep -c 'canReact'
           unzip -p magic-wizard.mcaddon BP_script/scripts/body.js | grep -c 'takeBlaze'
           unzip -p magic-wizard.mcaddon BP_script/scripts/chalk.js | grep -c 'setPermutation'
-          unzip -p magic-wizard.mcaddon BP/blocks/chalk_mark.json | grep -c 'minecraft:rune'
+          unzip -p magic-wizard.mcaddon BP/blocks/chalk_mark.json | grep -c 'magic:rune'
           unzip -p magic-wizard.mcaddon RP/textures/terrain_texture.json | grep -c 'magic_chalk_'
           unzip -l magic-wizard.mcaddon | grep -c 'chalk_mark'
           unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
