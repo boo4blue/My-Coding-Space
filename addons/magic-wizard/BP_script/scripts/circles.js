@@ -15,6 +15,7 @@ import {
 } from "./words.js";
 import { MAX_RINGS, RING_BASE, circleRadius, circleSize, ringFor, ringRadius } from "./ring.js";
 import { runeEffect, stormBolt } from "./effects.js";
+import { RING_EMC, spendEmc } from "./emc.js";
 
 export const MAX_CIRCLES = 4;
 export const CIRCLE_LIFE = 3600;
@@ -233,6 +234,12 @@ function payPrice(circle, price) {
     return PRICES.item.power;
   }
 
+  if (price === "emc") {
+    // the ring runs on the store, not on the body
+    if (!spendEmc(owner, RING_EMC)) return 0;
+    return PRICES.emc.power;
+  }
+
   if (price === "mana") {
     const stats = playerStats(owner.id);
     if (stats.mana < 6) return 0;
@@ -390,7 +397,7 @@ export function makeFromCode(player, message) {
     player.sendMessage(`§7Shapes: §f${SHAPES.join(" ")}`);
     player.sendMessage(`§7Runes: ${describeRunes()}`);
     player.sendMessage(
-      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, strength §fweak strong mighty§7, size §ftiny small large huge§7, a price §fmana blood item soul",
+      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, strength §fweak strong mighty§7, size §ftiny small large huge§7, a price §fmana blood item soul emc",
     );
     player.sendMessage("§7Example: §f/scriptevent magic:say star F up 3 x2 I -4");
     return;
