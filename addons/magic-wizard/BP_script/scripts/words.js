@@ -36,6 +36,21 @@ export const DIRECTION_HELP = {
 
 export const MAX_TIMES = 3;
 
+// Equivalent exchange: a price word makes the circle pay before it works.
+// More value taken, more power given.
+export const PRICES = {
+  mana: { key: "mana", power: 1, label: "6 mana" },
+  blood: { key: "blood", power: 2, label: "3 of your health" },
+  item: { key: "item", power: 1.5, label: "1 item from your off hand" },
+  soul: { key: "soul", power: 3, label: "the life of one mob in the circle" },
+};
+
+export function priceHelp() {
+  return Object.values(PRICES)
+    .map((price) => `§f${price.key}§7 ${price.label}, power x${price.power}`)
+    .join("\n");
+}
+
 export function directionHelp() {
   return DIRECTIONS.map((word) => `§f${word}§7 ${DIRECTION_HELP[word]}`).join("\n");
 }
@@ -88,6 +103,12 @@ export function parseSentence(message) {
       last().mod.not = true;
       continue;
     }
+    if (PRICES[lower]) {
+      // the ring is paid for, and pays more power because of it
+      if (last().mod.price) return { shape, rings: [], error: "one price for each rune" };
+      last().mod.price = PRICES[lower].key;
+      continue;
+    }
     return { shape, rings: [], error: `I do not know the word "${token}"` };
   }
   return { shape, rings, error: undefined };
@@ -104,6 +125,7 @@ export function wordsOf(circle) {
       if (mod.times) text += " x" + mod.times;
       if (mod.hitPlayers) text += " and";
       if (mod.not) text += " not";
+      if (mod.price) text += " " + mod.price;
       return text;
     })
     .join(" ");
@@ -140,5 +162,6 @@ export function describeRing(rune, mod, index) {
   if (mod.times) parts.push(`§ex${mod.times}`);
   if (mod.hitPlayers) parts.push("§eand");
   if (mod.not) parts.push("§enot");
+  if (mod.price) parts.push(`§6${mod.price}`);
   return parts.join("§7 ");
 }
