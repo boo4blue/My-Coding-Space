@@ -1,4 +1,4 @@
-// Draws the 16x16 item icons, spell icons, chalk icons and the particle textures from code.
+// Draws the 16x16 item icons, spell icons and the particle textures from code.
 import fs from "node:fs";
 import path from "node:path";
 import { Canvas, hexToRgba, mix } from "./lib/png.mjs";
@@ -355,6 +355,12 @@ const chalkIcons = [
   { file: "chalk_frost", canvas: chalkIcon("#5ac8ff", "#2f8fd6", "#c2ecff") },
   { file: "chalk_heal", canvas: chalkIcon("#59e06a", "#2f9a45", "#ccffd2") },
   { file: "chalk_moon", canvas: chalkIcon("#ffd24a", "#c99a1f", "#fff2c0") },
+  { file: "chalk_wind", canvas: chalkIcon("#e6f9ff", "#9fbccb", "#ffffff") },
+  { file: "chalk_gravity", canvas: chalkIcon("#a86cf0", "#6b3fb0", "#e0c8ff") },
+  { file: "chalk_gate", canvas: chalkIcon("#35d0c0", "#1f8a80", "#bffff6") },
+  { file: "chalk_spirit", canvas: chalkIcon("#ff8fd0", "#c25a94", "#ffd6ef") },
+  { file: "chalk_storm", canvas: chalkIcon("#ffe14a", "#c2a11f", "#fff6c2") },
+  { file: "chalk_void", canvas: chalkIcon("#7a5cff", "#3d2a80", "#d6ccff") },
 ];
 for (const icon of chalkIcons) icon.canvas.save(path.join(ROOT, "RP/textures/items", icon.file + ".png"));
 
@@ -385,4 +391,4 @@ for (const icon of spellIcons) {
   }
   preview.save(path.join(ROOT, "tools/preview/spell_" + icon.file + ".png"));
 }
-console.log("wrote 3 item icons, 4 spell icons, 4 chalk icons and 4 particle textures");
+console.log("wrote 3 item icons, 4 spell icons, 10 chalk icons and 4 particle textures");
