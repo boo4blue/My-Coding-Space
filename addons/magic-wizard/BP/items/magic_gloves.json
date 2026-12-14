@@ -1,0 +1,16 @@
+{
+  "format_version": "1.21.90",
+  "minecraft:item": {
+    "description": {
+      "identifier": "magic:gloves",
+      "menu_category": { "category": "equipment" }
+    },
+    "components": {
+      "minecraft:icon": { "texture": "magic_gloves" },
+      "minecraft:display_name": { "value": "Magic Gloves" },
+      "minecraft:max_stack_size": 1,
+      "minecraft:wearable": { "slot": "slot.armor.chest", "protection": 4 },
+      "minecraft:armor": { "protection": 4 }
+    }
+  }
+}

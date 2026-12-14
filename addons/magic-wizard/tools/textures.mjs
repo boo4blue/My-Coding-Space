@@ -1,0 +1,228 @@
+// Draws the 16x16 item icons and the particle textures from code.
+import path from "node:path";
+import { Canvas, hexToRgba } from "./lib/png.mjs";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const OUTLINE = hexToRgba("#1d1426");
+
+function pen(canvas) {
+  const set = (x, y, hex, alpha = 1) => {
+    const c = hexToRgba(hex);
+    canvas.set(x, y, [c[0], c[1], c[2], Math.round(255 * alpha)]);
+  };
+  const rect = (x, y, w, h, hex) => {
+    for (let iy = 0; iy < h; iy++) for (let ix = 0; ix < w; ix++) set(x + ix, y + iy, hex);
+  };
+  const line = (x0, y0, x1, y1, hex) => {
+    let dx = Math.abs(x1 - x0);
+    let dy = -Math.abs(y1 - y0);
+    let sx = x0 < x1 ? 1 : -1;
+    let sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    for (;;) {
+      set(x0, y0, hex);
+      if (x0 === x1 && y0 === y1) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  };
+  const diamond = (cx, cy, r, hex) => {
+    for (let y = -r; y <= r; y++) {
+      for (let x = -r; x <= r; x++) {
+        if (Math.abs(x) + Math.abs(y) <= r) set(cx + x, cy + y, hex);
+      }
+    }
+  };
+  const outline = () => {
+    const w = canvas.width;
+    const h = canvas.height;
+    const copy = Buffer.from(canvas.data);
+    const opaque = (x, y) => x >= 0 && y >= 0 && x < w && y < h && copy[(y * w + x) * 4 + 3] > 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (opaque(x, y)) continue;
+        if (opaque(x - 1, y) || opaque(x + 1, y) || opaque(x, y - 1) || opaque(x, y + 1)) {
+          canvas.set(x, y, OUTLINE);
+        }
+      }
+    }
+  };
+  return { set, rect, line, diamond, outline };
+}
+
+// ---- Item icons ---------------------------------------------------------
+function wandIcon() {
+  const c = new Canvas(16, 16);
+  const p = pen(c);
+  p.line(3, 13, 10, 6, "#7a4d29");
+  p.line(4, 13, 11, 6, "#9a6a3c");
+  p.line(3, 12, 10, 5, "#55351c");
+  p.set(4, 12, "#e0ad3a");
+  p.set(5, 11, "#e0ad3a");
+  p.set(6, 10, "#e0ad3a");
+  p.set(3, 13, "#b57bf5");
+  p.set(4, 14, "#7a45cf");
+  p.set(10, 6, "#ffe08a");
+  p.set(11, 5, "#ffe08a");
+  p.set(9, 6, "#a8791f");
+  p.diamond(12, 4, 1, "#4fd8ff");
+  p.set(12, 4, "#f2feff");
+  p.set(12, 3, "#9df0ff");
+  p.set(11, 5, "#2aa8e0");
+  p.set(14, 2, "#ffe08a");
+  p.set(9, 2, "#f2feff");
+  p.set(13, 7, "#9df0ff");
+  p.outline();
+  return c;
+}
+
+function hatIcon() {
+  const c = new Canvas(16, 16);
+  const p = pen(c);
+  p.rect(1, 12, 14, 2, "#3b3388");
+  p.rect(2, 12, 12, 1, "#554bbd");
+  p.rect(1, 13, 14, 1, "#26215e");
+  for (let y = 1; y <= 11; y++) {
+    const half = Math.floor((y - 1) * 0.45) + 1;
+    p.rect(8 - half, y, half * 2, 1, "#3b3388");
+    p.set(8 - half, y, "#554bbd");
+    if (y % 3 === 0) p.set(8 + half - 1, y, "#26215e");
+  }
+  p.rect(4, 9, 8, 2, "#59301a");
+  p.rect(4, 9, 8, 1, "#8a5530");
+  p.rect(6, 9, 4, 2, "#e0ad3a");
+  p.set(7, 10, "#ffe08a");
+  p.set(8, 10, "#ffe08a");
+  p.set(8, 4, "#b57bf5");
+  p.set(8, 3, "#f2feff");
+  p.set(11, 6, "#ffe08a");
+  p.set(11, 7, "#ffe08a");
+  p.set(10, 8, "#ffe08a");
+  p.set(3, 12, "#4fd8ff");
+  p.set(12, 12, "#b57bf5");
+  p.outline();
+  return c;
+}
+
+function gloveIcon() {
+  const c = new Canvas(16, 16);
+  const p = pen(c);
+  p.rect(4, 2, 8, 3, "#59301a");
+  p.rect(4, 2, 8, 1, "#e0ad3a");
+  p.rect(4, 4, 8, 1, "#a8791f");
+  p.rect(3, 5, 10, 6, "#8a5530");
+  p.rect(3, 5, 10, 1, "#59301a");
+  p.rect(4, 6, 8, 4, "#8a5530");
+  p.set(3, 6, "#8a5530");
+  for (const x of [3, 5, 7, 9]) {
+    p.rect(x, 11, 1, 3, "#8a5530");
+    p.set(x, 14, "#e0ad3a");
+  }
+  p.rect(11, 11, 1, 3, "#8a5530");
+  p.set(11, 14, "#e0ad3a");
+  p.rect(1, 6, 2, 3, "#8a5530");
+  p.set(1, 9, "#59301a");
+  p.diamond(8, 7, 1, "#b57bf5");
+  p.set(8, 7, "#f2feff");
+  p.set(6, 8, "#7cffd8");
+  p.set(10, 8, "#7cffd8");
+  p.set(8, 3, "#4fd8ff");
+  p.outline();
+  return c;
+}
+
+// ---- Particle textures --------------------------------------------------
+function sparkSheet() {
+  const c = new Canvas(64, 16);
+  const frames = [
+    { len: 3, alpha: 1.0, ring: false },
+    { len: 5, alpha: 1.0, ring: false },
+    { len: 6, alpha: 0.9, ring: true },
+    { len: 2, alpha: 0.75, ring: true },
+  ];
+  frames.forEach((frame, index) => {
+    const ox = index * 16;
+    const cy = 8;
+    for (let r = 0; r < frame.len; r++) {
+      const alpha = Math.round(255 * frame.alpha * (1 - r / (frame.len + 1)));
+      c.set(ox + 7, cy - r, [255, 255, 255, alpha]);
+      c.set(ox + 7, cy + r, [255, 255, 255, alpha]);
+      c.set(ox + cy - r, cy, [255, 255, 255, alpha]);
+      c.set(ox + cy + r, cy, [255, 255, 255, alpha]);
+      c.set(ox + 7 - r, cy, [255, 255, 255, alpha]);
+      c.set(ox + 7 + r, cy, [255, 255, 255, alpha]);
+    }
+    c.set(ox + 7, cy, [255, 255, 255, 255]);
+    if (frame.ring) {
+      for (let a = 0; a < 360; a += 45) {
+        const rad = (a * Math.PI) / 180;
+        const x = ox + 7 + Math.round(Math.cos(rad) * 6);
+        const y = cy + Math.round(Math.sin(rad) * 6);
+        c.set(x, y, [220, 245, 255, Math.round(200 * frame.alpha)]);
+      }
+    }
+  });
+  return c;
+}
+
+function moteTexture() {
+  const c = new Canvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      const alpha = Math.max(0, 1 - d / 6.5);
+      const v = Math.round(255 * alpha * alpha);
+      c.set(x, y, [255, 255, 255, v]);
+    }
+  }
+  return c;
+}
+
+function runeTexture() {
+  const c = new Canvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      if (d > 7.4) continue;
+      const band = Math.abs(d - 5.6) < 0.9;
+      const inner = Math.abs(d - 2.6) < 0.7;
+      const tick = (x === 7 || x === 8) && (y <= 2 || y >= 13);
+      const tick2 = (y === 7 || y === 8) && (x <= 2 || x >= 13);
+      const value = band || inner || tick || tick2 ? 255 : 0;
+      c.set(x, y, [255, 255, 255, value]);
+    }
+  }
+  return c;
+}
+
+function starTexture() {
+  const c = new Canvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const dx = Math.abs(x - 7.5);
+      const dy = Math.abs(y - 7.5);
+      const armX = dx <= 0.6 && dy <= 7;
+      const armY = dy <= 0.6 && dx <= 7;
+      const core = Math.hypot(dx, dy) < 2.2;
+      const diag = Math.hypot(dx, dy) < 4.2 && Math.abs(dx - dy) < 0.8;
+      const alpha = core ? 255 : armX || armY ? 220 : diag ? 120 : 0;
+      c.set(x, y, [255, 255, 255, alpha]);
+    }
+  }
+  return c;
+}
+
+// ---- Write everything ---------------------------------------------------
+const icons = [
+  { file: "magic_wand", canvas: wandIcon() },
+  { file: "wizard_hat", canvas: hatIcon() },
+  { file: "magic_gloves", canvas: gloveIcon() },
+];
+for (const icon of icons) icon.canvas.save(path.join(ROOT, "RP/textures/items", icon.file + ".png"));
+
+sparkSheet().save(path.join(ROOT, "RP/textures/particle/magic_spark.png"));
+moteTexture().save(path.join(ROOT, "RP/textures/particle/magic_mote.png"));
+runeTexture().save(path.join(ROOT, "RP/textures/particle/magic_rune.png"));
+starTexture().save(path.join(ROOT, "RP/textures/particle/magic_star.png"));
+console.log("wrote 3 icons and 4 particle textures");
