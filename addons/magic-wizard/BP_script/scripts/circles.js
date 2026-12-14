@@ -523,6 +523,9 @@ system.runInterval(() => {
 
     const bodies = bodiesIn(circle);
     const seal = sealOf(circle);
+    // a named mark only reacts for the player who holds that name
+    const sigilOwner = ownerOf(circle);
+    const canReact = (name) => Boolean(sigilOwner) && heldSigil(sigilOwner) === name;
     const fresh = seal && circle.seal !== seal.key + seal.count;
     circle.seal = seal ? seal.key + seal.count : undefined;
     if (fresh) {
@@ -565,7 +568,9 @@ system.runInterval(() => {
       if (!rune) continue;
       for (const body of bodies) {
         if (flatDistance(body, circle) > circleRadius(circle) + 0.4) continue;
-        safe("seal effect", () => runeEffect(rune, body, circle, tick, 2, { hitPlayers: false }));
+        safe("seal effect", () =>
+          runeEffect(rune, body, circle, tick, 2, { hitPlayers: false, sigil: circle.name, canReact }),
+        );
       }
       continue;
     }
@@ -577,7 +582,12 @@ system.runInterval(() => {
       const times = Math.max(1, Math.min(MAX_TIMES, mod.times ?? 1));
       // the material of the circle changes the power and who it can touch
       const material = materialOf(circle);
-      const opts = { hitPlayers: Boolean(mod.hitPlayers) && !material.noPlayers, flip: Boolean(mod.not) };
+      const opts = {
+        hitPlayers: Boolean(mod.hitPlayers) && !material.noPlayers,
+        flip: Boolean(mod.not),
+        sigil: circle.name,
+        canReact,
+      };
       // strength is how hard this ring works, before the price is added
       const strength = (STRENGTHS[mod.strength]?.power ?? 1) * material.power;
       // equivalent exchange: the ring pays its price before it works
