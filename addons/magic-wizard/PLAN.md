@@ -2,15 +2,16 @@
 
 This is the live plan. It shows what is built, and what comes next.
 
-## Where the add-on is now (FIX 1.9.0)
+## Where the add-on is now (FIX 1.11.0)
 
 - Ten chalk runes: `F` flame, `I` ice, `M` mending, `O` moon, `W` wind, `G` weight, `P` gate, `S` spirit, `L` storm, `V` void.
 - A circle has one centre, 1 to 9 rings, and one of 5 shapes. Ring order is the program.
 - 3 of one rune seals the circle, 5 makes a grand seal.
-- Circles are saved in the world, with their words, prices, size and material.
+- Circles are saved in the world, with their words, names, prices, size and material.
 - Every rune leaves a mark on the body it touches. Two different marks make a combo: 12 named pairs, and a fallback for the rest.
 - Four spells, a wand, a mana bar, a rabbit, a kit, ten chalks and the Word Quill.
 - EMC: every item has a value, kept in a world scoreboard. Shapes, spells and the `emc` price word spend it.
+- Sigils: a `#name` that spells, circles, marks and the star shape can ask for.
 
 ## The word system as built
 
@@ -33,7 +34,7 @@ Example: `circle F up 3 x2` reads "flame, upward, 3 blocks, twice".
 
 Strength and price multiply, and the power stops at 6.
 
-## Sigils (FIX 1.10.0)
+## Sigils (FIX 1.10.0, marks in 1.11.0)
 
 - `#name` names the whole circle. One to twelve letters or digits.
 - `/scriptevent magic:sigil name` learns and holds a name. A new name costs 100 EMC for each letter, at least 300 and at most 1200.
@@ -41,23 +42,25 @@ Strength and price multiply, and the power stops at 6.
 - A named circle only works while its owner holds that name. Otherwise it waits and says so.
 - Spells need names: Star Fall needs `#star`, Rune Ring needs `#ring`, Aegis Ward needs `#ward`. Spark Bolt is free.
 - The star shape needs `#star`.
+- A mark can carry the name of the circle that left it. A pair with a name only reacts for the player who holds that name. A pair with no name reacts as before.
+- `magic:marks` shows the name beside each mark.
 
 ## What comes next
 
-### Phase: body and nether (1.11.0)
+### Phase: body and nether (1.12.0)
 - Words to control a mob, calm it, make it follow, make it fight for you, and the nether summons.
 - These need the nether material word, so they cost blaze powder.
 
-### Phase: potions (1.12.0)
+### Phase: potions (1.13.0)
 - Potion words: speed, strength, slow falling, night vision, fire resistance, water breathing, poison, wither, weakness.
 - They need the lapis material word.
 
-### Phase: world words (1.13.0)
+### Phase: world words (1.14.0)
 - Words that change the ground: place, remove, light, water, fire, grow, freeze, melt.
 - Hard caps: 64 blocks for each cast, 3 blocks high, and a list that can never be touched (bedrock, chests, spawners, signs, doors, beds).
 - A confirm step the first time, and `/scriptevent magic:world off`.
 
-### Phase: the book and polish (1.14.0)
+### Phase: the book and polish (1.15.0)
 - A page in the grimoire that lists every word, combo and sigil you have found.
 - A light mode for phones: one ring instead of nine.
 - A balance pass on mana, power, EMC and the cap.
