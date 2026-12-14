@@ -57,47 +57,46 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -E 'manifest.json'
-          unzip -p magic-wizard.mcaddon BP/items/magic_wand.json
-          unzip -p magic-wizard.mcaddon BP/items/wizard_hat.json
-          unzip -p magic-wizard.mcaddon BP/manifest.json | grep -E '"name"|"type"'
+          unzip -l magic-wizard.mcaddon | grep -E 'manifest.json|magic_wand'
+          unzip -p magic-wizard.mcaddon RP/models/entity/magic_wand.geo.json | grep -E 'binding|pivot' | head -4
+          unzip -p magic-wizard.mcaddon RP/attachables/magic_wand.json | grep -E 'wield|animate'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.4.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.5.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.0.4
+          ### Magic wizard models - FIX 1.0.5
 
-          **Download:** `magic-wizard-FIX-1.0.4.mcaddon`
+          **Download:** `magic-wizard-FIX-1.0.5.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          This file holds three packs. In Minecraft their names end with **FIX 1.0.4**:
+          This file holds three packs. In Minecraft their names end with **FIX 1.0.5**:
 
           | Pack | Type | Name in Minecraft |
           |---|---|---|
-          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.4 |
-          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.4 |
-          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.4 |
+          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.5 |
+          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.5 |
+          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.5 |
 
           ### Install
 
           1. Tap the file and choose Minecraft.
           2. Open your world and turn on **Cheats**.
           3. Remove every older pack whose name starts with Arcane Wizard.
-          4. Add **Arcane Wizard Items FIX 1.0.4** and **Arcane Wizard Magic FIX 1.0.4** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.4** under Resource Packs.
-          5. Enter the world and run `/give @s magic:wand`.
+          4. Add **Arcane Wizard Items FIX 1.0.5** and **Arcane Wizard Magic FIX 1.0.5** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.5** under Resource Packs.
+          5. Enter the world and hold `magic:wand`.
 
-          ### What was wrong
+          ### Fixed in 1.0.5: the wand drew at your feet
 
-          Two rules changed after 1.21:
+          A held model has no place of its own. Until its bone names the holder bone, the game draws it at the player origin, which is the feet. Two things fix that, and both are now in the pack:
 
-          - The item file must use the item format of the game line. The files now use `1.26.70`.
-          - The item icon now takes the texture name as a single word, for example `"minecraft:icon": "magic_wand"`. The old object form with a `texture` key is not accepted on 26.x, and one bad field makes the game drop the whole item.
+          - a `binding` on the model bone: `q.item_slot_to_bone_name(c.item_slot)`, which points at the hand
+          - a hold animation for first person and one for third person, with the same values the game uses for the trident
 
-          The items pack also holds no script and no link to other packs. If the magic pack fails, the items still load.
+          The wand model also moved up 22 units, so the grip sits at hand height.
 
           ### Get the items
 
@@ -116,10 +115,6 @@ jobs:
           | Magic rabbit | 180 | 256x256 |
 
           Use the wand to cast a spark burst, a rune ring and a short speed boost. The hat goes in the helmet slot. The gloves go in the chest slot and hide the chestplate layer, because Bedrock has no hand armour slot.
-
-          ### If the items still do not show
-
-          Turn on the content log in Settings and open the world. The log names the file that failed. Send that line to me.
           NOTES
           echo "notes written"
 
@@ -135,7 +130,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.0.4" \
+              --title "Magic wizard models FIX 1.0.5" \
               --notes-file release-notes.md
           fi
 
@@ -143,5 +138,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.4.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.5.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
