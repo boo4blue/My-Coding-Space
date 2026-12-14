@@ -57,46 +57,57 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -E 'manifest.json|magic_wand'
-          unzip -p magic-wizard.mcaddon RP/models/entity/magic_wand.geo.json | grep -E 'binding|pivot' | head -4
-          unzip -p magic-wizard.mcaddon RP/attachables/magic_wand.json | grep -E 'wield|animate'
+          unzip -l magic-wizard.mcaddon | grep -E 'manifest.json'
+          unzip -p magic-wizard.mcaddon BP/items/magic_wand.json
+          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'ORBIT_MOTES|runInterval' | head -4
+          unzip -p magic-wizard.mcaddon BP/manifest.json | grep -E '"name"|"type"'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.5.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.6.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.0.5
+          ### Magic wizard models - FIX 1.0.6
 
-          **Download:** `magic-wizard-FIX-1.0.5.mcaddon`
+          **Download:** `magic-wizard-FIX-1.0.6.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          This file holds three packs. In Minecraft their names end with **FIX 1.0.5**:
+          This file holds three packs. In Minecraft their names end with **FIX 1.0.6**:
 
           | Pack | Type | Name in Minecraft |
           |---|---|---|
-          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.5 |
-          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.5 |
-          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.5 |
+          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.6 |
+          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.6 |
+          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.6 |
 
           ### Install
 
           1. Tap the file and choose Minecraft.
           2. Open your world and turn on **Cheats**.
           3. Remove every older pack whose name starts with Arcane Wizard.
-          4. Add **Arcane Wizard Items FIX 1.0.5** and **Arcane Wizard Magic FIX 1.0.5** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.5** under Resource Packs.
-          5. Enter the world and hold `magic:wand`.
+          4. Add **Arcane Wizard Items FIX 1.0.6** and **Arcane Wizard Magic FIX 1.0.6** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.6** under Resource Packs.
+          5. Enter the world and run `/give @s magic:wand`.
 
-          ### Fixed in 1.0.5: the wand drew at your feet
+          ### HUD: Arcane Orbit (design 1)
 
-          A held model has no place of its own. Until its bone names the holder bone, the game draws it at the player origin, which is the feet. Two things fix that, and both are now in the pack:
+          Hold the wand and a ring of small glowing motes floats in front of your eyes, around the crosshair. The ring turns slowly. The bright part is the mana you have left. The faint part is the mana you spent.
 
-          - a `binding` on the model bone: `q.item_slot_to_bone_name(c.item_slot)`, which points at the hand
-          - a hold animation for first person and one for third person, with the same values the game uses for the trident
+          The mana number and the three spell pips sit just above the hotbar:
 
-          The wand model also moved up 22 units, so the grip sits at hand height.
+          `MANA 62/100   * * o`
+
+          - Mana goes down by 22 with each cast. It goes up by 1 every half second.
+          - `/scriptevent magic:mana` fills the mana to 100.
+          - The ring shows only while the wand is in your hand.
+
+          Bedrock does not let a pack draw its own HUD, so the ring is not a picture on the screen. It is a circle of small particles in the world, placed in front of the player. It follows your view and needs no risky file overrides.
+
+          ### Earlier fixes
+
+          - 1.0.5: the wand model follows your hand. It has a bone binding and two hold animations.
+          - 1.0.4: the item files use the 26.x item format and the single word icon form, so the items load.
 
           ### Get the items
 
@@ -130,7 +141,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.0.5" \
+              --title "Magic wizard models FIX 1.0.6" \
               --notes-file release-notes.md
           fi
 
@@ -138,5 +149,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.5.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.6.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
