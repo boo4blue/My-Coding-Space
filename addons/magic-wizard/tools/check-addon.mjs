@@ -475,6 +475,29 @@ ok(script.includes("heldSigil(player)"), "a spell or shape never checks the sigi
 ok(script.includes('sigil: "star"'), "Star Fall needs no sigil");
 ok(script.includes("magic:sigil"), "the script has no magic:sigil command");
 ok(script.includes("The star shape needs the #star sigil"), "the star shape needs no sigil");
+// body and nether words: calm, follow and guard need a nether circle
+const bodyFile = path.join(BPS, "scripts/body.js");
+ok(fs.existsSync(bodyFile), "scripts/body.js is missing");
+const bodyScript = fs.existsSync(bodyFile) ? fs.readFileSync(bodyFile, "utf8") : "";
+for (const name of ["bodyEffect", "runFollowers", "takeBlaze", "followers", "FOLLOW_RANGE"]) {
+  ok(bodyScript.includes(name), `body.js has no ${name}`);
+}
+for (const word of ["calm", "follow", "guard"]) {
+  ok(bodyScript.includes(`"${word}"`), `body.js does not know the ${word} word`);
+  ok(wordsScript.includes(`${word}: {`), `words.js has no ${word} body word`);
+}
+ok(wordsScript.includes("BODIES"), "words.js has no body word table");
+ok(wordsScript.includes("bodyHelp"), "words.js has no body word help");
+ok(wordsScript.includes("nether: {"), "words.js has no nether material");
+ok(wordsScript.includes("blaze: 1"), "the nether material costs no blaze powder");
+ok(bodyScript.includes("blaze_powder"), "body.js never looks for blaze powder");
+ok(script.includes("takeBlaze"), "circles.js never takes the blaze powder");
+ok(script.includes("material.blaze"), "a material never costs blaze powder");
+ok(script.includes("material.nether"), "circles.js never asks for the nether material");
+ok(script.includes("mod.body"), "circles.js never runs a body word");
+ok(script.includes("warnNether"), "a body word without nether never says why");
+ok(script.includes("runFollowers"), "a follower is never moved toward the player");
+ok(script.includes("magic:bodies"), "the script has no magic:bodies command");
 // 15. file count and zip check
 const zipPath = path.join(ROOT, "..", "magic-wizard.mcaddon");
 if (fs.existsSync(zipPath)) {
