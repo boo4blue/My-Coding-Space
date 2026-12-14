@@ -1,4 +1,4 @@
-// Draws the 16x16 item icons, spell icons and the particle textures from code.
+// Draws the 16x16 item icons, spell icons, chalk icons and the particle textures from code.
 import fs from "node:fs";
 import path from "node:path";
 import { Canvas, hexToRgba, mix } from "./lib/png.mjs";
@@ -313,6 +313,24 @@ function wardIcon() {
   return c;
 }
 
+// ---- Chalk icons --------------------------------------------------------
+function chalkIcon(colour, shade, dust) {
+  const c = new Canvas(16, 16);
+  const p = pen(c);
+  // a short white stick with a coloured tip
+  p.line(4, 12, 9, 7, "#f6f2ff");
+  p.line(5, 13, 10, 8, "#cdc4e2");
+  p.rect(9, 5, 4, 3, colour);
+  p.set(11, 5, dust);
+  p.set(9, 7, shade);
+  // a little dust on the ground
+  p.set(3, 14, colour);
+  p.set(6, 14, dust);
+  p.set(12, 13, colour);
+  p.outline();
+  return c;
+}
+
 // ---- Write everything ---------------------------------------------------
 const icons = [
   { file: "magic_wand", canvas: wandIcon() },
@@ -331,6 +349,14 @@ fs.mkdirSync(path.join(ROOT, "RP/textures/gui"), { recursive: true });
 // a dark outline makes every spell icon stand out on a bright sky
 for (const icon of spellIcons) pen(icon.canvas).outline();
 for (const icon of spellIcons) icon.canvas.save(path.join(ROOT, "RP/textures/gui", icon.file + ".png"));
+
+const chalkIcons = [
+  { file: "chalk_flame", canvas: chalkIcon("#ff5a3c", "#c2331f", "#ffb199") },
+  { file: "chalk_frost", canvas: chalkIcon("#5ac8ff", "#2f8fd6", "#c2ecff") },
+  { file: "chalk_heal", canvas: chalkIcon("#59e06a", "#2f9a45", "#ccffd2") },
+  { file: "chalk_moon", canvas: chalkIcon("#ffd24a", "#c99a1f", "#fff2c0") },
+];
+for (const icon of chalkIcons) icon.canvas.save(path.join(ROOT, "RP/textures/items", icon.file + ".png"));
 
 sparkSheet().save(path.join(ROOT, "RP/textures/particle/magic_spark.png"));
 moteTexture().save(path.join(ROOT, "RP/textures/particle/magic_mote.png"));
@@ -359,4 +385,4 @@ for (const icon of spellIcons) {
   }
   preview.save(path.join(ROOT, "tools/preview/spell_" + icon.file + ".png"));
 }
-console.log("wrote 3 item icons, 4 spell icons and 4 particle textures");
+console.log("wrote 3 item icons, 4 spell icons, 4 chalk icons and 4 particle textures");
