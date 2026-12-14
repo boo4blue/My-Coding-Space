@@ -2,7 +2,15 @@
 import { system, world, ItemStack } from "@minecraft/server";
 import { CIRCLES, heldItem, lastTap, playerStats, safe, shapes } from "./state.js";
 import { RUNES, SHAPES } from "./runes.js";
-import { circleUnder, drawRune, listCircles, makeFromCode, readCode, saveCircles } from "./circles.js";
+import {
+  circleUnder,
+  drawRune,
+  listCircles,
+  makeFromCode,
+  readCode,
+  saveCircles,
+} from "./circles.js";
+import { COMBOS, MARK_NAMES, markList } from "./marks.js";
 import { SPELLS, castSpell, cycleSpell, drawOrbit, openSpellMenu, showManaBar } from "./hud.js";
 
 const KIT = ["magic:wand", "magic:hat", "magic:gloves"];
@@ -41,7 +49,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.3.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.4.0.");
   }
 }
 
@@ -69,7 +77,33 @@ function giveChalk(player) {
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.3.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.4.0.");
+  }
+}
+
+// /scriptevent magic:marks  shows the marks on every body near you.
+function showMarks(player) {
+  const bodies =
+    safe("marks bodies", () => player.dimension.getEntities({ location: player.location, maxDistance: 8 })) ?? [];
+  let shown = 0;
+  for (const body of bodies) {
+    const list = markList(body, system.currentTick);
+    if (!list.length) continue;
+    const name = body.typeId.replace("minecraft:", "").replace("magic:", "");
+    player.sendMessage(`§7${name}§f: ${list.map((mark) => `§e${mark}`).join(" §8+§e ")}`);
+    shown++;
+  }
+  if (!shown) player.sendMessage("§7No body within 8 blocks carries a mark. A mark lasts 8 seconds.");
+  else player.sendMessage("§7Two different marks on one body react.");
+}
+
+// /scriptevent magic:combos  lists every named pair.
+function showCombos(player) {
+  const entries = Object.entries(COMBOS);
+  player.sendMessage(`§dCombos§7: §f${entries.length} named pairs, all other pairs use the fallback.`);
+  for (const [pair, combo] of entries) {
+    const [a, b] = pair.split("+");
+    player.sendMessage(`§6${combo.name}§7: §f${MARK_NAMES[a]} + ${MARK_NAMES[b]}`);
   }
 }
 
@@ -77,7 +111,7 @@ function summonRabbit(player) {
   const spawn = { x: player.location.x + 1.5, y: player.location.y, z: player.location.z + 1.5 };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.3.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.4.0.");
 }
 
 // Every player with the wand in hand gets the ring, the icons and the mana bar.
@@ -147,6 +181,8 @@ system.afterEvents.scriptEventReceive.subscribe(
       if (event.id === "magic:next") cycleSpell(player);
       if (event.id === "magic:circles") listCircles(player);
       if (event.id === "magic:code") readCode(player);
+      if (event.id === "magic:marks") showMarks(player);
+      if (event.id === "magic:combos") showCombos(player);
       if (event.id === "magic:make") makeFromCode(player, event.message);
       if (event.id === "magic:shape") {
         const pick = (event.message ?? "").trim().toLowerCase();
