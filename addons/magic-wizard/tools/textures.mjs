@@ -328,6 +328,8 @@ const spellIcons = [
   { file: "spell_ward", canvas: wardIcon() },
 ];
 fs.mkdirSync(path.join(ROOT, "RP/textures/gui"), { recursive: true });
+// a dark outline makes every spell icon stand out on a bright sky
+for (const icon of spellIcons) pen(icon.canvas).outline();
 for (const icon of spellIcons) icon.canvas.save(path.join(ROOT, "RP/textures/gui", icon.file + ".png"));
 
 sparkSheet().save(path.join(ROOT, "RP/textures/particle/magic_spark.png"));

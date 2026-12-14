@@ -57,70 +57,62 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -E 'particles/magic_(icon|orbit)' | head -20
+          unzip -l magic-wizard.mcaddon | grep -E 'particles/magic_icon'
           unzip -l magic-wizard.mcaddon | grep -E 'textures/gui/spell_'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'ActionFormData|SPELLS = |ICON_RADIUS' | head -5
+          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'flash:|_on|setTitle' | head -8
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.8.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.9.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.0.8
+          ### Magic wizard models - FIX 1.0.9
 
-          **Download:** `magic-wizard-FIX-1.0.8.mcaddon`
+          **Download:** `magic-wizard-FIX-1.0.9.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          This file holds three packs. In Minecraft their names end with **FIX 1.0.8**:
-
-          | Pack | Type | Name in Minecraft |
-          |---|---|---|
-          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.8 |
-          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.8 |
-          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.8 |
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.0.9**, **Arcane Wizard Magic FIX 1.0.9** and **Arcane Wizard Models FIX 1.0.9**.
 
           ### Install
 
           1. Tap the file and choose Minecraft.
-          2. Open your world and turn on **Cheats**.
+          2. Turn on **Cheats** in your world.
           3. Remove every older pack whose name starts with Arcane Wizard.
-          4. Add **Arcane Wizard Items FIX 1.0.8** and **Arcane Wizard Magic FIX 1.0.8** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.8** under Resource Packs.
-          5. Enter the world and hold `magic:wand`.
+          4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
+          5. Hold `magic:wand`.
 
-          ### The four spells, inside the circle
+          ### Four spells, four colours, four different things
 
-          Four icons now float inside the ring. A gold halo turns around the spell you have chosen.
+          Every icon now has its own colour flash around you and its own name flash on the screen. So you can see at once which one fired.
 
-          | Icon | Spell | Mana | What it does |
-          |---|---|---|---|
-          | Gold bolt | Spark Bolt | 18 | A bolt of light in front of you. Hits every mob in a narrow cone up to 5 blocks, 6 damage, and knocks it back. |
-          | Gold star | Star Fall | 30 | Eight stars fall around you. Every mob within 5 blocks takes 5 damage and is slowed. |
-          | Violet ring | Rune Ring | 24 | A rune ring on the ground. Mobs within 4 blocks are slowed, and you run faster for 5 seconds. |
-          | Cyan shield | Aegis Ward | 26 | A shield of light. You get absorption hearts and resistance for a short time. |
+          | Icon | Spell | Mana | Colour of the flash | What happens |
+          |---|---|---|---|---|
+          | Gold bolt | Spark Bolt | 18 | Cyan | A gold bolt runs 6 blocks ahead. Mobs in the line take 6 damage and are thrown back. |
+          | Gold star | Star Fall | 30 | Rose | Ten stars drop in a ring. Mobs within 6 blocks take 5 damage, are slowed and glow. |
+          | Violet ring | Rune Ring | 24 | Violet | Three rune rings rise around you. Mobs within 5 blocks are slowed and glow. You run faster for 6 seconds. |
+          | Cyan shield | Aegis Ward | 26 | Mint | Absorption, resistance and regeneration for a few seconds, inside a shell of mint light. |
 
-          ### How to use them on a phone
+          ### Reading the wheel
 
-          1. Hold the wand. The circle and the mana bar appear.
-          2. **Tap the screen** to cast the chosen spell.
-          3. **Sneak, then tap** to open the **Arcane Grimoire**. It is a real Bedrock panel with four icon buttons. Tap an icon to cast that spell, and it becomes your chosen spell.
-          4. No sneaking? Use `/scriptevent magic:spells` to open the same panel, or `/scriptevent magic:next` to step through the spells.
+          - The **chosen** icon is drawn big and bright, with a gold halo turning around it.
+          - The other three are smaller and half see through.
+          - Every icon has a dark outline, so it stays clear against a bright sky.
+          - The ten mote gauge inside shows the mana left. The ring loses motes as you spend it and turns red under 30.
 
-          ### Mana GUI
+          ### Choosing a spell
 
-          While the wand is in your hand you see:
-
-          - The rainbow ring, which loses motes when you spend mana and turns red under 30.
-          - A small gauge inside the ring: ten cyan motes, from the top, clockwise.
-          - The bar and the spell name above the hotbar: `MANA 62/100  ||||||----  Spark Bolt`.
-
-          Each price is taken at once. Mana grows by 1 every half second, and `/scriptevent magic:mana` fills it to 100.
+          1. **Tap the screen** with the wand: the chosen spell fires.
+          2. **Sneak, then tap**: the Arcane Grimoire opens. It has four icon buttons. Tap one to cast it, and it becomes your chosen spell.
+          3. `/scriptevent magic:next` steps to the next spell.
+          4. `/scriptevent magic:cast 3` casts spell 3, no matter what is chosen.
+          5. `/scriptevent magic:spells` opens the grimoire.
 
           ### Notes
 
-          Bedrock does not let a pack draw its own clickable HUD. Particles cannot be tapped. So the icons in the circle show what you have, and the tapping happens in two places that Bedrock does allow: the screen itself, and the four big icon buttons of the Arcane Grimoire panel.
+          Bedrock does not let a pack draw a clickable picture on the screen. Particles cannot be tapped. The wheel shows your spells; the taps happen on the screen itself, or on the four buttons of the grimoire.
 
           The hat uses the helmet slot. The gloves use the chest slot, because Bedrock has no hand armour slot.
           NOTES
@@ -138,7 +130,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.0.8" \
+              --title "Magic wizard models FIX 1.0.9" \
               --notes-file release-notes.md
           fi
 
@@ -146,5 +138,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.8.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.9.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
