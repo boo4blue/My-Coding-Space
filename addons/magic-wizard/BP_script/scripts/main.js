@@ -3,7 +3,7 @@ import { system, world, ItemStack } from "@minecraft/server";
 import { CIRCLES, heldItem, lastTap, playerStats, safe, shapes } from "./state.js";
 import { RUNES, SHAPES } from "./runes.js";
 import { circleUnder, drawRune, listCircles, makeFromCode, readCode, saveCircles } from "./circles.js";
-import { COMBOS, MARK_NAMES, markList } from "./marks.js";
+import { COMBOS, MARK_NAMES, markList, markNames } from "./marks.js";
 import { directionHelp, powerHelp, priceHelp } from "./words.js";
 import { SHAPE_EMC, chargeMana, getEmc, sacrifice, showPrices, showValue, spendEmc } from "./emc.js";
 import { clearPage, quillBar, quillHelp, remember, useQuill } from "./quill.js";
@@ -46,7 +46,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.10.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.11.0.");
   }
 }
 
@@ -74,7 +74,7 @@ function giveChalk(player) {
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.10.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.11.0.");
   }
 }
 
@@ -87,11 +87,13 @@ function showMarks(player) {
     const list = markList(body, system.currentTick);
     if (!list.length) continue;
     const name = body.typeId.replace("minecraft:", "").replace("magic:", "");
-    player.sendMessage(`§7${name}§f: ${list.map((mark) => `§e${mark}`).join(" §8+§e ")}`);
+    const tags = markNames(body, system.currentTick);
+    const parts = list.map((mark) => (tags[mark] ? `§e${mark}§8#${tags[mark]}` : `§e${mark}`));
+    player.sendMessage(`§7${name}§f: ${parts.join(" §8+§e ")}`);
     shown++;
   }
   if (!shown) player.sendMessage("§7No body within 8 blocks carries a mark. A mark lasts 8 seconds.");
-  else player.sendMessage("§7Two different marks on one body react.");
+  else player.sendMessage("§7Two different marks on one body react. A name with §f#§7 only reacts for the player who holds it.");
 }
 
 // /scriptevent magic:combos  lists every named pair.
@@ -108,7 +110,7 @@ function summonRabbit(player) {
   const spawn = { x: player.location.x + 1.5, y: player.location.y, z: player.location.z + 1.5 };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.10.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.11.0.");
 }
 
 // Every player with the wand in hand gets the ring, the icons and the mana bar.
