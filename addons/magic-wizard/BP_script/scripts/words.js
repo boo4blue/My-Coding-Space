@@ -1,0 +1,144 @@
+// The word layer. A ring is a rune plus a few words around it:
+//   F up 3 x2      flame, upward, 3 blocks, twice
+//   I -4 and       ice, 4 blocks back through the middle, and it hits players
+// Words only change where and how hard a ring works, never what it is.
+import { SHAPES, parseRune } from "./runes.js";
+
+export const DIRECTIONS = [
+  "ground",
+  "sky",
+  "forward",
+  "backward",
+  "left",
+  "right",
+  "up",
+  "down",
+  "diagonal",
+  "inward",
+  "outward",
+  "all",
+];
+
+export const DIRECTION_HELP = {
+  ground: "on the floor at the middle",
+  sky: "in the air above the middle",
+  forward: "in the way you looked when you drew it",
+  backward: "behind the middle",
+  left: "to your left",
+  right: "to your right",
+  up: "straight above the middle",
+  down: "straight below the middle",
+  diagonal: "forward and to the right",
+  inward: "pushes and pulls toward the middle",
+  outward: "pushes and pulls away from the middle",
+  all: "the whole circle, every ring",
+};
+
+export const MAX_TIMES = 3;
+
+export function directionHelp() {
+  return DIRECTIONS.map((word) => `§f${word}§7 ${DIRECTION_HELP[word]}`).join("\n");
+}
+
+// Read a sentence into rings. Each ring is a rune plus the words that follow it.
+export function parseSentence(message) {
+  const tokens = (message ?? "").trim().split(/[\s,]+/).filter(Boolean);
+  let shape;
+  let start = 0;
+  if (tokens.length && SHAPES.includes(tokens[0].toLowerCase())) {
+    shape = tokens[0].toLowerCase();
+    start = 1;
+  }
+  const rings = [];
+  const last = () => rings[rings.length - 1];
+  for (let i = start; i < tokens.length; i++) {
+    const token = tokens[i];
+    const lower = token.toLowerCase();
+    const rune = parseRune(token);
+    if (rune) {
+      rings.push({ rune, mod: {} });
+      continue;
+    }
+    if (!last()) return { shape, rings: [], error: `"${token}" needs a rune before it` };
+    if (DIRECTIONS.includes(lower)) {
+      last().mod.dir = lower;
+      continue;
+    }
+    if (/^-?\d+$/.test(token)) {
+      const value = Number(token);
+      if (value === 0 || Math.abs(value) > 9) {
+        return { shape, rings: [], error: "a distance is 1 to 9, or -1 to -9" };
+      }
+      last().mod.dist = value;
+      continue;
+    }
+    if (/^x[1-9]$/i.test(lower)) {
+      const value = Number(lower.slice(1));
+      if (value > MAX_TIMES) return { shape, rings: [], error: `a repeat stops at x${MAX_TIMES}` };
+      last().mod.times = value;
+      continue;
+    }
+    if (lower === "and") {
+      // the ring also works on players, not only on mobs
+      last().mod.hitPlayers = true;
+      continue;
+    }
+    if (lower === "not") {
+      // wind pulls, weight pushes
+      last().mod.not = true;
+      continue;
+    }
+    return { shape, rings: [], error: `I do not know the word "${token}"` };
+  }
+  return { shape, rings, error: undefined };
+}
+
+// The circle written as words, for the chat and for the copy line.
+export function wordsOf(circle) {
+  return circle.runes
+    .map((rune, i) => {
+      const mod = circle.mods?.[i] ?? {};
+      let text = rune.letter;
+      if (mod.dir) text += " " + mod.dir;
+      if (mod.dist !== undefined) text += " " + mod.dist;
+      if (mod.times) text += " x" + mod.times;
+      if (mod.hitPlayers) text += " and";
+      if (mod.not) text += " not";
+      return text;
+    })
+    .join(" ");
+}
+
+// Where a ring works. No point means "the band of floor this ring covers".
+export function targetPoint(circle, mod, fallback) {
+  const dir = mod.dir;
+  if (!dir || dir === "all" || dir === "inward" || dir === "outward") return undefined;
+  const d = mod.dist ?? fallback;
+  const fx = circle.fx ?? 1;
+  const fz = circle.fz ?? 0;
+  const rx = -fz;
+  const rz = fx;
+  const at = (dx, dz) => ({ x: circle.x + dx, y: circle.y + 1, z: circle.z + dz });
+
+  if (dir === "forward") return at(fx * d, fz * d);
+  if (dir === "backward") return at(-fx * d, -fz * d);
+  if (dir === "right") return at(rx * d, rz * d);
+  if (dir === "left") return at(-rx * d, -rz * d);
+  if (dir === "diagonal") return at(((fx + rx) * d) / Math.SQRT2, ((fz + rz) * d) / Math.SQRT2);
+  if (dir === "ground") return { x: circle.x, y: circle.y + 0.2, z: circle.z, wide: Math.abs(d) };
+  if (dir === "sky") return { x: circle.x, y: circle.y + 2 + Math.abs(d), z: circle.z, wide: Math.abs(d) };
+  if (dir === "up") return { x: circle.x, y: circle.y + d, z: circle.z };
+  if (dir === "down") return { x: circle.x, y: circle.y - d, z: circle.z };
+  return undefined;
+}
+
+// The words on one ring, for the read-out in chat.
+export function describeRing(rune, mod, index) {
+  const parts = [`${index + 1}: §f${rune.letter}§7 ${rune.name}`];
+  if (mod.dir) parts.push(`§e${mod.dir}`);
+  if (mod.dist !== undefined) parts.push(`§e${mod.dist}`);
+  if (mod.times) parts.push(`§ex${mod.times}`);
+  if (mod.hitPlayers) parts.push("§eand");
+  if (mod.not) parts.push("§enot");
+  return parts.join("§7 ");
+}
