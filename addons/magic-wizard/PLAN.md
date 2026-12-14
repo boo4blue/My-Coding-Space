@@ -2,7 +2,7 @@
 
 This is the live plan. It shows what is built, and what comes next.
 
-## Where the add-on is now (FIX 1.13.0)
+## Where the add-on is now (FIX 1.14.0)
 
 - Ten chalk runes: `F` flame, `I` ice, `M` mending, `O` moon, `W` wind, `G` weight, `P` gate, `S` spirit, `L` storm, `V` void.
 - A circle has one centre, 1 to 9 rings, and one of 5 shapes. Ring order is the program.
@@ -14,7 +14,7 @@ This is the live plan. It shows what is built, and what comes next.
 - Sigils: a `#name` that spells, circles, marks and the star shape can ask for.
 - Body words: `calm`, `follow` and `guard` in a nether circle.
 - A circle is drawn in chalk on the blocks, not in the air.
-- A tap on chalk opens the Chalk Book: a phone menu for the sigils, the words, the materials, the prices and ten ready-made circles.
+- A tap on chalk opens the book of that chalk: its colour is its element, its board holds the rings, and the circle goes on the block you look at.
 
 ## The word system as built
 
@@ -68,32 +68,40 @@ Strength and price multiply, and the power stops at 6.
 - The only thing left in the air is a slow gold glow in the middle.
 - Limits: a mark sits on the top of a block, so a slab or a stair can leave a small gap under it. A steep wall gets its marks on top of the wall, or none.
 
-## The Chalk Book (FIX 1.13.0)
+## The Chalk Book (FIX 1.13.0, one chalk one book in 1.14.0)
 
 - A tap on chalk opens a Bedrock form. It is the same menu system as the wand's spell book, so it works on a phone.
-- The book builds one sentence. Each sigil button adds a ring; the word buttons add the words after that ring; the shape and the material belong to the whole circle.
-- `Draw this circle` sends the sentence through the same parser as `/scriptevent magic:say`, so prices, seals, names and the nether rule stay the same.
-- `Quick draw` keeps the old one-tap way to draw the chalk in your hand.
-- Ten ready-made circles load into the book instead of drawing at once, so you can add rings and words to them.
+- Each chalk has its own colour, its own element and its own book. The book of the flame chalk places flame rings only.
+- The board shows nine cells. A tap on an empty cell places a ring in that cell; a tap on a ring picks it, and the word buttons change the picked ring.
+- Bedrock forms have no drag and drop. A tap does the placing and the moving.
+- `Draw with blood` turns on the blood material (bone). It needs a bone in the bag and takes 4 health to draw.
+- The ready-made circles are filtered to the chalk in the hand. All ten are one tap away.
+- `Place it on the block you look at` draws the circle on the one block in the middle of the screen, not on the block under your feet.
 - Magic holds the six materials and the five prices, with the cost on each button. Blood needs more than 6 health; equivalent exchange needs 100 EMC in the store; the item price needs an item in the off hand.
-- The book shows your health, mana and EMC at the top, and the code line under them.
-- The book is kept for each player until Clear, so a phone can close it and come back.
+
+## One mark on the tapped block (FIX 1.14.0)
+
+- The circle used to put a line of chalk marks on every block under the ring. Now it puts one mark, on the block the chalk was used on.
+- The script finds that block with `getBlockFromRay` along the way the player looks, so the mark lands on the block in the middle of the screen.
+- The mark takes the colour of the first ring. The other rings and the words still decide what the circle does and how wide it works.
+- The save keeps the mark cell as an offset, so the chalk comes off the right block after a reload.
+- A cell that holds anything else is left alone, so a player build is never removed.
 
 ## What comes next
 
-### Phase: the nether summons (1.13.1)
+### Phase: the nether summons (1.14.1)
 - A nether circle that summons a nether mob, and the words to send it home.
 
-### Phase: potions (1.14.0)
+### Phase: potions (1.15.0)
 - Potion words: speed, strength, slow falling, night vision, fire resistance, water breathing, poison, wither, weakness.
 - They need the lapis material word.
 
-### Phase: world words (1.15.0)
+### Phase: world words (1.16.0)
 - Words that change the ground: place, remove, light, water, fire, grow, freeze, melt.
 - Hard caps: 64 blocks for each cast, 3 blocks high, and a list that can never be touched (bedrock, chests, spawners, signs, doors, beds).
 - A confirm step the first time, and `/scriptevent magic:world off`.
 
-### Phase: the book and polish (1.16.0)
+### Phase: the book and polish (1.17.0)
 - A page in the grimoire that lists every word, combo and sigil you have found.
 - A light mode for phones: one ring instead of nine.
 - A balance pass on mana, power, EMC and the cap.
@@ -111,4 +119,5 @@ Strength and price multiply, and the power stops at 6.
 
 - No picture drawn on the screen by a pack. Menus are Bedrock forms and the action bar.
 - No more than nine rings: each ring costs particles.
-- No way to read the block the player tapped. Directions and distance are the way around it.
+- No way to know which face of a block you tapped. The mark goes in the cell on top of the block you look at.
+- Menus have no drag and drop. A tap places a ring on the board, and a tap picks it.

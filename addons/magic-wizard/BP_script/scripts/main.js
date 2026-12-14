@@ -54,7 +54,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.13.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.14.0.");
   }
 }
 
@@ -78,11 +78,11 @@ function giveChalk(player) {
   }
   if (added.length) {
     player.sendMessage(`§dChalk added: §f${added.length} kinds.`);
-    player.sendMessage("§7Tap a chalk to start a circle, tap inside it to add a ring.");
+    player.sendMessage("§7Tap a chalk to open its book. The book holds that chalk's colour and rings.");
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.13.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.14.0.");
   }
 }
 
@@ -118,7 +118,7 @@ function summonRabbit(player) {
   const spawn = { x: player.location.x + 1.5, y: player.location.y, z: player.location.z + 1.5 };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.13.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.14.0.");
 }
 
 // Every player with the wand in hand gets the ring, the icons and the mana bar.
@@ -154,7 +154,7 @@ system.runInterval(() => {
 
 // Tap the wand to cast the chosen spell.
 // Tap twice quickly, inside a quarter of a second, to take the next spell.
-// Tap with chalk to open the Chalk Book. Tap with the quill to copy or write.
+// Tap with chalk to open the book of that chalk. Tap with the quill to copy or write.
 world.afterEvents.itemUse.subscribe((event) => {
   const player = event.source;
   const item = event.itemStack;
@@ -162,7 +162,7 @@ world.afterEvents.itemUse.subscribe((event) => {
   if (player.typeId !== "minecraft:player") return;
 
   if (RUNES[item.typeId]) {
-    // a chalk opens the Chalk Book. Quick draw is the first button.
+    // a chalk opens the book of that chalk
     openChalkMenu(player);
     return;
   }
