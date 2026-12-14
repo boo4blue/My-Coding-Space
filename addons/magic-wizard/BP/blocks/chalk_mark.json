@@ -1,0 +1,153 @@
+{
+  "format_version": "1.21.0",
+  "minecraft:block": {
+    "description": {
+      "identifier": "magic:chalk_mark",
+      "menu_category": {
+        "category": "none"
+      },
+      "states": {
+        "magic:rune": [
+          "flame",
+          "frost",
+          "heal",
+          "moon",
+          "wind",
+          "gravity",
+          "gate",
+          "spirit",
+          "storm",
+          "void"
+        ]
+      }
+    },
+    "components": {
+      "minecraft:geometry": {
+        "identifier": "geometry.magic_chalk_mark"
+      },
+      "minecraft:material_instances": {
+        "*": {
+          "texture": "magic_chalk_flame",
+          "render_method": "alpha_test"
+        }
+      },
+      "minecraft:light_dampening": 0,
+      "minecraft:collision_box": false,
+      "minecraft:selection_box": false,
+      "minecraft:destructible_by_mining": false,
+      "minecraft:destructible_by_explosion": false
+    },
+    "permutations": [
+      {
+        "condition": "q.block_state('magic:rune') == 'flame'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_flame",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'frost'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_frost",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'heal'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_heal",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'moon'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_moon",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'wind'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_wind",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'gravity'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_gravity",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'gate'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_gate",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'spirit'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_spirit",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'storm'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_storm",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('magic:rune') == 'void'",
+        "components": {
+          "minecraft:material_instances": {
+            "*": {
+              "texture": "magic_chalk_void",
+              "render_method": "alpha_test"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

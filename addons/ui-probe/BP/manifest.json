@@ -1,0 +1,17 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "UI Probe Items",
+    "description": "One item that opens the probe menu. No script, so a script error cannot hide it.",
+    "uuid": "b1a0c001-0000-4000-8000-000000000001",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 90]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "b1a0c001-0000-4000-8000-000000000002",
+      "version": [1, 0, 0]
+    }
+  ]
+}

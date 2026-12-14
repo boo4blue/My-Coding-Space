@@ -1,0 +1,240 @@
+name: Build magic wizard add-on
+
+# Builds magic-wizard.mcaddon from the model generators and attaches it to the
+# magic-wizard-v1.0.0 release, so it has one tap link.
+on:
+  push:
+    paths:
+      - 'addons/magic-wizard/BP/**'
+      - 'addons/magic-wizard/BP_script/**'
+      - 'addons/magic-wizard/RP/**'
+      - 'addons/magic-wizard/tools/**'
+      - '.github/workflows/magic-wizard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build the models and textures
+        working-directory: addons/magic-wizard
+        run: |
+          node tools/build.mjs
+          node tools/textures.mjs
+          node tools/quill.mjs
+
+      # The script files use ES module import/export, so they are checked as
+      # text here. Running them as CommonJS needs a flag that the runner does
+      # not always have.
+      - name: Check the script tables
+        working-directory: addons/magic-wizard
+        run: |
+          combos=$(grep -c 'key: "' BP_script/scripts/marks.js)
+          echo "named combos: $combos"
+          test "$combos" -eq 12
+          for table in PRICES STRENGTHS SIZES MATERIALS BODIES; do
+            grep -q "export const $table" BP_script/scripts/words.js || { echo "words.js has no $table table"; exit 1; }
+          done
+          for word in ground sky forward backward left right up down diagonal inward outward all; do
+            grep -q "\"$word\"" BP_script/scripts/words.js || { echo "missing direction $word"; exit 1; }
+          done
+          for word in weak strong mighty tiny small large huge chalk ash salt ink bone nether calm follow guard emc; do
+            grep -q "$word" BP_script/scripts/words.js || { echo "missing word $word"; exit 1; }
+          done
+          for file in BP_script/scripts/*.js; do
+            # main.js is the entry file: it imports but exports nothing
+            case "$file" in *main.js) continue ;; esac
+            grep -q "export " "$file" || { echo "$file has no exports"; exit 1; }
+          done
+          grep -q "magic:say" BP_script/scripts/main.js
+          grep -q "payPrice" BP_script/scripts/circles.js
+          grep -q "circleSize" BP_script/scripts/circles.js
+          grep -q "materialOf" BP_script/scripts/circles.js
+          grep -q "magic_emc" BP_script/scripts/emc.js
+          grep -q "RING_EMC" BP_script/scripts/circles.js
+          grep -q "spell.emc" BP_script/scripts/hud.js
+          grep -q "useQuill" BP_script/scripts/main.js
+          grep -q "magic:quill" BP_script/scripts/main.js
+          grep -q "heldSigil" BP_script/scripts/sigil.js
+          grep -q "heldSigil(owner)" BP_script/scripts/circles.js
+          grep -q "spell.sigil" BP_script/scripts/hud.js
+          grep -q "magic:sigil" BP_script/scripts/main.js
+          grep -q "canReact" BP_script/scripts/marks.js
+          grep -q 'opts.sigil ?? ""' BP_script/scripts/effects.js
+          grep -q "markNames" BP_script/scripts/main.js
+          grep -q "canReact" BP_script/scripts/circles.js
+          grep -q "bodyEffect" BP_script/scripts/body.js
+          grep -q "runFollowers" BP_script/scripts/body.js
+          grep -q "takeBlaze" BP_script/scripts/body.js
+          grep -q "blaze_powder" BP_script/scripts/body.js
+          grep -q "takeBlaze(player" BP_script/scripts/circles.js
+          grep -q "material.nether" BP_script/scripts/circles.js
+          grep -q "mod.body" BP_script/scripts/circles.js
+          grep -q "runFollowers(tick)" BP_script/scripts/circles.js
+          grep -q "magic:bodies" BP_script/scripts/main.js
+          grep -q "INK_ID" BP_script/scripts/chalk.js
+          grep -q "getBlockFromRay" BP_script/scripts/chalk.js
+          grep -q "includePassableBlocks: false" BP_script/scripts/chalk.js
+          grep -q "queueMark" BP_script/scripts/circles.js
+          grep -q "tapCell" BP_script/scripts/chalk.js
+          grep -q "openBoard" BP_script/scripts/menu.js
+          grep -q "BLOOD_ID" BP_script/scripts/menu.js
+          grep -q "bagChalks" BP_script/scripts/menu.js
+          grep -q "openSigils" BP_script/scripts/menu.js
+          grep -q "circleText" BP_script/scripts/menu.js
+          grep -q "chalkIcon" BP_script/scripts/menu.js
+          grep -q "clearInk" BP_script/scripts/circles.js
+          test -f BP_script/scripts/menu.js
+          grep -q "openChalkMenu" BP_script/scripts/menu.js
+          grep -q "PRESETS" BP_script/scripts/menu.js
+          grep -q "ActionFormData" BP_script/scripts/menu.js
+          grep -q "RING_EMC" BP_script/scripts/menu.js
+          grep -q "magic:book" BP_script/scripts/main.js
+          test -f BP/blocks/chalk_mark.json
+          test -f RP/models/blocks/chalk_mark.geo.json
+          test -f RP/textures/terrain_texture.json
+          for colour in flame frost heal moon wind gravity gate spirit storm void; do
+            test -f "RP/textures/blocks/chalk_mark_$colour.png" || { echo "missing chalk tile $colour"; exit 1; }
+          done
+          echo "script tables ok"
+
+      - name: Check every JSON file
+        working-directory: addons/magic-wizard
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            let count = 0;
+            const walk = (dir) => {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (full.endsWith(".json")) { JSON.parse(fs.readFileSync(full, "utf8")); count++; }
+              }
+            };
+            walk("BP"); walk("BP_script"); walk("RP");
+            console.log("parsed " + count + " JSON files");
+          '
+
+      # The same checks that run on a desktop: JSON, links, UV bounds, the
+      # chalk mark block, its atlas and its flat geometry.
+      - name: Check the add-on without the game
+        working-directory: addons/magic-wizard
+        run: node tools/check-addon.mjs
+
+      - name: Pack the three folders
+        working-directory: addons/magic-wizard
+        run: zip -r -X "$GITHUB_WORKSPACE/magic-wizard.mcaddon" BP BP_script RP
+
+      - name: Show the package
+        run: |
+          ls -l magic-wizard.mcaddon
+          unzip -tq magic-wizard.mcaddon
+          unzip -p magic-wizard.mcaddon BP_script/scripts/sigil.js | grep -c 'sigilCost'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -c 'circle.name'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/hud.js | grep -c 'spell.sigil'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/marks.js | grep -c 'canReact'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/body.js | grep -c 'takeBlaze'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/chalk.js | grep -c 'setPermutation'
+          unzip -p magic-wizard.mcaddon BP/blocks/chalk_mark.json | grep -c 'magic:rune'
+          unzip -p magic-wizard.mcaddon RP/textures/terrain_texture.json | grep -c 'magic_chalk_'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/menu.js | grep -c 'code: "'
+          unzip -l magic-wizard.mcaddon | grep -c 'chalk_mark'
+          unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
+          unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
+
+      - name: Name the file with the fix
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.15.1.mcaddon
+
+      - name: Write the release notes
+        run: |
+          cat > release-notes.md <<'NOTES'
+          ### Magic wizard models - FIX 1.15.1
+
+          **Download:** `magic-wizard-FIX-1.15.1.mcaddon`
+
+          Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
+
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.15.1**, **Arcane Wizard Magic FIX 1.15.1** and **Arcane Wizard Models FIX 1.15.1**.
+
+          ### Install
+
+          1. Tap the file and choose Minecraft.
+          2. Turn on **Cheats** in your world.
+          3. Remove every older pack whose name starts with Arcane Wizard.
+          4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
+          5. Type `/function magic_chalk` to get every chalk, and `/function magic_quill` for the quill.
+
+          ### New: a storage screen for the circle
+
+          A tap on chalk opens the book. Five tabs sit at the top of every page: Circle, Sigils, Chalk, Words and Magic. Every slot and every chalk shows its own picture.
+
+          - **Chalk** lists every chalk in your bag, with the count. Tap one and its book opens.
+          - **Sigils** lists the ten sigils. Tap one, then tap an empty slot.
+          - **Circle** draws the circle over nine slots. The colour and the name of each ring show at the top.
+          - **Words** changes the picked ring: where it works, how hard, how wide, the material and the price.
+          - **Magic** holds the materials, the prices and the ready-made circles.
+
+          One circle can hold rings of different elements. Tap a full slot to pick it, then open **Words** to change it.
+
+          ### The circle over the slots
+
+          The nine slots sit under a text drawing of the circle. An empty slot shows the sigil that will go in. A green arrow marks the picked ring.
+
+          The page shows only the rings, the chalk, the sigil and the code, so it fits a phone screen. The tabs are the first row, so you never scroll to find them.
+
+          ### Blood
+
+          A bone is the blood you draw with. Keep one in your bag, turn on **Draw with blood**, and the circle takes 4 health when you place it. The `blood` price still takes 3 health for each pulse.
+
+          ### Everything from 1.14.0 still works
+
+          The one mark on the block you look at, the word buttons, the materials, the five prices, the twelve combos, the seals, the shapes, the saved circles and `magic:say`.
+
+          ### How to try it
+
+          1. `/function magic_chalk`
+          2. Hold a chalk and tap a block: the book opens.
+          3. Tap **Chalk** and pick another chalk. Tap **Sigils** and pick a sigil.
+          4. Tap **Circle**, then tap slot 1. The sigil goes in.
+          5. Tap **Place it on the block you look at**.
+
+          ### Notes
+
+          Bedrock forms hold buttons and text only. The slots are buttons and the circle is text, so there is no drag and no real chest screen.
+          The Circle tab draws the circle above the slots. It cannot draw over a real inventory screen, because a pack cannot show a screen of its own.
+          No game test was run for this fix. The tabs, the slots, the icons and the costs are checked without Minecraft.
+          NOTES
+          echo "notes written"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view magic-wizard-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit magic-wizard-v1.0.0 \
+              --repo "$GITHUB_REPOSITORY" \
+              --notes-file release-notes.md
+          else
+            gh release create magic-wizard-v1.0.0 \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Magic wizard models FIX 1.15.1" \
+              --notes-file release-notes.md
+          fi
+
+      - name: Attach the files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.15.1.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,23 @@
+{
+  "format_version": "1.10.0",
+  "animations": {
+    "animation.magic_wand.wield_first_person": {
+      "loop": true,
+      "bones": {
+        "root": {
+          "position": [-7.0, -3.0, -2.0],
+          "rotation": [152.0, -9.0, 25.0]
+        }
+      }
+    },
+    "animation.magic_wand.wield_third_person": {
+      "loop": true,
+      "bones": {
+        "root": {
+          "position": [1.5, -2.5, -10.5],
+          "rotation": [97.0, -1.5, -49.0]
+        }
+      }
+    }
+  }
+}
