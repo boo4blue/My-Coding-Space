@@ -6,12 +6,12 @@ const MANA_MAX = 100;
 const ORBIT_MOTES = 22;
 const RUNE_MOTES = 8;
 const GAUGE_MOTES = 10;
-const HALO_MOTES = 6;
+const HALO_MOTES = 8;
 const SPARK_MOTES = 8;
 const ORBIT_RADIUS = 0.36;
 const RUNE_RADIUS = 0.5;
 const GAUGE_RADIUS = 0.11;
-const ICON_RADIUS = 0.21;
+const ICON_RADIUS = 0.22;
 const ORBIT_DISTANCE = 1.15;
 
 // Bright motes run from rose to mint around the ring.
@@ -24,7 +24,6 @@ const COLOURS = [
   "magic:orbit_mint",
 ];
 
-const lastCast = new Map();
 const stats = new Map();
 
 function safe(label, fn) {
@@ -74,92 +73,107 @@ function slow(entity, ticks) {
   safe("slow", () => entity.addEffect("slowness", ticks, { amplifier: 1, showParticles: false }));
 }
 
+function glow(entity, ticks) {
+  safe("glow", () => entity.addEffect("glowing", ticks, { showParticles: false }));
+}
+
 function push(entity, dx, dz, power) {
   safe("push", () => entity.applyKnockback(dx, dz, power, 0.35));
 }
 
+// One round flash of one colour in front of the eyes. Every spell uses a
+// different colour, so you can see at once which spell went off.
+function burst(player, effect, count = 10, radius = 0.36) {
+  const f = frame(player);
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    const location = spot(f, Math.cos(a) * radius, Math.sin(a) * radius);
+    safe("burst", () => player.dimension.spawnParticle(effect, location));
+  }
+}
+
+// 1. Spark Bolt: a gold bolt straight ahead.
 function bolt(player) {
   const d = player.getViewDirection();
   const head = player.getHeadLocation();
-  for (let i = 1; i <= 10; i++) {
-    const t = i / 10;
+  for (let i = 1; i <= 12; i++) {
+    const t = i / 12;
     safe("bolt trail", () =>
       player.dimension.spawnParticle(i % 2 ? "magic:orbit_gold" : "magic:orbit_cyan", {
-        x: head.x + d.x * t * 5,
-        y: head.y + d.y * t * 5,
-        z: head.z + d.z * t * 5,
+        x: head.x + d.x * t * 6,
+        y: head.y + d.y * t * 6,
+        z: head.z + d.z * t * 6,
       }),
     );
   }
-  for (const entity of nearby(player, 5.5)) {
-    const spot = safe("spot", () => entity.getHeadLocation()) ?? entity.location;
-    const vx = spot.x - head.x;
-    const vy = spot.y - head.y;
-    const vz = spot.z - head.z;
+  for (const entity of nearby(player, 6)) {
+    const at = safe("spot", () => entity.getHeadLocation()) ?? entity.location;
+    const vx = at.x - head.x;
+    const vy = at.y - head.y;
+    const vz = at.z - head.z;
     const len = Math.hypot(vx, vy, vz) || 1;
-    if ((vx / len) * d.x + (vy / len) * d.y + (vz / len) * d.z < 0.55) continue;
+    if ((vx / len) * d.x + (vy / len) * d.y + (vz / len) * d.z < 0.6) continue;
     hurt(entity, 6);
     push(entity, d.x, d.z, 0.7);
-    safe("bolt hit", () =>
-      player.dimension.spawnParticle("magic:orbit_gold", { x: spot.x, y: spot.y, z: spot.z }),
-    );
   }
-  safe("bolt sound", () => player.dimension.playSound("random.explode", head, { pitch: 1.9, volume: 0.4 }));
 }
 
+// 2. Star Fall: stars drop around you and slow what they touch.
 function starfall(player) {
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const x = player.location.x + Math.cos(a) * 2.5;
-    const z = player.location.z + Math.sin(a) * 2.5;
-    safe("star", () =>
-      player.dimension.spawnParticle("magic:icon_star", { x, y: player.location.y + 3.4, z }),
-    );
-    safe("star glow", () =>
-      player.dimension.spawnParticle("magic:orbit_gold", { x, y: player.location.y + 0.3, z }),
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const x = player.location.x + Math.cos(a) * 2.6;
+    const z = player.location.z + Math.sin(a) * 2.6;
+    safe("star", () => player.dimension.spawnParticle("magic:icon_star_on", { x, y: player.location.y + 2.6, z }));
+    safe("star glow", () => player.dimension.spawnParticle("magic:orbit_rose", { x, y: player.location.y + 0.3, z }));
+  }
+  for (const entity of nearby(player, 6)) {
+    hurt(entity, 5);
+    slow(entity, 60);
+    glow(entity, 60);
+  }
+}
+
+// 3. Rune Ring: a wide violet ring that slows mobs and speeds you up.
+function runeRing(player) {
+  for (let ring = 0; ring < 3; ring++) {
+    safe("ring", () =>
+      player.dimension.spawnParticle("magic:rune_ring", {
+        x: player.location.x,
+        y: player.location.y + 0.08 + ring * 0.45,
+        z: player.location.z,
+      }),
     );
   }
   for (const entity of nearby(player, 5)) {
-    hurt(entity, 5);
-    slow(entity, 40);
+    slow(entity, 100);
+    glow(entity, 100);
   }
-  safe("star sound", () => player.dimension.playSound("random.orb", player.location, { pitch: 0.6, volume: 0.9 }));
+  safe("ring speed", () => player.addEffect("speed", 120, { amplifier: 1, showParticles: false }));
 }
 
-function runeRing(player) {
-  safe("ring", () =>
-    player.dimension.spawnParticle("magic:rune_ring", {
-      x: player.location.x,
-      y: player.location.y + 0.08,
-      z: player.location.z,
-    }),
-  );
-  for (const entity of nearby(player, 4)) slow(entity, 80);
-  safe("ring speed", () => player.addEffect("speed", 100, { amplifier: 1, showParticles: false }));
-  safe("ring sound", () => player.dimension.playSound("beacon.power", player.location, { pitch: 1.7, volume: 0.6 }));
-}
-
+// 4. Aegis Ward: a shell of mint light around you.
 function ward(player) {
-  safe("ward 1", () => player.addEffect("absorption", 200, { amplifier: 1, showParticles: false }));
-  safe("ward 2", () => player.addEffect("resistance", 120, { amplifier: 0, showParticles: false }));
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
+  safe("ward 1", () => player.addEffect("absorption", 240, { amplifier: 2, showParticles: false }));
+  safe("ward 2", () => player.addEffect("resistance", 160, { amplifier: 1, showParticles: false }));
+  safe("ward 3", () => player.addEffect("regeneration", 100, { amplifier: 0, showParticles: false }));
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
     safe("ward mote", () =>
       player.dimension.spawnParticle("magic:orbit_mint", {
         x: player.location.x + Math.cos(a) * 0.9,
-        y: player.location.y + 0.6 + Math.sin(a * 2) * 0.4,
+        y: player.location.y + 0.4 + (i % 3) * 0.5,
         z: player.location.z + Math.sin(a) * 0.9,
       }),
     );
   }
-  safe("ward sound", () => player.dimension.playSound("beacon.activate", player.location, { pitch: 1.3, volume: 0.6 }));
 }
 
 const SPELLS = [
-  { id: "bolt", name: "Spark Bolt", cost: 18, icon: "magic:icon_bolt", run: bolt },
-  { id: "star", name: "Star Fall", cost: 30, icon: "magic:icon_star", run: starfall },
-  { id: "ring", name: "Rune Ring", cost: 24, icon: "magic:icon_ring", run: runeRing },
-  { id: "ward", name: "Aegis Ward", cost: 26, icon: "magic:icon_ward", run: ward },
+  { id: "bolt", name: "Spark Bolt", cost: 18, icon: "magic:icon_bolt", flash: "magic:orbit_cyan", run: bolt },
+  { id: "star", name: "Star Fall", cost: 30, icon: "magic:icon_star", flash: "magic:orbit_rose", run: starfall },
+  { id: "ring", name: "Rune Ring", cost: 24, icon: "magic:icon_ring", flash: "magic:orbit_violet", run: runeRing },
+  { id: "ward", name: "Aegis Ward", cost: 26, icon: "magic:icon_ward", flash: "magic:orbit_mint", run: ward },
 ];
 
 // ---- The orbit HUD ------------------------------------------------------
@@ -243,19 +257,21 @@ function drawOrbit(player, s, tick) {
     id: (i) => (i < lit ? "magic:orbit_cyan" : "magic:orbit_dim"),
   });
 
-  // the four spell icons inside the circle, in the same place each time
+  // the four spell icons: the chosen one is big and bright, the rest are small
   for (let i = 0; i < SPELLS.length; i++) {
+    const spell = SPELLS[i];
     const a = (i / SPELLS.length) * Math.PI * 2 - Math.PI / 2;
     const location = spot(f, Math.cos(a) * ICON_RADIUS, Math.sin(a) * ICON_RADIUS);
-    safe("icon", () => player.dimension.spawnParticle(SPELLS[i].icon, location));
-    if (i !== s.spell) continue;
-    // gold halo on the chosen spell
+    const chosen = i === s.spell;
+    safe("icon", () => player.dimension.spawnParticle(chosen ? spell.icon + "_on" : spell.icon, location));
+    if (!chosen) continue;
+    // gold halo that turns around the chosen icon
     for (let k = 0; k < HALO_MOTES; k++) {
-      const b = spin * 2.4 + (k / HALO_MOTES) * Math.PI * 2;
+      const b = spin * 2.8 + (k / HALO_MOTES) * Math.PI * 2;
       const halo = spot(
         f,
-        Math.cos(a) * ICON_RADIUS + Math.cos(b) * 0.055,
-        Math.sin(a) * ICON_RADIUS + Math.sin(b) * 0.055,
+        Math.cos(a) * ICON_RADIUS + Math.cos(b) * 0.085,
+        Math.sin(a) * ICON_RADIUS + Math.sin(b) * 0.085,
       );
       safe("halo", () => player.dimension.spawnParticle("magic:orbit_gold", halo));
     }
@@ -281,20 +297,27 @@ function castSpell(player, index) {
   }
   s.mana -= spell.cost;
   s.readyAt = now + 12;
-  const head = player.getHeadLocation();
-  safe("cast spark", () =>
-    player.dimension.spawnParticle("magic:spark_burst", { x: head.x, y: head.y + 0.15, z: head.z }),
+
+  // the name of the spell flashes on the screen, so each icon is easy to tell apart
+  safe("title", () =>
+    player.onScreenDisplay.setTitle(`§e${spell.name}`, {
+      subtitle: `§7${spell.cost} mana`,
+      fadeInDuration: 0,
+      stayDuration: 14,
+      fadeOutDuration: 6,
+    }),
   );
+  burst(player, spell.flash);
   safe("cast run", () => spell.run(player));
   showManaBar(player, s);
 }
 
-// A real Bedrock form: the icon buttons here can be tapped on a phone.
+// A real Bedrock form: these icon buttons can be tapped on a phone.
 function openSpellMenu(player) {
   const s = playerStats(player.id);
   const form = new ActionFormData()
     .title("§5Arcane Grimoire")
-    .body(`§bMana §f${Math.round(s.mana)}§8/§f${MANA_MAX}\n§7Tap a spell to cast it.`);
+    .body(`§bMana §f${Math.round(s.mana)}§8/§f${MANA_MAX}\n§7Tap an icon to cast that spell.`);
   for (const spell of SPELLS) {
     form.button(`${spell.name}\n§8${spell.cost} mana`, `textures/gui/spell_${spell.id}.png`);
   }
@@ -330,7 +353,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.8.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.9.");
   }
 }
 
@@ -342,7 +365,7 @@ function summonRabbit(player) {
   };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.8.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.9.");
 }
 
 // ---- Events -------------------------------------------------------------
@@ -362,7 +385,7 @@ system.runInterval(() => {
 }, 2);
 
 // Tap the screen with the wand to cast the chosen spell.
-// Sneak and tap to open the spell menu with the four icons.
+// Sneak and tap to open the grimoire, where you tap an icon.
 world.afterEvents.itemUse.subscribe((event) => {
   const player = event.source;
   const item = event.itemStack;
@@ -388,7 +411,12 @@ system.afterEvents.scriptEventReceive.subscribe(
       if (event.id === "magic:next") {
         const s = playerStats(player.id);
         s.spell = (s.spell + 1) % SPELLS.length;
-        player.onScreenDisplay.setActionBar(`§eSpell: §f${SPELLS[s.spell].name}`);
+        player.onScreenDisplay.setActionBar(`§eSpell ${s.spell + 1}/4: §f${SPELLS[s.spell].name}`);
+      }
+      // /scriptevent magic:cast 2  casts the second spell
+      if (event.id === "magic:cast") {
+        const pick = Number.parseInt((event.message ?? "").trim(), 10);
+        if (pick >= 1 && pick <= SPELLS.length) castSpell(player, pick - 1);
       }
     });
   },
