@@ -549,14 +549,14 @@ if (inkCube) {
   ok(inkCube.origin[0] === -8 && inkCube.origin[2] === -8, "the chalk mark sheet must sit in the middle of the block");
 }
 const inkScript = fs.readFileSync(path.join(BPS, "scripts/chalk.js"), "utf8");
-for (const name of ["INK_ID", "queueRing", "drawInk", "clearInk", "getBlockFromRay", "setPermutation", "BlockPermutation"]) {
+for (const name of ["INK_ID", "queueMark", "tapCell", "drawInk", "clearInk", "getBlockFromRay", "setPermutation", "BlockPermutation"]) {
   ok(inkScript.includes(name), `chalk.js has no ${name}`);
 }
 ok(inkScript.includes("includePassableBlocks: false"), "chalk.js may put a mark on a plant");
 ok(!script.includes("function runeMark"), "circles.js still draws the rings in the air");
 ok(script.includes("k: circle.ink"), "a circle does not save its chalk marks");
 ok(script.includes("entry.k"), "a circle does not load its chalk marks back");
-ok(script.includes("queueRing"), "circles.js never asks for chalk marks");
+ok(script.includes("queueMark"), "circles.js never asks for the chalk mark");
 ok(script.includes("clearInk"), "circles.js never takes the chalk off the blocks");
 ok(script.includes("eraseAllCircles"), "the script cannot erase every circle and its chalk");
 
@@ -582,6 +582,28 @@ ok(menuScript.includes("parseSentence") && menuScript.includes("makeFromCode"), 
 ok(script.includes("magic:book"), "the script has no magic:book command");
 ok(script.includes("openChalkMenu(player)"), "main.js never opens the Chalk Book");
 ok(script.includes("openChalkMenu") && script.includes("RUNES[item.typeId]"), "a chalk never opens the book");
+
+// 18. one chalk, one book: the colour picks the element, the board holds the rings
+ok(menuScript.includes("heldRune"), "the book does not read the chalk in the hand");
+ok(!/for \(const rune of Object\.values\(RUNES\)\)/.test(menuScript), "the book still lists every sigil");
+ok(menuScript.includes("openBoard"), "the book has no board");
+ok(
+  (menuScript.match(/for \(let i = 0; i < BOOK_RINGS; i\+\+\)/g) ?? []).length === 1,
+  "the board does not hold nine cells",
+);
+ok(menuScript.includes("BLOOD_ID") && menuScript.includes("minecraft:bone"), "blood needs no bone");
+ok(menuScript.includes("BLOOD_HEALTH"), "blood has no health cost");
+ok(menuScript.includes("hasBlood"), "the book never asks for blood");
+ok(menuScript.includes("book.blood"), "the blood switch does nothing");
+ok(menuScript.includes("preset.code.split"), "the ready circles are not filtered to the chalk");
+ok(menuScript.includes("book.shape = shap") || menuScript.includes("book.shape = shape"), "a shape is never kept in a loop");
+ok(inkScript.includes("tapCell"), "chalk.js never finds the tapped block");
+ok(inkScript.includes("getViewDirection"), "the tap does not follow the way you look");
+ok(!inkScript.includes("queueRing"), "chalk.js still draws a ring of marks");
+ok(script.includes("hit: tapCell(player)"), "a circle does not keep the tapped block");
+ok(script.includes("h: circle.hit"), "a circle does not save the tapped block");
+ok(script.includes("entry.h"), "a circle does not load the tapped block");
+ok(!script.includes("dx: Math.cos(angle)"), "circles.js still plans marks across the area");
 
 // 15. file count and zip check
 const zipPath = path.join(ROOT, "..", "magic-wizard.mcaddon");
