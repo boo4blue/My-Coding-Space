@@ -1,1 +1,494 @@
-PLACEHOLDER_WILL_BE_REPLACED
+// Checks the pack without the game: JSON, manifests, UV bounds, links, zips.
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+const ROOT = path.resolve(import.meta.dirname, "..");
+const BP = path.join(ROOT, "BP");
+const RP = path.join(ROOT, "RP");
+const BPS = path.join(ROOT, "BP_script");
+const errors = [];
+const notes = [];
+let checks = 0;
+function walk(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out);
+    else out.push(full);
+  }
+  return out;
+}
+const ok = (condition, message) => {
+  checks++;
+  if (!condition) errors.push(message);
+};
+// 1. every JSON file parses
+const files = [...walk(BP), ...walk(BPS), ...walk(RP)];
+const json = new Map();
+for (const file of files.filter((f) => f.endsWith(".json"))) {
+  try {
+    json.set(file, JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch (error) {
+    errors.push(`${path.relative(ROOT, file)}: invalid JSON (${error.message})`);
+  }
+}
+// 2. manifests
+const bpManifest = json.get(path.join(BP, "manifest.json"));
+const rpManifest = json.get(path.join(RP, "manifest.json"));
+const bpsManifest = json.get(path.join(BPS, "manifest.json"));
+for (const [name, manifest] of [["BP", bpManifest], ["RP", rpManifest], ["BP_script", bpsManifest]]) {
+  ok(Boolean(manifest), `${name} manifest missing`);
+  if (!manifest) continue;
+  ok(manifest.format_version === 2, `${name} manifest format_version must be 2`);
+  ok(Array.isArray(manifest.header.version), `${name} header.version must be an array`);
+  ok(Array.isArray(manifest.header.min_engine_version), `${name} min_engine_version must be an array`);
+  for (const module of manifest.modules) ok(Array.isArray(module.version), `${name} module version must be an array`);
+}
+const uuids = [
+  bpManifest.header.uuid,
+  ...bpManifest.modules.map((m) => m.uuid),
+  rpManifest.header.uuid,
+  ...rpManifest.modules.map((m) => m.uuid),
+  bpsManifest.header.uuid,
+  ...bpsManifest.modules.map((m) => m.uuid),
+];
+ok(new Set(uuids).size === uuids.length, "manifest UUIDs are not unique");
+for (const [name, manifest] of [["BP", bpManifest], ["RP", rpManifest], ["BP_script", bpsManifest]]) {
+  ok(manifest.header.name.includes("FIX"), `${name} name must say FIX so the phone user can tell it apart`);
+}
+// the items pack must hold no script, so a script error can never hide the items
+ok(
+  bpManifest.modules.every((m) => m.type === "data"),
+  "BP must have no script module, or a script error hides the items",
+);
+ok(!bpManifest.dependencies, "BP must have no dependencies, or a missing pack hides the items");
+const scriptModule = bpsManifest.modules.find((m) => m.type === "script");
+ok(scriptModule && scriptModule.entry === "scripts/main.js", "script module entry is wrong");
+ok(fs.existsSync(path.join(BPS, "scripts/main.js")), "BP_script/scripts/main.js is missing");
+const scriptDep = bpsManifest.dependencies.find((d) => d.module_name === "@minecraft/server");
+ok(scriptDep?.version === "2.0.0", "wrong @minecraft/server version");
+ok(bpManifest.header.min_engine_version.join(".") === "1.21.0", "BP min_engine_version should be 1.21.0");
+// 3. geometry: identifiers, UV bounds, texture size match
+function pngSize(file) {
+  const buf = fs.readFileSync(file);
+  return [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+}
+const geometries = new Map();
+// geometry identifier -> texture path, taken from the attachables and client entities
+const textureByGeometry = new Map();
+for (const [, data] of json) {
+  const description = data["minecraft:attachable"]?.description ?? data["minecraft:client_entity"]?.description;
+  if (!description) continue;
+  for (const [name, geometryId] of Object.entries(description.geometry ?? {})) {
+    const texture = description.textures?.[name] ?? description.textures?.default;
+    if (texture) textureByGeometry.set(geometryId, texture);
+  }
+}
+const itemById = new Map();
+for (const [file, data] of json) {
+  if (data["minecraft:item"]) itemById.set(data["minecraft:item"].description.identifier, file);
+}
+for (const [file, data] of json) {
+  if (!file.endsWith(".geo.json")) continue;
+  for (const geometry of data["minecraft:geometry"]) {
+    const id = geometry.description.identifier;
+    geometries.set(id, { geometry, file });
+    if (id === "geometry.magic_wand.arcane") {
+      const bound = geometry.bones.find((b) => b.binding);
+      ok(Boolean(bound), "wand has no bone binding, so the game draws it at the feet");
+      ok(
+        bound?.binding === "q.item_slot_to_bone_name(c.item_slot)",
+        "wand binding must follow the item slot",
+      );
+      ok((bound?.pivot?.[1] ?? 0) >= 20, "wand bone pivot must be at hand height");
+    }
+    const tw = geometry.description.texture_width;
+    const th = geometry.description.texture_height;
+    let cubes = 0;
+    for (const bone of geometry.bones) {
+      ok(typeof bone.name === "string" && bone.name.length > 0, `${id}: bone without a name`);
+      for (const cube of bone.cubes ?? []) {
+        cubes++;
+        ok(cube.origin.length === 3 && cube.size.length === 3, `${id}: cube with bad origin/size`);
+        ok(cube.size.every((v) => v > 0), `${id}: cube with zero size at ${cube.origin}`);
+        for (const [face, uv] of Object.entries(cube.uv ?? {})) {
+          ok(uv.uv.length === 2 && uv.uv_size.length === 2, `${id}: ${face} uv is malformed`);
+          ok(uv.uv[0] >= 0 && uv.uv[1] >= 0, `${id}: ${face} uv is negative`);
+          ok(uv.uv[0] + uv.uv_size[0] <= tw + 0.01, `${id}: ${face} uv is outside the texture (u)`);
+          ok(uv.uv[1] + uv.uv_size[1] <= th + 0.01, `${id}: ${face} uv is outside the texture (v)`);
+        }
+      }
+    }
+    ok(cubes > 40, `${id}: only ${cubes} cubes, expected a detailed mesh`);
+    const texture = textureByGeometry.get(id);
+    ok(Boolean(texture), `${id}: no attachable or client entity points at this geometry`);
+    if (texture) {
+      const png = path.join(RP, texture + ".png");
+      ok(fs.existsSync(png), `${id}: texture PNG missing at ${texture}`);
+      if (fs.existsSync(png)) {
+        const [w, h] = pngSize(png);
+        ok(w === tw && h === th, `${id}: texture is ${w}x${h}, model expects ${tw}x${th}`);
+      }
+    }
+  }
+}
+ok(geometries.size === 4, `expected 4 geometries, found ${geometries.size}`);
+// 4. attachables link to items, geometries and textures
+const declaredAnimations = new Set();
+for (const candidate of json.values()) {
+  for (const key of Object.keys(candidate.animations ?? {})) declaredAnimations.add(key);
+  for (const key of Object.keys(candidate.animation_controllers ?? {})) declaredAnimations.add(key);
+}
+const textureFile = (ref) => path.join(RP, ref + ".png");
+for (const [file, data] of json) {
+  if (!file.includes(`${path.sep}attachables${path.sep}`)) continue;
+  const description = data["minecraft:attachable"].description;
+  ok(itemById.has(description.identifier), `attachable ${description.identifier}: no matching item`);
+  for (const geometryId of Object.values(description.geometry)) {
+    ok(geometries.has(geometryId), `attachable ${description.identifier}: unknown geometry ${geometryId}`);
+  }
+  for (const ref of Object.values(description.textures)) {
+    if (ref.includes("misc/")) continue; // vanilla glint
+    ok(fs.existsSync(textureFile(ref)), `attachable ${description.identifier}: missing texture ${ref}`);
+  }
+  for (const ref of Object.values(description.animations ?? {})) {
+    ok(declaredAnimations.has(ref), `attachable ${description.identifier}: missing animation ${ref}`);
+  }
+  // a held item draws at the feet unless it plays a hold animation
+  if (description.identifier === "magic:wand") {
+    ok(Boolean(description.animations?.wield), "wand attachable has no wield controller");
+    ok((description.scripts?.animate ?? []).length > 0, "wand attachable does not play a hold animation");
+  }
+}
+// 5. client entity links
+for (const [file, data] of json) {
+  if (!data["minecraft:client_entity"]) continue;
+  const description = data["minecraft:client_entity"].description;
+  for (const geometryId of Object.values(description.geometry)) {
+    ok(geometries.has(geometryId), `${description.identifier}: unknown geometry ${geometryId}`);
+  }
+  for (const texture of Object.values(description.textures)) {
+    ok(fs.existsSync(textureFile(texture)), `${description.identifier}: missing texture ${texture}`);
+  }
+  // every animation referenced must be defined
+  const animations = new Set();
+  for (const candidate of json.values()) {
+    if (candidate.animations) for (const key of Object.keys(candidate.animations)) animations.add(key);
+  }
+  for (const animation of Object.values(description.animations ?? {})) {
+    ok(animations.has(animation), `${description.identifier}: missing animation ${animation}`);
+  }
+  // particle short names must point at real files
+  const particles = new Set();
+  for (const candidate of json.values()) {
+    if (candidate.particle_effect) particles.add(candidate.particle_effect.description.identifier);
+  }
+  for (const id of Object.values(description.particle_effects ?? {})) {
+    ok(particles.has(id), `${description.identifier}: unknown particle ${id}`);
+  }
+}
+// 6. behaviour entity links
+for (const [file, data] of json) {
+  if (!data["minecraft:entity"]) continue;
+  const entity = data["minecraft:entity"];
+  const loot = entity.components["minecraft:loot"]?.table;
+  if (loot) ok(fs.existsSync(path.join(BP, loot)), `${entity.description.identifier}: missing loot table ${loot}`);
+  const client = [...json.values()].find((c) => c["minecraft:client_entity"]?.description.identifier === entity.description.identifier);
+  ok(Boolean(client), `${entity.description.identifier}: no client entity`);
+}
+// 7. particle textures exist and match the declared atlas size
+for (const [file, data] of json) {
+  if (!data.particle_effect) continue;
+  const description = data.particle_effect.description;
+  const texture = description.basic_render_parameters.texture;
+  if (texture.includes("textures/particle/particles")) continue; // vanilla atlas
+  const png = path.join(RP, texture + ".png");
+  ok(fs.existsSync(png), `${description.identifier}: missing particle texture ${texture}`);
+  const billboard = data.particle_effect.components["minecraft:particle_appearance_billboard"];
+  if (billboard && fs.existsSync(png)) {
+    const [w, h] = pngSize(png);
+    const uv = billboard.uv;
+    ok(w >= uv.texture_width && h >= uv.texture_height, `${description.identifier}: uv atlas is larger than the texture`);
+    ok(uv.uv[0] + uv.uv_size[0] <= uv.texture_width, `${description.identifier}: uv is outside the atlas`);
+  }
+  ok(
+    !data.particle_effect.components["minecraft:emitter_rate_manual"],
+    `${description.identifier}: never use a manual emitter rate`,
+  );
+  if (!data.particle_effect.components["minecraft:emitter_lifetime_expression"]) {
+    ok(
+      Boolean(data.particle_effect.components["minecraft:emitter_lifetime_once"]),
+      `${description.identifier}: a triggered emitter must use emitter_lifetime_once`,
+    );
+  }
+}
+// 8. item icons
+const atlas = json.get(path.join(RP, "textures/item_texture.json"));
+const items = [...json.entries()].filter(([file]) => file.includes(`${path.sep}items${path.sep}`));
+ok(items.length === 14, `expected 14 items, found ${items.length}`);
+for (const [file, data] of items) {
+  const description = data["minecraft:item"].description;
+  const components = data["minecraft:item"].components;
+  ok(description.identifier.startsWith("magic:"), `${file}: identifier should use the magic namespace`);
+  const icon = components["minecraft:icon"];
+  const key = typeof icon === "string" ? icon : icon?.texture;
+  ok(Boolean(atlas.texture_data[key]), `${file}: icon key ${key} is not in item_texture.json`);
+  const ref = atlas.texture_data[key]?.textures;
+  const png = path.join(RP, ref + ".png");
+  ok(fs.existsSync(png), `${file}: missing icon ${ref}`);
+  if (fs.existsSync(png)) {
+    const [w, h] = pngSize(png);
+    ok(w === 16 && h === 16, `${file}: icon is ${w}x${h}, expected 16x16`);
+  }
+  ok(Boolean(components["minecraft:display_name"]?.value), `${file}: no display name`);
+  ok(data.format_version === "1.26.70", `${file}: item format_version must match the 26.x game`);
+  // the game drops the whole item if a component is unknown, so keep to the safe set
+  const allowed = new Set([
+    "minecraft:icon",
+    "minecraft:display_name",
+    "minecraft:max_stack_size",
+    "minecraft:hand_equipped",
+    "minecraft:durability",
+    "minecraft:wearable",
+  ]);
+  for (const key of Object.keys(components)) {
+    ok(allowed.has(key), `${file}: ${key} is not a safe item component`);
+  }
+  if (components["minecraft:wearable"]) {
+    const slot = components["minecraft:wearable"].slot;
+    ok(
+      slot === "slot.armor.head" || slot === "slot.armor.chest",
+      `${file}: wearable slot ${slot} is not a helmet or chest slot`,
+    );
+  }
+}
+// 9. language keys
+const lang = fs.readFileSync(path.join(RP, "texts/en_US.lang"), "utf8");
+for (const [, data] of items) {
+  const id = data["minecraft:item"].description.identifier;
+  ok(lang.includes(`item.${id}=`), `en_US.lang: missing name for ${id}`);
+}
+ok(lang.includes("entity.magic:magic_rabbit.name="), "en_US.lang: missing entity name");
+// 10. scripts parse
+for (const file of files.filter((f) => f.endsWith(".js"))) {
+  execFileSync(process.execPath, ["--check", file], { stdio: "pipe" });
+  checks++;
+}
+// 11. the script gives every item without a custom component
+const script = files
+  .filter((f) => f.startsWith(path.join(BPS, "scripts")) && f.endsWith(".js"))
+  .map((f) => fs.readFileSync(f, "utf8"))
+  .join("\n");
+for (const [, data] of items) {
+  const id = data["minecraft:item"].description.identifier;
+  ok(script.includes(`"${id}"`), `script never mentions ${id}`);
+}
+ok(script.includes("world.afterEvents.itemUse"), "script does not cast from itemUse");
+ok(script.includes('addItem'), "script does not add items to the inventory");
+for (const name of ["magic_kit", "magic_rabbit"]) {
+  ok(fs.existsSync(path.join(BP, `functions/${name}.mcfunction`)), `missing fallback function ${name}`);
+}
+// 12. the spell menu and its icons
+const uiDep = bpsManifest.dependencies.find((d) => d.module_name === "@minecraft/server-ui");
+ok(uiDep?.version === "2.0.0", "wrong @minecraft/server-ui version");
+ok(script.includes("ActionFormData"), "script does not open the spell menu with buttons");
+for (const id of ["bolt", "star", "ring", "ward"]) {
+  ok(script.includes(`magic:icon_${id}`), `script does not draw the ${id} icon in the ring`);
+  ok(fs.existsSync(path.join(RP, `particles/magic_icon_${id}.json`)), `missing the ${id} icon particle`);
+  ok(fs.existsSync(path.join(RP, `particles/magic_icon_${id}_on.json`)), `missing the big ${id} icon particle`);
+  ok(script.includes(`icon_${id}`) && script.includes(`"_on"`), `script does not switch to the big ${id} icon`);
+  const png = path.join(RP, `textures/gui/spell_${id}.png`);
+  ok(fs.existsSync(png), `missing the ${id} spell icon texture`);
+  if (fs.existsSync(png)) {
+    const [w, h] = pngSize(png);
+    ok(w === 16 && h === 16, `spell icon ${id} is ${w}x${h}, expected 16x16`);
+  }
+}
+// 13. chalk circles: ten runes, nine rings, shapes and the code language
+const CHALKS = [
+  "chalk_flame",
+  "chalk_frost",
+  "chalk_heal",
+  "chalk_moon",
+  "chalk_wind",
+  "chalk_gravity",
+  "chalk_gate",
+  "chalk_spirit",
+  "chalk_storm",
+  "chalk_void",
+];
+for (const chalk of CHALKS) {
+  ok(fs.existsSync(path.join(BP, `items/${chalk}.json`)), `missing the ${chalk} item`);
+  ok(fs.existsSync(path.join(RP, `particles/magic_${chalk}.json`)), `missing the ${chalk} circle dust`);
+  ok(script.includes(`magic:${chalk}`), `script never mentions magic:${chalk}`);
+}
+ok(script.includes("CIRCLES"), "script has no chalk circle list");
+ok(script.includes("MAX_RINGS"), "script has no nine ring limit");
+ok(script.includes("lightning_bolt"), "script has no storm rune");
+ok(script.includes("magic:magic_rabbit"), "script has no spirit rune");
+ok(script.includes("sealOf"), "script has no seal rules for the circles");
+ok(script.includes("ringFor"), "script does not put each rune in its own ring");
+// the circles must come back after a reload
+ok(script.includes("setDynamicProperty"), "script never saves the circles");
+ok(script.includes("getDynamicProperty"), "script never reads the circles back");
+ok(script.includes("restoreCircles"), "script does not restore the circles on load");
+// the code language
+ok(script.includes("magic:make"), "script has no code command to build a circle");
+ok(script.includes("magic:code"), "script has no command to read a circle as code");
+ok(script.includes("SHAPES"), "script has no shape list");
+for (const shape of ["circle", "triangle", "square", "hexagon", "star"]) {
+  ok(script.includes(`"${shape}"`), `script does not know the ${shape} shape`);
+}
+// combos: every rune leaves a mark, two marks react, named pairs and a fallback
+const marksFile = path.join(BPS, "scripts/marks.js");
+ok(fs.existsSync(marksFile), "scripts/marks.js is missing");
+const marksScript = fs.existsSync(marksFile) ? fs.readFileSync(marksFile, "utf8") : "";
+for (const mark of ["burn", "chill", "life", "lift", "push", "pull", "port", "spawn", "shock", "dark"]) {
+  ok(marksScript.includes(`${mark}: "`), `marks.js has no ${mark} mark name`);
+}
+const namedCombos = [...marksScript.matchAll(/"[a-z]+\+[a-z]+": \{ key: "[a-z]+", name: "([^"]+)"/g)].map((m) => m[1]);
+ok(namedCombos.length === 12, `expected 12 named combos, found ${namedCombos.length}`);
+for (const name of ["Firestorm", "Steam Burst", "Shatter", "Star Gate", "Bargain", "Vortex", "Storm Fire"]) {
+  ok(namedCombos.includes(name), `missing the ${name} combo`);
+}
+ok(marksScript.includes("applyMark"), "marks.js never applies a mark");
+ok(marksScript.includes("comboFor"), "marks.js has no pair lookup");
+ok(marksScript.includes("MARK_TTL"), "marks.js has no mark life time");
+ok(script.includes("runFallback"), "circles.js has no fallback for unnamed pairs");
+ok(script.includes("runCombo"), "circles.js never runs a combo");
+// every rune has one letter for the code, and the letters are all different
+const runeBlock = script.slice(script.indexOf("const RUNES"), script.indexOf("const RUNE_BY_LETTER"));
+const letters = [...runeBlock.matchAll(/letter: "(.)"/g)].map((m) => m[1]);
+ok(letters.length === 10, `expected 10 rune letters, found ${letters.length}`);
+ok(new Set(letters).size === letters.length, "two runes share a letter, so the code is ambiguous");
+for (const letter of ["F", "I", "M", "O", "W", "G", "P", "S", "L", "V"]) {
+  ok(letters.includes(letter), `missing the ${letter} rune letter`);
+}
+// every rune must carry a mark, or it can never take part in a combo
+const runeMarks = [...runeBlock.matchAll(/mark: "([a-z]+)"/g)].map((m) => m[1]);
+ok(runeMarks.length === 10, `expected 10 rune marks, found ${runeMarks.length}`);
+ok(new Set(runeMarks).size === runeMarks.length, "two runes share a mark, so a combo is ambiguous");
+// 14. the word layer: directions, distances, repeats and magic:say
+const wordsFile = path.join(BPS, "scripts/words.js");
+ok(fs.existsSync(wordsFile), "scripts/words.js is missing");
+const wordsScript = fs.existsSync(wordsFile) ? fs.readFileSync(wordsFile, "utf8") : "";
+for (const dir of [
+  "ground",
+  "sky",
+  "forward",
+  "backward",
+  "left",
+  "right",
+  "up",
+  "down",
+  "diagonal",
+  "inward",
+  "outward",
+  "all",
+]) {
+  ok(wordsScript.includes(`"${dir}"`), `words.js has no ${dir} direction`);
+}
+ok(wordsScript.includes("parseSentence"), "words.js has no sentence parser");
+ok(wordsScript.includes("targetPoint"), "words.js cannot work out where a ring goes");
+ok(wordsScript.includes("wordsOf"), "words.js cannot write a circle back out");
+ok(script.includes("magic:say"), "script has no magic:say command");
+ok(script.includes("magic:words"), "script has no magic:words help command");
+ok(script.includes("hitPlayers"), "script has no word that also hits players");
+ok(script.includes("MAX_TIMES"), "script has no limit on repeats");
+ok(script.includes("mods"), "circles do not keep the words of each ring");
+ok(script.includes("fx:") && script.includes("fz:"), "a circle does not remember which way you looked");
+// equivalent exchange: a price word, the payment, and the warning
+ok(wordsScript.includes("PRICES"), "words.js has no price table");
+for (const price of ["mana", "blood", "item", "soul"]) {
+  ok(wordsScript.includes(`${price}: {`), `words.js has no ${price} price`);
+}
+ok(wordsScript.includes("priceHelp"), "words.js has no price help text");
+ok(script.includes("payPrice"), "circles never pay a price");
+ok(script.includes("warnUnpaid"), "circles never say when a price cannot be paid");
+ok(script.includes("magic:trade"), "script has no magic:trade command");
+ok(script.includes("Offhand"), "the item price does not take the item from the off hand");
+ok(script.includes("owner:"), "a circle does not remember who drew it");
+// strength and size words: three strengths, four sizes, and the size scales the circle
+ok(wordsScript.includes("STRENGTHS"), "words.js has no strength table");
+for (const word of ["weak", "strong", "mighty"]) {
+  ok(wordsScript.includes(`${word}: {`), `words.js has no ${word} strength`);
+}
+ok(wordsScript.includes("SIZES"), "words.js has no size table");
+for (const word of ["tiny", "small", "large", "huge"]) {
+  ok(wordsScript.includes(`${word}: {`), `words.js has no ${word} size`);
+}
+ok(wordsScript.includes("MAX_POWER"), "words.js has no power stop");
+const ringFile = "BP_script/scripts/ring.js";
+const ringScript = fs.existsSync(ringFile) ? fs.readFileSync(ringFile, "utf8") : "";
+ok(ringScript.includes("circleSize"), "ring.js does not scale by the size word");
+ok(ringScript.includes("ringRadius"), "ring.js has no scaled ring radius");
+ok(script.includes("circleSize"), "circles.js never scales the circle");
+ok(script.includes("STRENGTHS["), "circles.js never reads the strength word");
+// EMC: a value for every item, a store, prices and the commands
+const emcFile = path.join(BPS, "scripts/emc.js");
+ok(fs.existsSync(emcFile), "scripts/emc.js is missing");
+const emcScript = fs.existsSync(emcFile) ? fs.readFileSync(emcFile, "utf8") : "";
+for (const name of ["MATERIALS", "itemEmc", "magic_emc", "SHAPE_EMC", "MANA_TO_EMC", "RING_EMC", "spendEmc"]) {
+  ok(emcScript.includes(name), `emc.js has no ${name}`);
+}
+for (const command of ["magic:sacrifice", "magic:give", "magic:charge", "magic:prices", "magic:value"]) {
+  ok(script.includes(command), `the script has no ${command} command`);
+}
+ok(script.includes("SHAPE_EMC[pick]"), "a shape is never paid for with EMC");
+ok(wordsScript.includes("emc: {"), "words.js has no emc price");
+ok(script.includes("spendEmc(owner, RING_EMC)"), "the emc price word never pays");
+ok(script.includes("spell.emc"), "no spell costs EMC");
+ok(script.includes("getEmc(player)"), "the action bar never shows the EMC store");
+// materials and the Word Quill
+for (const word of ["chalk", "ash", "salt", "ink", "bone"]) {
+  ok(wordsScript.includes(`${word}: {`), `words.js has no ${word} material`);
+}
+ok(script.includes("materialOf"), "circles never read the material word");
+ok(script.includes("material.power"), "the material never changes the power");
+ok(script.includes("material.life"), "the material never changes how long a circle lasts");
+ok(script.includes('"magic:quill"'), "no script knows the Word Quill");
+const quillFile = path.join(BPS, "scripts/quill.js");
+ok(fs.existsSync(quillFile), "scripts/quill.js is missing");
+ok(fs.existsSync(path.join("tools/quill.mjs")), "tools/quill.mjs is missing");
+ok(fs.existsSync(path.join(BP, "functions/magic_quill.mcfunction")), "missing the quill fallback function");
+ok(script.includes("useQuill"), "the quill is never used");
+// sigils: a name that a circle, a spell and the star shape can ask for
+const sigilFile = path.join(BPS, "scripts/sigil.js");
+ok(fs.existsSync(sigilFile), "scripts/sigil.js is missing");
+const sigilScript = fs.existsSync(sigilFile) ? fs.readFileSync(sigilFile, "utf8") : "";
+for (const name of ["sigilCost", "validSigil", "heldSigil", "takeSigil", "dropSigil", "showSigil"]) {
+  ok(sigilScript.includes(`function ${name}`), `sigil.js has no ${name}`);
+}
+ok(sigilScript.includes('"magic:sigils"'), "the sigil book has no key");
+ok(wordsScript.includes('startsWith("#")'), "words.js does not read a #name");
+ok(script.includes("parsed.name"), "a circle never takes the name from the words");
+ok(script.includes("n: circle.name"), "a circle does not save its name");
+ok(script.includes("entry.n"), "a circle does not load its name back");
+ok(script.includes("heldSigil(owner)"), "a named circle never checks the sigil");
+ok(script.includes("heldSigil(player)"), "a spell or shape never checks the sigil");
+ok(script.includes('sigil: "star"'), "Star Fall needs no sigil");
+ok(script.includes("magic:sigil"), "the script has no magic:sigil command");
+ok(script.includes("The star shape needs the #star sigil"), "the star shape needs no sigil");
+// 15. file count and zip check
+const zipPath = path.join(ROOT, "..", "magic-wizard.mcaddon");
+if (fs.existsSync(zipPath)) {
+  const listing = execFileSync("unzip", ["-l", zipPath], { encoding: "utf8" });
+  ok(listing.includes("BP/manifest.json"), "zip is missing BP/manifest.json");
+  ok(listing.includes("BP_script/manifest.json"), "zip is missing BP_script/manifest.json");
+  ok(listing.includes("RP/manifest.json"), "zip is missing RP/manifest.json");
+  execFileSync("unzip", ["-t", zipPath], { stdio: "pipe" });
+  checks++;
+  notes.push(`zip: ${(fs.statSync(zipPath).size / 1024).toFixed(1)} KB`);
+}
+// report
+const cubeCount = [...geometries.values()].reduce(
+  (n, entry) => n + entry.geometry.bones.reduce((m, bone) => m + (bone.cubes?.length ?? 0), 0),
+  0,
+);
+console.log(`checks: ${checks}, geometries: ${geometries.size}, cubes: ${cubeCount}`);
+for (const note of notes) console.log(`note: ${note}`);
+if (errors.length) {
+  console.error(`FAIL (${errors.length})`);
+  for (const error of errors) console.error(" - " + error);
+  process.exit(1);
+}
+console.log("PASS");
