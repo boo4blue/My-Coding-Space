@@ -152,18 +152,24 @@ export class Model {
     // Pixels per model unit in the atlas. 2 gives crisp trim, grain and facets.
     this.uvScale = options.uvScale ?? 2;
     this.visibleBounds = options.visibleBounds ?? { width: 4, height: 4, offset: [0, 1, 0] };
+    // Moves every cube after building. A held model must sit at the hand height
+    // (y = 24) in player space, but it is easier to draw around y = 0.
+    this.offset = options.offset ?? [0, 0, 0];
     this.bones = new Map();
     this.cubes = [];
     this.boneOrder = [];
     this.bone("root", { pivot: [0, 0, 0] });
   }
 
-  bone(name, { pivot = [0, 0, 0], parent, rotation, locators, neverRender } = {}) {
+  bone(name, { pivot = [0, 0, 0], parent, rotation, locators, neverRender, binding } = {}) {
     if (!this.bones.has(name)) {
-      this.bones.set(name, { name, pivot, parent, rotation, locators, neverRender, cubes: [] });
+      this.bones.set(name, { name, pivot, parent, rotation, locators, neverRender, binding, cubes: [] });
       this.boneOrder.push(name);
-    } else if (locators) {
-      Object.assign(this.bones.get(name).locators ??= {}, locators);
+    } else {
+      const existing = this.bones.get(name);
+      if (locators) Object.assign(existing.locators ??= {}, locators);
+      if (binding) existing.binding = binding;
+      if (pivot) existing.pivot = pivot;
     }
     return this;
   }
@@ -214,6 +220,7 @@ export class Model {
     const canvas = new Canvas(size, size);
     const geometryCubes = [];
 
+    const shift = this.offset;
     this.cubes.forEach((cube, i) => {
       const [w, h, d] = cube.size;
       const cell = placed.get(i);
@@ -236,10 +243,11 @@ export class Model {
         if (rect.w > 0 && rect.h > 0) paintFace(canvas, rect, cube.material, face);
       }
 
-      const out = { origin: cube.origin, size: cube.size, uv };
+      const out = { origin: cube.origin.map((v, axis) => round2(v + shift[axis])), size: cube.size, uv };
       if (cube.rotation) {
         out.rotation = cube.rotation;
-        out.pivot = cube.pivot ?? [cube.origin[0] + w / 2, cube.origin[1] + h / 2, cube.origin[2] + d / 2];
+        const pivot = cube.pivot ?? [cube.origin[0] + w / 2, cube.origin[1] + h / 2, cube.origin[2] + d / 2];
+        out.pivot = pivot.map((v, axis) => round2(v + shift[axis]));
       }
       if (cube.inflate) out.inflate = cube.inflate;
       geometryCubes.push(out);
@@ -249,6 +257,7 @@ export class Model {
     const bones = this.boneOrder.map((name) => {
       const b = this.bones.get(name);
       const out = { name: b.name, pivot: b.pivot };
+      if (b.binding) out.binding = b.binding;
       if (b.parent) out.parent = b.parent;
       if (b.rotation) out.rotation = b.rotation;
       if (b.locators) out.locators = b.locators;
