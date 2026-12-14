@@ -2,6 +2,7 @@ import { system, world, ItemStack } from "@minecraft/server";
 import { ActionFormData } from "@minecraft/server-ui";
 
 const KIT = ["magic:wand", "magic:hat", "magic:gloves"];
+const CHALK_KIT = ["magic:chalk_flame", "magic:chalk_frost", "magic:chalk_heal", "magic:chalk_moon"];
 const MANA_MAX = 100;
 const ORBIT_MOTES = 22;
 const RUNE_MOTES = 8;
@@ -14,6 +15,11 @@ const GAUGE_RADIUS = 0.11;
 const ICON_RADIUS = 0.22;
 const ORBIT_DISTANCE = 1.15;
 
+// Chalk circles on the ground.
+const CIRCLE_RADIUS = 2;
+const CIRCLE_LIFE = 1800;
+const MAX_CIRCLES = 8;
+
 // Bright motes run from rose to mint around the ring.
 const COLOURS = [
   "magic:orbit_rose",
@@ -24,8 +30,16 @@ const COLOURS = [
   "magic:orbit_mint",
 ];
 
+const CHALKS = {
+  "magic:chalk_flame": { type: "flame", name: "Circle of Flame", colour: "§c", dust: "magic:chalk_flame" },
+  "magic:chalk_frost": { type: "frost", name: "Circle of Frost", colour: "§b", dust: "magic:chalk_frost" },
+  "magic:chalk_heal": { type: "heal", name: "Circle of Mending", colour: "§a", dust: "magic:chalk_heal" },
+  "magic:chalk_moon": { type: "moon", name: "Circle of the Moon", colour: "§6", dust: "magic:chalk_moon" },
+};
+
 const stats = new Map();
 const lastTap = new Map();
+const CIRCLES = [];
 
 function safe(label, fn) {
   try {
@@ -70,8 +84,8 @@ function hurt(entity, amount) {
   safe("hurt", () => entity.applyDamage(amount));
 }
 
-function slow(entity, ticks) {
-  safe("slow", () => entity.addEffect("slowness", ticks, { amplifier: 1, showParticles: false }));
+function slow(entity, ticks, amplifier = 1) {
+  safe("slow", () => entity.addEffect("slowness", ticks, { amplifier, showParticles: false }));
 }
 
 function glow(entity, ticks) {
@@ -176,6 +190,143 @@ const SPELLS = [
   { id: "ring", name: "Rune Ring", cost: 24, icon: "magic:icon_ring", flash: "magic:orbit_violet", run: runeRing },
   { id: "ward", name: "Aegis Ward", cost: 26, icon: "magic:icon_ward", flash: "magic:orbit_mint", run: ward },
 ];
+
+// ---- Chalk circles ------------------------------------------------------
+// Find the first solid ground under a spot, so the circle lies on the floor.
+function groundBelow(dimension, x, z, y) {
+  for (let dy = 0; dy <= 4; dy++) {
+    const by = Math.floor(y) - dy;
+    const block = safe("ground", () => dimension.getBlock({ x: Math.floor(x), y: by, z: Math.floor(z) }));
+    if (!block) continue;
+    if (!block.isAir && !block.isLiquid) return by + 1;
+  }
+  return Math.floor(y);
+}
+
+// Draw one circle of dust on the floor, and one rune in the middle.
+function drawCircle(circle, tick) {
+  const dust = circle.chalk.dust;
+  const y = circle.y + 0.09;
+  const turn = tick * 0.01;
+  for (let i = 0; i < 20; i++) {
+    const a = turn + (i / 20) * Math.PI * 2;
+    safe("chalk ring", () =>
+      circle.dimension.spawnParticle(dust, {
+        x: circle.x + Math.cos(a) * CIRCLE_RADIUS,
+        y,
+        z: circle.z + Math.sin(a) * CIRCLE_RADIUS,
+      }),
+    );
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = -turn * 1.6 + (i / 10) * Math.PI * 2;
+    safe("chalk inner", () =>
+      circle.dimension.spawnParticle("magic:orbit_rune", {
+        x: circle.x + Math.cos(a) * (CIRCLE_RADIUS - 0.7),
+        y: y + 0.03,
+        z: circle.z + Math.sin(a) * (CIRCLE_RADIUS - 0.7),
+      }),
+    );
+  }
+  safe("chalk centre", () => circle.dimension.spawnParticle("magic:orbit_gold", { x: circle.x, y: y + 0.05, z: circle.z }));
+}
+
+// What a circle does to a body that stands in it.
+function circleEffect(circle, entity) {
+  const isPlayer = entity.typeId === "minecraft:player";
+  if (circle.chalk.type === "flame") {
+    if (!isPlayer) {
+      hurt(entity, 2);
+      safe("flame mark", () =>
+        entity.dimension.spawnParticle("magic:chalk_flame", {
+          x: entity.location.x,
+          y: entity.location.y + 0.9,
+          z: entity.location.z,
+        }),
+      );
+    }
+    return;
+  }
+  if (circle.chalk.type === "frost") {
+    if (!isPlayer) slow(entity, 30, 3);
+    return;
+  }
+  if (circle.chalk.type === "heal") {
+    if (isPlayer) {
+      safe("heal 1", () => entity.addEffect("regeneration", 30, { amplifier: 0, showParticles: false }));
+      safe("heal 2", () => entity.addEffect("saturation", 30, { amplifier: 0, showParticles: false }));
+    }
+    return;
+  }
+  if (circle.chalk.type === "moon" && !isPlayer) {
+    safe("moon", () => entity.addEffect("levitation", 20, { amplifier: 0, showParticles: false }));
+  }
+}
+
+function drawChalkCircle(player, chalk) {
+  const d = player.getViewDirection();
+  const x = player.location.x + d.x * 2.2;
+  const z = player.location.z + d.z * 2.2;
+  const y = groundBelow(player.dimension, x, z, player.location.y);
+  const circle = {
+    dimension: player.dimension,
+    dimensionId: player.dimension.id,
+    x,
+    y,
+    z,
+    chalk,
+    until: system.currentTick + CIRCLE_LIFE,
+  };
+  CIRCLES.push(circle);
+  while (CIRCLES.length > MAX_CIRCLES) CIRCLES.shift();
+
+  // a puff of dust when the chalk touches the ground
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    safe("chalk puff", () =>
+      player.dimension.spawnParticle(chalk.dust, {
+        x: x + Math.cos(a) * CIRCLE_RADIUS,
+        y: y + 0.1,
+        z: z + Math.sin(a) * CIRCLE_RADIUS,
+      }),
+    );
+  }
+  safe("chalk sound", () => player.dimension.playSound("random.orb", { x, y, z }, { pitch: 1.1, volume: 0.6 }));
+  player.sendMessage(`${chalk.colour}${chalk.name}§f drawn. It lasts 90 seconds.`);
+  player.onScreenDisplay.setActionBar(`§fDrew the ${chalk.colour}${chalk.name}`);
+}
+
+// Redraw every circle that a player can see, and run its effect twice a second.
+system.runInterval(() => {
+  if (!CIRCLES.length) return;
+  const tick = system.currentTick;
+  for (let i = CIRCLES.length - 1; i >= 0; i--) {
+    if (tick >= CIRCLES[i].until) CIRCLES.splice(i, 1);
+  }
+  for (const circle of CIRCLES) {
+    let seen = false;
+    for (const player of world.getAllPlayers()) {
+      if (player.dimension.id !== circle.dimensionId) continue;
+      const dx = player.location.x - circle.x;
+      const dy = player.location.y - circle.y;
+      const dz = player.location.z - circle.z;
+      if (dx * dx + dy * dy + dz * dz < 32 * 32) {
+        seen = true;
+        break;
+      }
+    }
+    if (seen && tick % 4 === 0) drawCircle(circle, tick);
+    if (tick % 10 !== 0) continue;
+    const bodies =
+      safe("circle bodies", () =>
+        circle.dimension.getEntities({
+          location: { x: circle.x, y: circle.y + 0.5, z: circle.z },
+          maxDistance: CIRCLE_RADIUS + 0.4,
+        }),
+      ) ?? [];
+    for (const body of bodies) safe("circle effect", () => circleEffect(circle, body));
+  }
+}, 2);
 
 // ---- The orbit HUD ------------------------------------------------------
 // The bar stays up the whole time the wand is in hand, and always names the
@@ -375,7 +526,35 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.11.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.1.0.");
+  }
+}
+
+function giveChalk(player) {
+  const inventory = player.getComponent("minecraft:inventory");
+  if (!inventory || !inventory.container) {
+    player.sendMessage("§cThe inventory is not ready. Try again.");
+    return;
+  }
+  const added = [];
+  const missing = [];
+  for (const id of CHALK_KIT) {
+    const item = safe("make " + id, () => new ItemStack(id, 4));
+    if (!item) {
+      missing.push(id);
+      continue;
+    }
+    const left = safe("add " + id, () => inventory.container.addItem(item));
+    if (left) missing.push(id);
+    else added.push(id);
+  }
+  if (added.length) {
+    player.sendMessage("§dChalk added: §f" + added.join(", "));
+    player.sendMessage("§7Hold a chalk and tap the screen to draw a circle on the floor.");
+  }
+  if (missing.length) {
+    player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.1.0.");
   }
 }
 
@@ -387,7 +566,7 @@ function summonRabbit(player) {
   };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.11.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.1.0.");
 }
 
 // ---- Events -------------------------------------------------------------
@@ -408,11 +587,18 @@ system.runInterval(() => {
 
 // Tap the wand to cast the chosen spell.
 // Tap twice quickly, inside a quarter of a second, to take the next spell.
+// Tap with chalk to draw a circle on the floor.
 world.afterEvents.itemUse.subscribe((event) => {
   const player = event.source;
   const item = event.itemStack;
   if (!player || !item) return;
   if (player.typeId !== "minecraft:player") return;
+
+  const chalk = CHALKS[item.typeId];
+  if (chalk) {
+    drawChalkCircle(player, chalk);
+    return;
+  }
   if (item.typeId !== "magic:wand") return;
 
   const now = system.currentTick;
@@ -432,10 +618,15 @@ system.afterEvents.scriptEventReceive.subscribe(
     if (!player || player.typeId !== "minecraft:player") return;
     safe("scriptevent " + event.id, () => {
       if (event.id === "magic:kit") giveKit(player);
+      if (event.id === "magic:chalk") giveChalk(player);
       if (event.id === "magic:rabbit") summonRabbit(player);
       if (event.id === "magic:mana") playerStats(player.id).mana = MANA_MAX;
       if (event.id === "magic:spells") openSpellMenu(player);
       if (event.id === "magic:next") cycleSpell(player);
+      if (event.id === "magic:clear") {
+        CIRCLES.length = 0;
+        player.sendMessage("§7Every chalk circle is gone.");
+      }
       // /scriptevent magic:cast 2  casts the second spell
       if (event.id === "magic:cast") {
         const pick = Number.parseInt((event.message ?? "").trim(), 10);
