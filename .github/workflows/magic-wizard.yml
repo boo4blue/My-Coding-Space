@@ -30,6 +30,7 @@ jobs:
         run: |
           node tools/build.mjs
           node tools/textures.mjs
+          node tools/quill.mjs
 
       # The script files use ES module import/export, so they are checked as
       # text here. Running them as CommonJS needs a flag that the runner does
@@ -40,13 +41,13 @@ jobs:
           combos=$(grep -c 'key: "' BP_script/scripts/marks.js)
           echo "named combos: $combos"
           test "$combos" -eq 12
-          for table in PRICES STRENGTHS SIZES; do
+          for table in PRICES STRENGTHS SIZES MATERIALS; do
             grep -q "export const $table" BP_script/scripts/words.js || { echo "words.js has no $table table"; exit 1; }
           done
           for word in ground sky forward backward left right up down diagonal inward outward all; do
             grep -q "\"$word\"" BP_script/scripts/words.js || { echo "missing direction $word"; exit 1; }
           done
-          for word in weak strong mighty tiny small large huge emc; do
+          for word in weak strong mighty tiny small large huge chalk ash salt ink bone emc; do
             grep -q "$word" BP_script/scripts/words.js || { echo "missing word $word"; exit 1; }
           done
           for file in BP_script/scripts/*.js; do
@@ -57,9 +58,12 @@ jobs:
           grep -q "magic:say" BP_script/scripts/main.js
           grep -q "payPrice" BP_script/scripts/circles.js
           grep -q "circleSize" BP_script/scripts/circles.js
+          grep -q "materialOf" BP_script/scripts/circles.js
           grep -q "magic_emc" BP_script/scripts/emc.js
           grep -q "RING_EMC" BP_script/scripts/circles.js
           grep -q "spell.emc" BP_script/scripts/hud.js
+          grep -q "useQuill" BP_script/scripts/main.js
+          grep -q "magic:quill" BP_script/scripts/main.js
           echo "script tables ok"
 
       - name: Check every JSON file
@@ -88,25 +92,25 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -c 'items/chalk_'
-          unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/emc.js | grep -c 'MATERIALS\|itemEmc'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -c 'magic:sacrifice'
+          unzip -l magic-wizard.mcaddon | grep -c 'items/quill.json'
+          unzip -p magic-wizard.mcaddon RP/textures/items/quill.png | wc -c
+          unzip -p magic-wizard.mcaddon BP_script/scripts/words.js | grep -c 'MATERIALS'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/quill.js | grep -c 'useQuill'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.8.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.9.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.8.0
+          ### Magic wizard models - FIX 1.9.0
 
-          **Download:** `magic-wizard-FIX-1.8.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.9.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.8.0**, **Arcane Wizard Magic FIX 1.8.0** and **Arcane Wizard Models FIX 1.8.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.9.0**, **Arcane Wizard Magic FIX 1.9.0** and **Arcane Wizard Models FIX 1.9.0**.
 
           ### Install
 
@@ -114,51 +118,48 @@ jobs:
           2. Turn on **Cheats** in your world.
           3. Remove every older pack whose name starts with Arcane Wizard.
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
-          5. Type `/function magic_chalk` to get every chalk.
+          5. Type `/function magic_chalk` to get every chalk, and `/function magic_quill` for the quill.
 
-          ### New: EMC, the value of every item
+          ### New: materials
 
-          Every item in the game now has a value in **EMC**. The value comes from three things:
+          A circle is drawn in a **material**. The first material word in the sentence sets it for the whole circle.
 
-          1. **What it is made of.** A diamond is worth more than a stick.
-          2. **What it can do.** A tool with long durability is worth more, and food is worth more when it feeds you well.
-          3. **Its own name.** Each kind of item gets a small extra, so two items of the same material do not share a number.
-
-          Examples: dirt 2, oak log 10, cooked beef 45, iron ingot 400, diamond 6000, diamond block 54000, netherite ingot 40000, nether star 100000.
-
-          The value of one kind of item never changes. Look at it with `/scriptevent magic:value` while you hold it.
-
-          ### Three ways to get EMC
-
-          | Command | What it does |
+          | Word | What it does |
           |---|---|
-          | `/scriptevent magic:sacrifice` | destroys one item in your hand and gives its value |
-          | `/scriptevent magic:give` | destroys the whole stack in your hand and gives its value times the count |
-          | `/scriptevent magic:charge` | turns all your mana into EMC, 1 mana for 2 EMC |
+          | `chalk` | the normal way |
+          | `ash` | 0.75 times the power, and it asks nothing |
+          | `salt` | 1.4 times the power, but it never touches a player, and it lasts half as long |
+          | `ink` | lasts twice as long |
+          | `bone` | 1.5 times the power, and it takes 4 health when you draw it |
 
-          Your store keeps the number on the world scoreboard, so it is still there after a reload. `/scriptevent magic:emc` shows it, and it is also on the bar above the hotbar when you hold the wand.
+          Bone fails if you have 6 health or less. Use chalk then.
 
-          ### Four ways to spend EMC
+          ### New: the Word Quill
 
-          - **Shapes.** A circle is free. A square costs 40, a hexagon 80, an octagon 150 and a star 300. You pay when you pick the shape with `/scriptevent magic:shape`.
-          - **Spells.** Spark Bolt is free. Rune Ring costs 200, Star Fall 400 and Aegis Ward 600 EMC, on top of the mana.
-          - **Circles with the `emc` price word.** The ring pays 100 EMC a second from your store and works at 1.2 times the power. When the store is empty the ring stops and tells you.
-          - **Sigils and marks** come in a later fix. The EMC price is ready for them.
+          A new item. Tap it inside a circle to **copy** the words of that circle. Tap it on open ground to **write** those words again where you stand. The copy is free.
+
+          The words also come from `/scriptevent magic:say`, so you can write a circle in chat, use it at once, and keep it on the quill for later.
+
+          - `/scriptevent magic:quill` - what the quill holds, and how to use it.
+          - `/scriptevent magic:page` - empty the quill.
+
+          The bar above the hotbar shows the circle you are about to copy, or the words you are about to write.
 
           ### Examples
 
-          - `/scriptevent magic:say circle F emc` - flame that runs on your store, 100 EMC a second.
-          - `magic:shape star` then `magic:say F soul` - a star with lightning that eats a mob.
-          - `/scriptevent magic:value` then `/scriptevent magic:give` - look at the value, then turn the stack into EMC.
+          - `/scriptevent magic:say circle F ink large` - flame, drawn in ink, wide, and it lasts twice as long.
+          - `/scriptevent magic:say hexagon W salt all` - wind on every mob, but no player, in a six sided circle.
+          - `/scriptevent magic:say star L bone strong` - lightning at 4.5 times the power, for 4 health.
+          - Copy a circle with the quill, walk 20 blocks, tap again.
 
-          ### Everything from 1.7.0 still works
+          ### Everything from 1.8.0 still works
 
-          Ten runes, nine rings, seals, five shapes, saved circles, the word language (directions, distances, repeats, `and`, `not`, strength, size), the four body prices, the marks and the twelve combos.
+          Ten runes, nine rings, seals, five shapes, saved circles, the word language (directions, distances, repeats, `and`, `not`, strength, size), the five prices (`mana`, `blood`, `item`, `soul`, `emc`), EMC for every item, the marks and the twelve combos.
 
           ### Notes
 
-          EMC is a number in the world, so it belongs to the world and not to the pack.
-          A new item from a game update gets a value from its name and material at once. Two rare items could in theory land on the same number.
+          The material is saved with the circle, so it works after a reload.
+          The quill page lives in the script, so it is empty after a reload. The circles are not.
           NOTES
           echo "notes written"
 
@@ -174,7 +175,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.8.0" \
+              --title "Magic wizard models FIX 1.9.0" \
               --notes-file release-notes.md
           fi
 
@@ -182,5 +183,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.8.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.9.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
