@@ -4,6 +4,7 @@ import { CIRCLES, playerStats, safe, shapes } from "./state.js";
 import { sweepMarks } from "./marks.js";
 import { RUNE_BY_KEY, SEAL_NAMES, SHAPES, describeRunes, shapeRadius } from "./runes.js";
 import {
+  MATERIALS,
   MAX_POWER,
   MAX_TIMES,
   PRICES,
@@ -260,6 +261,15 @@ function warnUnpaid(circle, price, tick) {
   }
 }
 
+// The material of the whole circle: the first material word decides.
+function materialOf(circle) {
+  for (const mod of circle.mods ?? []) {
+    const material = MATERIALS[mod?.material];
+    if (material) return material;
+  }
+  return MATERIALS.chalk;
+}
+
 // ---- Helpers -------------------------------------------------------------
 function flatDistance(body, circle) {
   return Math.hypot(body.location.x - circle.x, body.location.z - circle.z);
@@ -397,7 +407,7 @@ export function makeFromCode(player, message) {
     player.sendMessage(`§7Shapes: §f${SHAPES.join(" ")}`);
     player.sendMessage(`§7Runes: ${describeRunes()}`);
     player.sendMessage(
-      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, strength §fweak strong mighty§7, size §ftiny small large huge§7, a price §fmana blood item soul emc",
+      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, strength §fweak strong mighty§7, size §ftiny small large huge§7, material §fchalk ash salt ink bone§7, a price §fmana blood item soul emc",
     );
     player.sendMessage("§7Example: §f/scriptevent magic:say star F up 3 x2 I -4");
     return;
@@ -410,6 +420,17 @@ export function makeFromCode(player, message) {
   // a code replaces the circle you stand in
   const old = circleUnder(player);
   if (old) CIRCLES.splice(CIRCLES.indexOf(old), 1);
+
+  // the material decides how long the circle lasts, and what it takes to draw
+  const material = materialOf({ mods });
+  if (material.blood) {
+    const health = safe("health", () => player.getComponent("minecraft:health")?.currentValue) ?? 20;
+    if (health <= material.blood + 2) {
+      player.sendMessage(`§cBone needs ${material.blood} health, and you are too hurt. Use chalk.`);
+      return;
+    }
+    safe("material cost", () => player.applyDamage(material.blood));
+  }
 
   const face = faceOf(player);
   const y = groundBelow(player.dimension, player.location.x, player.location.z, player.location.y);
@@ -425,7 +446,7 @@ export function makeFromCode(player, message) {
     owner: player.id,
     runes,
     mods,
-    until: system.currentTick + CIRCLE_LIFE,
+    until: system.currentTick + CIRCLE_LIFE * material.life,
   });
   while (CIRCLES.length > MAX_CIRCLES) CIRCLES.shift();
   saveCircles();
@@ -534,9 +555,11 @@ system.runInterval(() => {
       const rune = circle.runes[i];
       const mod = circle.mods?.[i] ?? {};
       const times = Math.max(1, Math.min(MAX_TIMES, mod.times ?? 1));
-      const opts = { hitPlayers: Boolean(mod.hitPlayers), flip: Boolean(mod.not) };
+      // the material of the circle changes the power and who it can touch
+      const material = materialOf(circle);
+      const opts = { hitPlayers: Boolean(mod.hitPlayers) && !material.noPlayers, flip: Boolean(mod.not) };
       // strength is how hard this ring works, before the price is added
-      const strength = STRENGTHS[mod.strength]?.power ?? 1;
+      const strength = (STRENGTHS[mod.strength]?.power ?? 1) * material.power;
       // equivalent exchange: the ring pays its price before it works
       let power = strength;
       if (mod.price) {
