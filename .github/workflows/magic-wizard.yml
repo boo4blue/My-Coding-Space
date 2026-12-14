@@ -57,65 +57,72 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -E 'particles/magic_orbit'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'ORBIT_MOTES|COLOURS|RUNE_MOTES' | head -5
-          unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep '"name"'
+          unzip -l magic-wizard.mcaddon | grep -E 'particles/magic_(icon|orbit)' | head -20
+          unzip -l magic-wizard.mcaddon | grep -E 'textures/gui/spell_'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'ActionFormData|SPELLS = |ICON_RADIUS' | head -5
+          unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.7.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.8.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.0.7
+          ### Magic wizard models - FIX 1.0.8
 
-          **Download:** `magic-wizard-FIX-1.0.7.mcaddon`
+          **Download:** `magic-wizard-FIX-1.0.8.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          This file holds three packs. In Minecraft their names end with **FIX 1.0.7**:
+          This file holds three packs. In Minecraft their names end with **FIX 1.0.8**:
 
           | Pack | Type | Name in Minecraft |
           |---|---|---|
-          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.7 |
-          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.7 |
-          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.7 |
+          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.8 |
+          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.8 |
+          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.8 |
 
           ### Install
 
           1. Tap the file and choose Minecraft.
           2. Open your world and turn on **Cheats**.
           3. Remove every older pack whose name starts with Arcane Wizard.
-          4. Add **Arcane Wizard Items FIX 1.0.7** and **Arcane Wizard Magic FIX 1.0.7** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.7** under Resource Packs.
-          5. Enter the world, hold `magic:wand` and look at the middle of the screen.
+          4. Add **Arcane Wizard Items FIX 1.0.8** and **Arcane Wizard Magic FIX 1.0.8** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.8** under Resource Packs.
+          5. Enter the world and hold `magic:wand`.
 
-          ### What looks new in 1.0.7
+          ### The four spells, inside the circle
 
-          The ring is now three layers, and it is full of colour:
+          Four icons now float inside the ring. A gold halo turns around the spell you have chosen.
 
-          - **Rose, magenta, violet, blue, cyan and mint motes** run around the ring, so it looks like a rainbow that turns.
-          - **A faint rune halo** turns the other way behind the ring, a little wider and dimmer.
-          - **Small gold stars** spin fast around the ring while the mana is full.
-          - **The ring breathes**: every mote moves in and out a little as it turns.
-          - **Low mana turns the ring red.** Above 66 the bar is cyan, above 33 it is violet, below that it is red.
+          | Icon | Spell | Mana | What it does |
+          |---|---|---|---|
+          | Gold bolt | Spark Bolt | 18 | A bolt of light in front of you. Hits every mob in a narrow cone up to 5 blocks, 6 damage, and knocks it back. |
+          | Gold star | Star Fall | 30 | Eight stars fall around you. Every mob within 5 blocks takes 5 damage and is slowed. |
+          | Violet ring | Rune Ring | 24 | A rune ring on the ground. Mobs within 4 blocks are slowed, and you run faster for 5 seconds. |
+          | Cyan shield | Aegis Ward | 26 | A shield of light. You get absorption hearts and resistance for a short time. |
 
-          The bar above the hotbar now shows ten marks:
+          ### How to use them on a phone
 
-          `MANA 62/100  ||||||----`
+          1. Hold the wand. The circle and the mana bar appear.
+          2. **Tap the screen** to cast the chosen spell.
+          3. **Sneak, then tap** to open the **Arcane Grimoire**. It is a real Bedrock panel with four icon buttons. Tap an icon to cast that spell, and it becomes your chosen spell.
+          4. No sneaking? Use `/scriptevent magic:spells` to open the same panel, or `/scriptevent magic:next` to step through the spells.
 
-          ### Controls
+          ### Mana GUI
 
-          - Use the wand to cast. Each cast costs 22 mana and spends it from the ring.
-          - Mana grows by 1 every half second.
-          - `/scriptevent magic:mana` fills the mana to 100.
-          - `/give @s magic:wand`, or `/function magic_kit` for all three items.
-          - `/function magic_rabbit` or `/summon magic:magic_rabbit` gives the rabbit.
+          While the wand is in your hand you see:
+
+          - The rainbow ring, which loses motes when you spend mana and turns red under 30.
+          - A small gauge inside the ring: ten cyan motes, from the top, clockwise.
+          - The bar and the spell name above the hotbar: `MANA 62/100  ||||||----  Spark Bolt`.
+
+          Each price is taken at once. Mana grows by 1 every half second, and `/scriptevent magic:mana` fills it to 100.
 
           ### Notes
 
-          Bedrock does not let a pack draw its own HUD, so the ring is a circle of particles in the world, placed in front of the player. It follows your view. Because it is in the world, a wall can cut it off when you stand very close to it.
+          Bedrock does not let a pack draw its own clickable HUD. Particles cannot be tapped. So the icons in the circle show what you have, and the tapping happens in two places that Bedrock does allow: the screen itself, and the four big icon buttons of the Arcane Grimoire panel.
 
-          The hat uses the helmet slot. The gloves use the chest slot and hide the chestplate layer, because Bedrock has no hand armour slot.
+          The hat uses the helmet slot. The gloves use the chest slot, because Bedrock has no hand armour slot.
           NOTES
           echo "notes written"
 
@@ -131,7 +138,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.0.7" \
+              --title "Magic wizard models FIX 1.0.8" \
               --notes-file release-notes.md
           fi
 
@@ -139,5 +146,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.7.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.8.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"

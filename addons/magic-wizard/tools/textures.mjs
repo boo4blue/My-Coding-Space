@@ -1,6 +1,7 @@
-// Draws the 16x16 item icons and the particle textures from code.
+// Draws the 16x16 item icons, spell icons and the particle textures from code.
+import fs from "node:fs";
 import path from "node:path";
-import { Canvas, hexToRgba } from "./lib/png.mjs";
+import { Canvas, hexToRgba, mix } from "./lib/png.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const OUTLINE = hexToRgba("#1d1426");
@@ -55,21 +56,26 @@ function pen(canvas) {
 function wandIcon() {
   const c = new Canvas(16, 16);
   const p = pen(c);
+  // shadowed shaft with a lit edge
   p.line(3, 13, 10, 6, "#7a4d29");
   p.line(4, 13, 11, 6, "#9a6a3c");
   p.line(3, 12, 10, 5, "#55351c");
+  // grip
   p.set(4, 12, "#e0ad3a");
   p.set(5, 11, "#e0ad3a");
   p.set(6, 10, "#e0ad3a");
   p.set(3, 13, "#b57bf5");
   p.set(4, 14, "#7a45cf");
+  // guard
   p.set(10, 6, "#ffe08a");
   p.set(11, 5, "#ffe08a");
   p.set(9, 6, "#a8791f");
+  // crystal
   p.diamond(12, 4, 1, "#4fd8ff");
   p.set(12, 4, "#f2feff");
   p.set(12, 3, "#9df0ff");
   p.set(11, 5, "#2aa8e0");
+  // sparkles
   p.set(14, 2, "#ffe08a");
   p.set(9, 2, "#f2feff");
   p.set(13, 7, "#9df0ff");
@@ -80,25 +86,30 @@ function wandIcon() {
 function hatIcon() {
   const c = new Canvas(16, 16);
   const p = pen(c);
+  // brim
   p.rect(1, 12, 14, 2, "#3b3388");
   p.rect(2, 12, 12, 1, "#554bbd");
   p.rect(1, 13, 14, 1, "#26215e");
+  // cone
   for (let y = 1; y <= 11; y++) {
     const half = Math.floor((y - 1) * 0.45) + 1;
     p.rect(8 - half, y, half * 2, 1, "#3b3388");
     p.set(8 - half, y, "#554bbd");
     if (y % 3 === 0) p.set(8 + half - 1, y, "#26215e");
   }
+  // band and buckle
   p.rect(4, 9, 8, 2, "#59301a");
   p.rect(4, 9, 8, 1, "#8a5530");
   p.rect(6, 9, 4, 2, "#e0ad3a");
   p.set(7, 10, "#ffe08a");
   p.set(8, 10, "#ffe08a");
+  // jewel and moon stitch
   p.set(8, 4, "#b57bf5");
   p.set(8, 3, "#f2feff");
   p.set(11, 6, "#ffe08a");
   p.set(11, 7, "#ffe08a");
   p.set(10, 8, "#ffe08a");
+  // brim gems
   p.set(3, 12, "#4fd8ff");
   p.set(12, 12, "#b57bf5");
   p.outline();
@@ -108,21 +119,26 @@ function hatIcon() {
 function gloveIcon() {
   const c = new Canvas(16, 16);
   const p = pen(c);
+  // cuff
   p.rect(4, 2, 8, 3, "#59301a");
   p.rect(4, 2, 8, 1, "#e0ad3a");
   p.rect(4, 4, 8, 1, "#a8791f");
+  // palm
   p.rect(3, 5, 10, 6, "#8a5530");
   p.rect(3, 5, 10, 1, "#59301a");
   p.rect(4, 6, 8, 4, "#8a5530");
   p.set(3, 6, "#8a5530");
+  // fingers
   for (const x of [3, 5, 7, 9]) {
     p.rect(x, 11, 1, 3, "#8a5530");
     p.set(x, 14, "#e0ad3a");
   }
   p.rect(11, 11, 1, 3, "#8a5530");
   p.set(11, 14, "#e0ad3a");
+  // thumb
   p.rect(1, 6, 2, 3, "#8a5530");
   p.set(1, 9, "#59301a");
+  // gem and runes
   p.diamond(8, 7, 1, "#b57bf5");
   p.set(8, 7, "#f2feff");
   p.set(6, 8, "#7cffd8");
@@ -213,6 +229,90 @@ function starTexture() {
   return c;
 }
 
+// ---- Spell icons -------------------------------------------------------
+function boltIcon() {
+  const c = new Canvas(16, 16);
+  const p = pen(c);
+  // a bolt: a gold top part, a jag on the left, then an orange tail
+  const rows = [
+    [1, 3, 10, 13],
+    [4, 5, 9, 12],
+    [6, 7, 8, 12],
+    [8, 8, 4, 11],
+    [9, 10, 5, 10],
+    [11, 12, 4, 8],
+    [13, 14, 3, 7],
+    [15, 15, 2, 5],
+  ];
+  for (const [y0, y1, x0, x1] of rows) {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        p.set(x, y, x === x0 ? "#fff2c0" : y < 8 ? "#ffc93a" : "#ff8a17");
+      }
+    }
+  }
+  p.set(12, 2, "#ffffff");
+  p.set(10, 3, "#fffbe0");
+  return c;
+}
+
+function starIcon() {
+  const c = new Canvas(16, 16);
+  const p = pen(c);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const dx = Math.abs(x - 7.5);
+      const dy = Math.abs(y - 7.5);
+      const d = Math.hypot(dx, dy);
+      const armX = dx <= 0.7 && dy <= 6.5;
+      const armY = dy <= 0.7 && dx <= 6.5;
+      const core = d < 2.6;
+      const diag = d < 5.2 && Math.abs(dx - dy) < 0.8;
+      if (!(armX || armY || core || diag)) continue;
+      const hex = core ? "#fffbe0" : d < 4 ? "#ffd24a" : "#e8a11f";
+      p.set(x, y, hex);
+    }
+  }
+  return c;
+}
+
+function ringIcon() {
+  const c = new Canvas(16, 16);
+  const p = pen(c);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      if (d > 7.2) continue;
+      const band = Math.abs(d - 5.4) < 0.95;
+      const inner = Math.abs(d - 2.4) < 0.75;
+      const tick = (x === 7 || x === 8) && (y <= 2 || y >= 13);
+      const tick2 = (y === 7 || y === 8) && (x <= 2 || x >= 13);
+      if (!(band || inner || tick || tick2)) continue;
+      p.set(x, y, inner ? "#f0dcff" : band ? "#a86cf0" : "#d9b8ff");
+    }
+  }
+  return c;
+}
+
+function wardIcon() {
+  const c = new Canvas(16, 16);
+  const p = pen(c);
+  for (let y = 2; y <= 13; y++) {
+    const hw = y <= 7 ? 4 : Math.max(1, 5 - (y - 7));
+    for (let x = 8 - hw; x < 8 + hw; x++) {
+      const edge = x === 8 - hw || x === 8 + hw - 1 || y === 2;
+      p.set(x, y, edge ? "#c8fcff" : "#2fa8d8");
+    }
+  }
+  p.set(7, 6, "#eafeff");
+  p.set(8, 6, "#eafeff");
+  p.set(7, 7, "#b6f6ff");
+  p.set(8, 7, "#b6f6ff");
+  p.set(12, 3, "#7cffd8");
+  p.set(3, 4, "#7cffd8");
+  return c;
+}
+
 // ---- Write everything ---------------------------------------------------
 const icons = [
   { file: "magic_wand", canvas: wandIcon() },
@@ -221,8 +321,40 @@ const icons = [
 ];
 for (const icon of icons) icon.canvas.save(path.join(ROOT, "RP/textures/items", icon.file + ".png"));
 
+const spellIcons = [
+  { file: "spell_bolt", canvas: boltIcon() },
+  { file: "spell_star", canvas: starIcon() },
+  { file: "spell_ring", canvas: ringIcon() },
+  { file: "spell_ward", canvas: wardIcon() },
+];
+fs.mkdirSync(path.join(ROOT, "RP/textures/gui"), { recursive: true });
+for (const icon of spellIcons) icon.canvas.save(path.join(ROOT, "RP/textures/gui", icon.file + ".png"));
+
 sparkSheet().save(path.join(ROOT, "RP/textures/particle/magic_spark.png"));
 moteTexture().save(path.join(ROOT, "RP/textures/particle/magic_mote.png"));
 runeTexture().save(path.join(ROOT, "RP/textures/particle/magic_rune.png"));
 starTexture().save(path.join(ROOT, "RP/textures/particle/magic_star.png"));
-console.log("wrote 3 icons and 4 particle textures");
+
+// 8x preview of the icons so they are easy to check
+for (const icon of icons) {
+  const preview = new Canvas(128, 128);
+  for (let y = 0; y < 128; y++) {
+    for (let x = 0; x < 128; x++) {
+      const src = icon.canvas.get(Math.floor(x / 8), Math.floor(y / 8));
+      preview.set(x, y, src[3] === 0 ? [30, 30, 46, 255] : src);
+    }
+  }
+  preview.save(path.join(ROOT, "tools/preview/icon_" + icon.file + ".png"));
+}
+// 8x preview of the spell icons too
+for (const icon of spellIcons) {
+  const preview = new Canvas(128, 128);
+  for (let y = 0; y < 128; y++) {
+    for (let x = 0; x < 128; x++) {
+      const src = icon.canvas.get(Math.floor(x / 8), Math.floor(y / 8));
+      preview.set(x, y, src[3] === 0 ? [16, 11, 30, 255] : src);
+    }
+  }
+  preview.save(path.join(ROOT, "tools/preview/spell_" + icon.file + ".png"));
+}
+console.log("wrote 3 item icons, 4 spell icons and 4 particle textures");
