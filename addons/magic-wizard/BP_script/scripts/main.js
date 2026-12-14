@@ -25,6 +25,7 @@ const COLOURS = [
 ];
 
 const stats = new Map();
+const lastTap = new Map();
 
 function safe(label, fn) {
   try {
@@ -178,7 +179,8 @@ const SPELLS = [
 
 // ---- The orbit HUD ------------------------------------------------------
 // The bar stays up the whole time the wand is in hand, and always names the
-// spell you have chosen.
+// spell you have chosen. It is redrawn every 2 ticks, so the game cannot hide
+// the name behind an item name.
 function showManaBar(player, s) {
   const mana = Math.round(s.mana);
   const spell = SPELLS[s.spell] ?? SPELLS[0];
@@ -316,14 +318,14 @@ function castSpell(player, index) {
   showManaBar(player, s);
 }
 
-// Tap the wand: step to the next spell. It costs nothing.
+// A quick second tap: step to the next spell. It costs nothing.
 function cycleSpell(player) {
   const s = playerStats(player.id);
   s.spell = (s.spell + 1) % SPELLS.length;
   const spell = SPELLS[s.spell];
   safe("cycle title", () =>
     player.onScreenDisplay.setTitle(`§e${spell.name}`, {
-      subtitle: `§7${s.spell + 1} of 4  -  ${spell.cost} mana`,
+      subtitle: `§7${s.spell + 1} of 4  -  ${spell.cost} mana  -  tap again to cast`,
       fadeInDuration: 0,
       stayDuration: 18,
       fadeOutDuration: 6,
@@ -373,7 +375,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.10.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.11.");
   }
 }
 
@@ -385,7 +387,7 @@ function summonRabbit(player) {
   };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.10.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.11.");
 }
 
 // ---- Events -------------------------------------------------------------
@@ -404,18 +406,24 @@ system.runInterval(() => {
   }
 }, 2);
 
-// Tap the wand to step to the next spell. Sneak and tap to cast it.
+// Tap the wand to cast the chosen spell.
+// Tap twice quickly, inside a quarter of a second, to take the next spell.
 world.afterEvents.itemUse.subscribe((event) => {
   const player = event.source;
   const item = event.itemStack;
   if (!player || !item) return;
   if (player.typeId !== "minecraft:player") return;
   if (item.typeId !== "magic:wand") return;
-  if (player.isSneaking) {
-    castSpell(player, playerStats(player.id).spell);
+
+  const now = system.currentTick;
+  const last = lastTap.get(player.id) ?? -100;
+  if (now - last <= 5) {
+    lastTap.set(player.id, -100);
+    cycleSpell(player);
     return;
   }
-  cycleSpell(player);
+  lastTap.set(player.id, now);
+  castSpell(player, playerStats(player.id).spell);
 });
 
 system.afterEvents.scriptEventReceive.subscribe(

@@ -57,22 +57,22 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'cycleSpell|isSneaking|setActionBar' | head -6
+          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'lastTap|cycleSpell|setActionBar' | head -6
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.10.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.11.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.0.10
+          ### Magic wizard models - FIX 1.0.11
 
-          **Download:** `magic-wizard-FIX-1.0.10.mcaddon`
+          **Download:** `magic-wizard-FIX-1.0.11.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.0.10**, **Arcane Wizard Magic FIX 1.0.10** and **Arcane Wizard Models FIX 1.0.10**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.0.11**, **Arcane Wizard Magic FIX 1.0.11** and **Arcane Wizard Models FIX 1.0.11**.
 
           ### Install
 
@@ -82,13 +82,19 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Hold `magic:wand`.
 
-          ### On a phone, three gestures
+          ### One tap casts. Two taps change the spell
 
-          1. **Tap the screen with the wand.** You move to the next spell. It costs no mana. The ring halo jumps to the new icon and the name flashes.
-          2. **Sneak, then tap.** You cast the spell you can see.
-          3. **Type `/scriptevent magic:spells`.** The Arcane Grimoire opens, with four icon buttons. Tap one to cast it.
+          1. **Tap the screen with the wand.** The chosen spell fires.
+          2. **Tap twice, quickly.** You take the next spell. It costs no mana, the gold halo jumps to the new icon, and the name flashes with "tap again to cast".
+          3. **Type `/scriptevent magic:spells`.** The Arcane Grimoire opens with four icon buttons. Tap one to cast it.
 
-          The spell name never leaves the screen. While the wand is in your hand the bar above the hotbar reads:
+          No sneaking is needed any more.
+
+          Two taps also fire one spell before they change it, because the first tap is a cast. That is on purpose: this way a cast never waits.
+
+          ### The name stays on screen
+
+          While the wand is in your hand, the bar above the hotbar is redrawn every 2 ticks, so no item name can hide it:
 
           `MANA 62/100  ||||||----  2/4 Star Fall`
 
@@ -103,7 +109,7 @@ jobs:
 
           ### Other commands
 
-          - `/scriptevent magic:next` moves to the next spell, the same as a tap.
+          - `/scriptevent magic:next` moves to the next spell.
           - `/scriptevent magic:cast 3` casts spell 3 at once.
           - `/scriptevent magic:mana` fills the mana to 100.
 
@@ -127,7 +133,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.0.10" \
+              --title "Magic wizard models FIX 1.0.11" \
               --notes-file release-notes.md
           fi
 
@@ -135,5 +141,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.10.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.11.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
