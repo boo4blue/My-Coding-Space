@@ -7,6 +7,7 @@ import { COMBOS, MARK_NAMES, markList } from "./marks.js";
 import { directionHelp, powerHelp, priceHelp } from "./words.js";
 import { SHAPE_EMC, chargeMana, getEmc, sacrifice, showPrices, showValue, spendEmc } from "./emc.js";
 import { clearPage, quillBar, quillHelp, remember, useQuill } from "./quill.js";
+import { dropSigil, heldSigil, showSigil } from "./sigil.js";
 import { SPELLS, castSpell, cycleSpell, drawOrbit, openSpellMenu, showManaBar } from "./hud.js";
 
 const KIT = ["magic:wand", "magic:hat", "magic:gloves"];
@@ -45,7 +46,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.9.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.10.0.");
   }
 }
 
@@ -73,7 +74,7 @@ function giveChalk(player) {
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.9.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.10.0.");
   }
 }
 
@@ -107,7 +108,7 @@ function summonRabbit(player) {
   const spawn = { x: player.location.x + 1.5, y: player.location.y, z: player.location.z + 1.5 };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.9.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.10.0.");
 }
 
 // Every player with the wand in hand gets the ring, the icons and the mana bar.
@@ -193,6 +194,8 @@ system.afterEvents.scriptEventReceive.subscribe(
         remember(player, event.message);
       }
       if (event.id === "magic:quill") quillHelp(player);
+      if (event.id === "magic:sigil" || event.id === "magic:sigils") showSigil(player, event.message);
+      if (event.id === "magic:unsigil") dropSigil(player);
       if (event.id === "magic:page") clearPage(player);
       if (event.id === "magic:value" || event.id === "magic:values") showValue(player);
       if (event.id === "magic:sacrifice") sacrifice(player, false);
@@ -207,6 +210,7 @@ system.afterEvents.scriptEventReceive.subscribe(
       }
       if (event.id === "magic:words") {
         player.sendMessage("§dWords§7: after a rune you can put a direction, a distance, x2 or x3, and, not, a strength word, a size word and a material.");
+        player.sendMessage("§7A name with §f#§7 goes at the front: §f#forge F up 3");
         player.sendMessage(directionHelp());
         player.sendMessage(powerHelp());
         player.sendMessage("§7Prices: §fmana blood item soul emc§7. Try §f/scriptevent magic:trade");
@@ -217,6 +221,10 @@ system.afterEvents.scriptEventReceive.subscribe(
         if (!SHAPES.includes(pick)) {
           player.sendMessage(`§7Shapes: §f${SHAPES.join(" ")}`);
           player.sendMessage(`§7Prices: §f${SHAPES.map((s) => `${s} ${SHAPE_EMC[s] ?? 0}`).join(", ")}§7 EMC`);
+          return;
+        }
+        if (pick === "star" && heldSigil(player) !== "star") {
+          player.sendMessage("§cThe star shape needs the #star sigil. Use §f/scriptevent magic:sigil star");
           return;
         }
         const cost = SHAPE_EMC[pick] ?? 0;

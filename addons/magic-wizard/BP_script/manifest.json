@@ -1,10 +1,10 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Arcane Wizard Magic FIX 1.9.0",
-    "description": "Ten rune circles with words, materials, prices, strength and size, EMC values for every item, the Word Quill, shapes, seals, marks and twelve combos.",
+    "name": "Arcane Wizard Magic FIX 1.10.0",
+    "description": "Ten rune circles with words, materials, prices, named sigils, strength and size, EMC values, the Word Quill, shapes, seals, marks and twelve combos.",
     "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e03",
-    "version": [1, 9, 0],
+    "version": [1, 10, 0],
     "min_engine_version": [1, 21, 0]
   },
   "modules": [
@@ -12,7 +12,7 @@
       "type": "script",
       "language": "javascript",
       "uuid": "8a3f2c11-4b7d-4e26-9f31-0a1b2c3d4e04",
-      "version": [1, 9, 0],
+      "version": [1, 10, 0],
       "entry": "scripts/main.js"
     }
   ],
