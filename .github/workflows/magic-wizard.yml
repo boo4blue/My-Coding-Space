@@ -57,17 +57,25 @@ jobs:
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
           unzip -l magic-wizard.mcaddon | tail -5
+          unzip -p magic-wizard.mcaddon BP/items/magic_wand.json | grep format_version
 
-      - name: Create the release if it is missing
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
           ### Magic wizard models for Minecraft Bedrock
 
-          **Download:** `magic-wizard.mcaddon`
+          **Download:** `magic-wizard.mcaddon` (pack version 1.0.2)
 
-          Tap the file, choose Minecraft, then accept the import. Turn on **Cheats**, then activate **Arcane Wizard Pack** under Behaviour Packs and **Arcane Wizard Models** under Resource Packs.
+          Tap the file and choose Minecraft. The new version replaces the old one. Then open your world, turn on **Cheats**, and activate **Arcane Wizard Pack** under Behaviour Packs and **Arcane Wizard Models** under Resource Packs.
+
+          ### Get the items
+
+          - `/give @s magic:wand`, `/give @s magic:hat`, `/give @s magic:gloves`
+          - Or `/function magic_kit` for all three
+          - `/function magic_rabbit` or `/summon magic:magic_rabbit` for the rabbit
+          - The items are also in the creative inventory under Equipment, and the rabbit spawn egg is with the other eggs
+
+          If the items still do not show, the behaviour pack is not active. Look at the pack version in the world settings: it must say 1.0.2.
 
           ### What is inside
 
@@ -78,35 +86,38 @@ jobs:
           | Magic gloves | 230 | 128x128 |
           | Magic rabbit | 180 | 256x256 |
 
-          - **Arcane wand** - amethyst pommel, wrapped grip, twisted shaft, rune rings, winged gold guard, floating faceted crystal and drifting gems.
+          - **Arcane wand** - amethyst pommel, wrapped grip, twisted shaft, rune rings, winged gold guard, floating faceted crystal and drifting gems. Use it to cast a spark burst, a rune ring and a short speed boost.
           - **Wizard hat** - wavy brim with gold piping and gems, tall bent cone, buckled gold band, jewels and gold studs.
           - **Magic gloves** - two gauntlets with flared cuffs, runed bracers, plated palms, jointed fingers, thumb and knuckle gems.
           - **Magic rabbit** - fluffy fur, glowing eyes, long ears, spiral horn, circlet, velvet cape and chest pendant. It moves its ears, head, legs and tail.
           - **Magic particles** - spark burst, rune ring and star twinkle when you use the wand; a sparkle aura follows the rabbit.
 
-          ### How to get the items
-
-          - `/scriptevent magic:kit` puts the wand, hat and gloves in your inventory.
-          - `/scriptevent magic:rabbit` summons a magic rabbit.
-          - The items are also in the creative inventory, and the rabbit spawn egg is with the other eggs.
-
-          Use the wand to cast a spark burst, a rune ring and a short speed boost.
-
           ### Works on
 
-          Bedrock 1.21.90 and newer (script module `@minecraft/server` 2.0.0). No experiments.
+          Bedrock 1.21.0 and newer. No experiments.
 
           ### Notes
 
-          - The hat uses the helmet slot. The gloves use the chest slot, because Bedrock has no hand armour slot. The gloves hide the chestplate layer.
+          - The hat uses the helmet slot. The gloves use the chest slot, because Bedrock has no hand armour slot, and they hide the chestplate layer.
           - The models are built from code in `addons/magic-wizard/tools/models/`. Run `node tools/build.mjs` after a change.
           NOTES
-          gh release view magic-wizard-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+          echo "notes written"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view magic-wizard-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit magic-wizard-v1.0.0 \
+              --repo "$GITHUB_REPOSITORY" \
+              --notes-file release-notes.md
+          else
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "Magic wizard models v1.0.0" \
               --notes-file release-notes.md
+          fi
 
       - name: Attach the file
         env:
