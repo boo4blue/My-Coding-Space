@@ -41,13 +41,13 @@ jobs:
           combos=$(grep -c 'key: "' BP_script/scripts/marks.js)
           echo "named combos: $combos"
           test "$combos" -eq 12
-          for table in PRICES STRENGTHS SIZES MATERIALS; do
+          for table in PRICES STRENGTHS SIZES MATERIALS BODIES; do
             grep -q "export const $table" BP_script/scripts/words.js || { echo "words.js has no $table table"; exit 1; }
           done
           for word in ground sky forward backward left right up down diagonal inward outward all; do
             grep -q "\"$word\"" BP_script/scripts/words.js || { echo "missing direction $word"; exit 1; }
           done
-          for word in weak strong mighty tiny small large huge chalk ash salt ink bone emc; do
+          for word in weak strong mighty tiny small large huge chalk ash salt ink bone nether calm follow guard emc; do
             grep -q "$word" BP_script/scripts/words.js || { echo "missing word $word"; exit 1; }
           done
           for file in BP_script/scripts/*.js; do
@@ -72,6 +72,15 @@ jobs:
           grep -q 'opts.sigil ?? ""' BP_script/scripts/effects.js
           grep -q "markNames" BP_script/scripts/main.js
           grep -q "canReact" BP_script/scripts/circles.js
+          grep -q "bodyEffect" BP_script/scripts/body.js
+          grep -q "runFollowers" BP_script/scripts/body.js
+          grep -q "takeBlaze" BP_script/scripts/body.js
+          grep -q "blaze_powder" BP_script/scripts/body.js
+          grep -q "takeBlaze(player" BP_script/scripts/circles.js
+          grep -q "material.nether" BP_script/scripts/circles.js
+          grep -q "mod.body" BP_script/scripts/circles.js
+          grep -q "runFollowers(tick)" BP_script/scripts/circles.js
+          grep -q "magic:bodies" BP_script/scripts/main.js
           echo "script tables ok"
 
       - name: Check every JSON file
@@ -104,22 +113,23 @@ jobs:
           unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -c 'circle.name'
           unzip -p magic-wizard.mcaddon BP_script/scripts/hud.js | grep -c 'spell.sigil'
           unzip -p magic-wizard.mcaddon BP_script/scripts/marks.js | grep -c 'canReact'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/body.js | grep -c 'takeBlaze'
           unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.11.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.12.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.11.0
+          ### Magic wizard models - FIX 1.12.0
 
-          **Download:** `magic-wizard-FIX-1.11.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.12.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.11.0**, **Arcane Wizard Magic FIX 1.11.0** and **Arcane Wizard Models FIX 1.11.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.12.0**, **Arcane Wizard Magic FIX 1.12.0** and **Arcane Wizard Models FIX 1.12.0**.
 
           ### Install
 
@@ -129,67 +139,40 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk, and `/function magic_quill` for the quill.
 
-          ### New: named sigils
+          ### New: body and nether words
 
-          A name written with `#` belongs to the whole circle.
+          Three words change what a ring does to a mob.
 
-          `/scriptevent magic:say #forge F up 3 x2`
-
-          That circle is named **forge**. It only works while its owner holds the name.
-
-          | Command | What it does |
+          | Word | What the mob does |
           |---|---|
-          | `/scriptevent magic:sigil forge` | learns `#forge` and holds it |
-          | `/scriptevent magic:sigil` | lists the names you know and the one you hold |
-          | `/scriptevent magic:unsigil` | holds no name |
+          | `calm` | stops fighting, loses its bad effects and mends |
+          | `follow` | walks after you for one minute |
+          | `guard` | turns on the nearest monster and fights harder |
 
-          A new name costs **100 EMC for each letter**, at least 300 and at most 1200. Once learned, a name is free to take up and put down. Names are 1 to 12 letters or digits, and they stay with the player after a reload.
+          They only work in a **nether** circle. The nether material needs **1 blaze powder** when you draw the circle: hold it, or keep it in your bag. It gives 1.5 times the power and half the life of chalk.
 
-          ### What asks for a name
+          `/scriptevent magic:say circle F all calm nether`
 
-          | Thing | Needs |
-          |---|---|
-          | Star Fall | `#star` |
-          | Rune Ring | `#ring` |
-          | Aegis Ward | `#ward` |
-          | The star shape | `#star` |
-          | Any circle drawn with `#name` | that name |
+          `/scriptevent magic:bodies` lists the three words.
 
-          Spark Bolt needs nothing. A named circle that waits says which name it needs, but not more than once in five seconds.
+          A body word in a chalk circle does nothing, and the circle says why. The rune itself still works, so marks, combos and prices behave as before.
 
-          ### New in this fix: named marks
+          ### Everything from 1.11.0 still works
 
-          A circle with a name leaves that name on every mark it puts on a body.
+          Named sigils (`#name`) for circles, spells, shapes and marks, the twelve combos, the word language, the five prices, EMC, the Word Quill, seals, shapes and saved circles.
 
-          `/scriptevent magic:say #forge F up 3` puts a burn on the body with the name forge. A second mark then only reacts for a player who holds `#forge`. Without the name, the two marks stay on the body and the rune just hits again.
+          ### How to try it
 
-          A pair with no name reacts as it always did, so the twelve combos still work.
-
-          `/scriptevent magic:marks` shows each mark on the body you look at, with its name: `Burn #forge  +  Push`.
-
-          A combo that used a name says it: `Firestorm (Burn + Push) #forge`.
-
-          ### How to start
-
-          1. Get EMC: `/scriptevent magic:value` on an item, then `/scriptevent magic:sacrifice` or `/scriptevent magic:give`.
-          2. Buy a name: `/scriptevent magic:sigil star` costs 500 EMC.
-          3. Cast Star Fall with the wand, or pick the star shape.
-
-          ### Examples
-
-          - `/scriptevent magic:say #trap F ink large` - a wide fire circle that waits for `#trap`.
-          - `/scriptevent magic:sigil trap` - and now it runs.
-          - `/scriptevent magic:say #forge W all salt` - wind on every mob, never on players, for the holder of forge.
-
-          ### Everything from 1.9.0 still works
-
-          Ten runes, nine rings, seals, five shapes, saved circles, the word language (directions, distances, repeats, `and`, `not`, strength, size, materials), the five prices (`mana`, `blood`, `item`, `soul`, `emc`), EMC for every item, the Word Quill, the marks and the twelve combos.
+          1. Get a blaze rod, then blaze powder: `/give @s blaze_powder 8`.
+          2. Draw a nether circle: `/scriptevent magic:say circle F all calm nether`.
+          3. Walk a zombie into it. It stops fighting.
+          4. Try `follow` and `guard` in the same way.
 
           ### Notes
 
-          A name is saved with its circle, so a named circle still asks for the name after a reload.
-          The names you know are kept on the player, so they follow you between worlds that share the same player data.
-          The list of names is in the script, not in the save, for the shapes and the spells.
+          A follower walks 2.5 blocks a second while it is 3 to 32 blocks from you, and stops after one minute.
+          `guard` sets the mob on the nearest monster; if the game will not take that order, the mob still gets strength and speed.
+          The nether material keeps the other rules: salt keeps players out, bone still costs health, and a price word still pays each time.
           NOTES
           echo "notes written"
 
@@ -205,7 +188,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.11.0" \
+              --title "Magic wizard models FIX 1.12.0" \
               --notes-file release-notes.md
           fi
 
@@ -213,5 +196,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.11.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.12.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
