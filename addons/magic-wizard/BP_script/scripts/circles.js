@@ -19,7 +19,7 @@ import { runeEffect, stormBolt } from "./effects.js";
 import { RING_EMC, spendEmc } from "./emc.js";
 import { heldSigil } from "./sigil.js";
 import { bodyEffect, runFollowers, takeBlaze } from "./body.js";
-import { clearInk, drawInk, queueRing } from "./chalk.js";
+import { clearInk, drawInk, queueMark, tapCell } from "./chalk.js";
 
 export const MAX_CIRCLES = 4;
 export const CIRCLE_LIFE = 3600;
@@ -80,6 +80,7 @@ export function saveCircles() {
     fz: circle.fz ?? 0,
     left: Math.max(0, circle.until - system.currentTick),
     k: circle.ink ?? [],
+    h: circle.hit ?? null,
   }));
   safe("save circles", () => world.setDynamicProperty(SAVE_KEY, JSON.stringify(data)));
 }
@@ -117,6 +118,7 @@ export function restoreCircles() {
       fz: Number.isFinite(entry.fz) ? entry.fz : 0,
       until: system.currentTick + Math.max(200, Math.min(CIRCLE_LIFE, Number(entry.left) || 0)),
       ink: Array.isArray(entry.k) ? entry.k : [],
+      hit: entry.h && Number.isFinite(entry.h.x) ? entry.h : undefined,
     });
   }
   while (CIRCLES.length > MAX_CIRCLES) CIRCLES.shift();
@@ -296,7 +298,7 @@ export function drawRune(player, rune) {
     existing.mods.push({});
     existing.until = system.currentTick + CIRCLE_LIFE;
     existing.seal = undefined;
-    queueRing(existing, existing.runes.length - 1);
+    queueMark(existing);
     saveCircles();
     const size = existing.runes.length;
     player.sendMessage(`${rune.colour}Ring ${size}§f: ${rune.colour}${rune.name}§f. Code: §f${wordsOf(existing)}`);
@@ -325,6 +327,7 @@ export function drawRune(player, rune) {
     owner: player.id,
     runes: [rune],
     mods: [{}],
+    hit: tapCell(player),
     until: system.currentTick + CIRCLE_LIFE,
   };
   CIRCLES.push(circle);
@@ -332,7 +335,7 @@ export function drawRune(player, rune) {
     const gone = CIRCLES.shift();
     if (gone) clearInk(gone);
   }
-  queueRing(circle, 0);
+  queueMark(circle);
   saveCircles();
 
   for (let i = 0; i < 20; i++) {
@@ -414,13 +417,14 @@ export function makeFromCode(player, message) {
     name: parsed.name,
     runes,
     mods,
+    hit: tapCell(player),
     until: system.currentTick + CIRCLE_LIFE * material.life,
   });
   while (CIRCLES.length > MAX_CIRCLES) {
     const gone = CIRCLES.shift();
     if (gone) clearInk(gone);
   }
-  for (let i = 0; i < runes.length; i++) queueRing(CIRCLES[CIRCLES.length - 1], i);
+  queueMark(CIRCLES[CIRCLES.length - 1]);
   saveCircles();
   safe("code sound", () =>
     player.dimension.playSound(
