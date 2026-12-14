@@ -40,6 +40,9 @@ jobs:
           combos=$(grep -c 'key: "' BP_script/scripts/marks.js)
           echo "named combos: $combos"
           test "$combos" -eq 12
+          prices=$(grep -c 'label: "' BP_script/scripts/words.js)
+          echo "prices: $prices"
+          test "$prices" -eq 4
           for word in ground sky forward backward left right up down diagonal inward outward all; do
             grep -q "\"$word\"" BP_script/scripts/words.js || { echo "missing direction $word"; exit 1; }
           done
@@ -49,6 +52,7 @@ jobs:
             grep -q "export " "$file" || { echo "$file has no exports"; exit 1; }
           done
           grep -q "magic:say" BP_script/scripts/main.js
+          grep -q "payPrice" BP_script/scripts/circles.js
           echo "script tables ok"
 
       - name: Check every JSON file
@@ -79,23 +83,23 @@ jobs:
           unzip -tq magic-wizard.mcaddon
           unzip -l magic-wizard.mcaddon | grep -c 'items/chalk_'
           unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/words.js | grep -c 'forward'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -cE 'targetPoint|hitPlayers|wordsOf'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/words.js | grep -c 'power:'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -cE 'payPrice|warnUnpaid|owner'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.5.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.6.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.5.0
+          ### Magic wizard models - FIX 1.6.0
 
-          **Download:** `magic-wizard-FIX-1.5.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.6.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.5.0**, **Arcane Wizard Magic FIX 1.5.0** and **Arcane Wizard Models FIX 1.5.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.6.0**, **Arcane Wizard Magic FIX 1.6.0** and **Arcane Wizard Models FIX 1.6.0**.
 
           ### Install
 
@@ -105,62 +109,42 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk.
 
-          ### New: circles are sentences now
+          ### New: equivalent exchange
 
-          A ring is no longer only a rune. After a rune you can put a **direction**, a **distance**, a **repeat**, and two small words. The ring keeps those words.
+          A circle can now carry a **price word**. A ring with a price pays every time it works, and it hits harder because of it. If the price cannot be paid, that ring does nothing and tells you why. There is no free magic.
 
-          | Word | What it does |
-          |---|---|
-          | `ground` | works on the floor at the middle |
-          | `sky` | works in the air above the middle |
-          | `forward` | works in the way you looked when you drew the circle |
-          | `backward` | behind the middle |
-          | `left` / `right` | to your left or right |
-          | `up` / `down` | straight above or below the middle |
-          | `diagonal` | forward and to the right |
-          | `inward` / `outward` | wind pulls, or weight pushes |
-          | `all` | the whole circle, every ring |
-          | `1` to `9` | how far, in blocks |
-          | `-1` to `-9` | the same, but the other way |
-          | `x2`, `x3` | the ring works two or three times |
-          | `and` | the ring also works on players |
-          | `not` | turns wind into a pull and weight into a push |
+          | Price word | What it takes | Power |
+          |---|---|---|
+          | `mana` | 6 mana from the caster | x1 |
+          | `blood` | 3 of the caster's health | x2 |
+          | `item` | 1 item from the caster's off hand | x1.5 |
+          | `soul` | the life of one mob inside the circle | x3 |
 
-          No distance means "the band of floor that the ring covers", which is how every circle worked before.
+          The price is taken once a second, for each ring that has one. The price comes from the player who drew the circle. A circle left behind by a player who has gone takes no blood and no items, so those rings stop.
 
-          ### `/scriptevent magic:say`
+          `soul` does not need the caster. It looks for a mob in the circle and kills it. If no mob is inside, nothing happens.
 
-          This is the new way to write a circle. `/scriptevent magic:make` still works and does the same thing.
+          Blood stops at 2 hearts. The circle will not kill you to pay itself.
 
-          - `/scriptevent magic:say star F up 3 x2` - a star: ring 1 is flame, 3 blocks above the middle, twice.
-          - `/scriptevent magic:say circle I -4 and` - ice 4 blocks behind the middle, and it hits players too.
-          - `/scriptevent magic:say hexagon W inward 2 F outward 3` - wind pulls at 2 blocks, flame pushes at 3.
-          - `/scriptevent magic:say star F all` - flame on every body in the whole circle.
-          - `/scriptevent magic:words` lists every direction word in chat.
+          ### Examples
 
-          `forward`, `left` and `right` use the way you looked when you drew or placed the circle. The circle remembers that.
+          - `/scriptevent magic:say circle F blood` - flame that costs 3 health a second and hits twice as hard.
+          - `/scriptevent magic:say star L soul` - lightning powered by one mob inside the circle, three times as strong.
+          - `/scriptevent magic:say square I item` - ice that eats one item from your off hand each second.
+          - `/scriptevent magic:say circle M mana` - the cheap way: healing paid with mana.
 
-          ### The read-out
+          ### `/scriptevent magic:trade`
 
-          `/scriptevent magic:code` now prints the circle as words, one ring on each line, and a copy line for `magic:say`. The bar above the hotbar shows the words when you hold chalk inside a circle.
+          Lists the four prices in chat.
 
-          ### Two things to know
+          ### Everything from 1.5.0 still works
 
-          - A **seal** still takes over the circle. Three of one rune runs that rune on every band, and the words wait until the seal is gone.
-          - Words change where and how often a ring works. They do not change what the rune is, and they do not break a combo: two different marks still react.
-
-          ### This build also has the combos
-
-          FIX 1.4.0 never published. Its build step failed on the server, so the release was empty. That step is fixed in this build, and the whole combo system from 1.4.0 is in this file: ten marks, twelve named combos, and the fallback for every other pair.
-
-          ### Everything else still works
-
-          Ten runes, nine rings, seals, five shapes, saved circles, the circle code, the four spells, the wand and the mana bar.
+          Ten runes, nine rings, seals, five shapes, saved circles, the word language (`magic:say`, directions, distances, `x2`, `and`, `not`), the marks and the twelve combos.
 
           ### Notes
 
-          Marks live in the script, so they are gone after a reload. The circles and their words are saved.
-          A distance of 10 or more is refused, and a repeat stops at x3, to keep the effect readable and the phone fast.
+          A price word is the last word of its ring. One price for each rune: two price words on one rune is refused.
+          Marks live in the script, so they are gone after a reload. Circles, their words and their prices are saved.
           NOTES
           echo "notes written"
 
@@ -176,7 +160,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.5.0" \
+              --title "Magic wizard models FIX 1.6.0" \
               --notes-file release-notes.md
           fi
 
@@ -184,5 +168,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.5.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.6.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
