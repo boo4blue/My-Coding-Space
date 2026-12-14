@@ -177,13 +177,17 @@ const SPELLS = [
 ];
 
 // ---- The orbit HUD ------------------------------------------------------
+// The bar stays up the whole time the wand is in hand, and always names the
+// spell you have chosen.
 function showManaBar(player, s) {
   const mana = Math.round(s.mana);
   const spell = SPELLS[s.spell] ?? SPELLS[0];
   const marks = Math.max(0, Math.min(10, Math.round(mana / 10)));
   const colour = mana > 66 ? "§b" : mana > 33 ? "§d" : "§c";
   const bar = colour + "|".repeat(marks) + "§8" + "|".repeat(10 - marks);
-  player.onScreenDisplay.setActionBar(`§dMANA §f${mana}§8/${MANA_MAX}  ${bar}  §e${spell.name}`);
+  player.onScreenDisplay.setActionBar(
+    `§dMANA §f${mana}§8/${MANA_MAX}  ${bar}  §e${s.spell + 1}/4 §f${spell.name}`,
+  );
 }
 
 // Frame for the ring: right and up in the plane that faces the player.
@@ -283,7 +287,7 @@ function drawOrbit(player, s, tick) {
   }
 }
 
-// ---- Cast, menu, kit ----------------------------------------------------
+// ---- Cast, cycle, menu, kit --------------------------------------------
 function castSpell(player, index) {
   const s = playerStats(player.id);
   const spell = SPELLS[index];
@@ -309,6 +313,22 @@ function castSpell(player, index) {
   );
   burst(player, spell.flash);
   safe("cast run", () => spell.run(player));
+  showManaBar(player, s);
+}
+
+// Tap the wand: step to the next spell. It costs nothing.
+function cycleSpell(player) {
+  const s = playerStats(player.id);
+  s.spell = (s.spell + 1) % SPELLS.length;
+  const spell = SPELLS[s.spell];
+  safe("cycle title", () =>
+    player.onScreenDisplay.setTitle(`§e${spell.name}`, {
+      subtitle: `§7${s.spell + 1} of 4  -  ${spell.cost} mana`,
+      fadeInDuration: 0,
+      stayDuration: 18,
+      fadeOutDuration: 6,
+    }),
+  );
   showManaBar(player, s);
 }
 
@@ -353,7 +373,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.9.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.0.10.");
   }
 }
 
@@ -365,7 +385,7 @@ function summonRabbit(player) {
   };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.9.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.0.10.");
 }
 
 // ---- Events -------------------------------------------------------------
@@ -380,12 +400,11 @@ system.runInterval(() => {
     if (!item || item.typeId !== "magic:wand") continue;
 
     drawOrbit(player, s, tick);
-    if (tick % 6 === 0) showManaBar(player, s);
+    showManaBar(player, s);
   }
 }, 2);
 
-// Tap the screen with the wand to cast the chosen spell.
-// Sneak and tap to open the grimoire, where you tap an icon.
+// Tap the wand to step to the next spell. Sneak and tap to cast it.
 world.afterEvents.itemUse.subscribe((event) => {
   const player = event.source;
   const item = event.itemStack;
@@ -393,10 +412,10 @@ world.afterEvents.itemUse.subscribe((event) => {
   if (player.typeId !== "minecraft:player") return;
   if (item.typeId !== "magic:wand") return;
   if (player.isSneaking) {
-    openSpellMenu(player);
+    castSpell(player, playerStats(player.id).spell);
     return;
   }
-  castSpell(player, playerStats(player.id).spell);
+  cycleSpell(player);
 });
 
 system.afterEvents.scriptEventReceive.subscribe(
@@ -408,11 +427,7 @@ system.afterEvents.scriptEventReceive.subscribe(
       if (event.id === "magic:rabbit") summonRabbit(player);
       if (event.id === "magic:mana") playerStats(player.id).mana = MANA_MAX;
       if (event.id === "magic:spells") openSpellMenu(player);
-      if (event.id === "magic:next") {
-        const s = playerStats(player.id);
-        s.spell = (s.spell + 1) % SPELLS.length;
-        player.onScreenDisplay.setActionBar(`§eSpell ${s.spell + 1}/4: §f${SPELLS[s.spell].name}`);
-      }
+      if (event.id === "magic:next") cycleSpell(player);
       // /scriptevent magic:cast 2  casts the second spell
       if (event.id === "magic:cast") {
         const pick = Number.parseInt((event.message ?? "").trim(), 10);
