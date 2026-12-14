@@ -1,8 +1,10 @@
-// The rune circles: rings, seals, shapes, effects, saving and the code words.
+// The rune circles: rings, seals, shapes, effects, combos, saving, the code.
 import { system, world } from "@minecraft/server";
 import { CIRCLES, gateAt, safe, shapes } from "./state.js";
+import { MARK_NAMES, applyMark, comboFor, sweepMarks } from "./marks.js";
 import {
   RUNE_BY_KEY,
+  RUNES,
   SEAL_NAMES,
   SHAPES,
   codeOf,
@@ -18,6 +20,11 @@ export const MAX_RINGS = 9;
 export const MAX_CIRCLES = 4;
 export const CIRCLE_LIFE = 3600;
 const SAVE_KEY = "magic:circles";
+const SPARK = "magic:orbit_gold";
+
+// The mark of each rune, so a rune can find the other rune it met.
+const RUNE_BY_MARK = {};
+for (const rune of Object.values(RUNES)) RUNE_BY_MARK[rune.mark] = rune;
 
 let restored = false;
 
@@ -193,7 +200,18 @@ export function drawCircle(circle, tick) {
   safe("rune centre", () => circle.dimension.spawnParticle("magic:orbit_gold", { x: circle.x, y: y + 0.05, z: circle.z }));
 }
 
-// ---- Rune effects -------------------------------------------------------
+// ---- Small helpers used by runes and combos ------------------------------
+function damage(entity, amount) {
+  safe("damage", () => entity.applyDamage(Math.max(1, Math.round(amount))));
+}
+
+function shove(entity, dx, dz, distance) {
+  safe("shove", () => {
+    const at = entity.location;
+    entity.teleport({ x: at.x + dx * distance, y: at.y, z: at.z + dz * distance });
+  });
+}
+
 function nearestCircle(circle, from) {
   let best;
   let bestDistance = Infinity;
@@ -208,27 +226,49 @@ function nearestCircle(circle, from) {
   return bestDistance <= 48 ? best : undefined;
 }
 
-function shove(entity, dx, dz, distance) {
-  safe("shove", () => {
-    const at = entity.location;
-    entity.teleport({ x: at.x + dx * distance, y: at.y, z: at.z + dz * distance });
-  });
+function bodiesNear(entity, radius) {
+  return (
+    safe("near bodies", () =>
+      entity.dimension.getEntities({
+        location: entity.location,
+        maxDistance: radius,
+        excludeTypes: ["minecraft:player"],
+      }),
+    ) ?? []
+  );
 }
 
-// What one rune does to one body. Direction runes need the centre, so the
-// circle comes with it.
-function runeEffect(rune, entity, circle, tick, strong = false) {
+function nearestPlayer(entity, radius) {
+  let best;
+  let bestDistance = Infinity;
+  for (const player of world.getAllPlayers()) {
+    if (player.dimension.id !== entity.dimension.id) continue;
+    const d = Math.hypot(player.location.x - entity.location.x, player.location.z - entity.location.z);
+    if (d < bestDistance && d <= radius) {
+      best = player;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+function bolt(entity) {
+  safe("lightning", () => entity.dimension.spawnEntity("minecraft:lightning_bolt", entity.location));
+}
+
+// ---- What one rune does to one body -------------------------------------
+// power: 1 is normal, 2 is a seal, 0.5 is the fallback of an unnamed pair.
+function applyRune(rune, entity, circle, tick, power) {
   const isPlayer = entity.typeId === "minecraft:player";
   const dx = entity.location.x - circle.x;
   const dz = entity.location.z - circle.z;
   const distance = Math.hypot(dx, dz) || 0.001;
   const outX = dx / distance;
   const outZ = dz / distance;
-  const power = strong ? 0.8 : 0.42;
 
   if (rune.key === "flame") {
     if (isPlayer) return;
-    safe("flame hurt", () => entity.applyDamage(strong ? 4 : 2));
+    damage(entity, 2 * power);
     safe("flame mark", () =>
       entity.dimension.spawnParticle("magic:chalk_flame", {
         x: entity.location.x,
@@ -241,8 +281,8 @@ function runeEffect(rune, entity, circle, tick, strong = false) {
   if (rune.key === "frost") {
     if (!isPlayer) {
       safe("frost", () =>
-        entity.addEffect("slowness", strong ? 50 : 30, {
-          amplifier: strong ? 4 : 3,
+        entity.addEffect("slowness", Math.round(30 * power), {
+          amplifier: power >= 2 ? 4 : 3,
           showParticles: false,
         }),
       );
@@ -251,14 +291,14 @@ function runeEffect(rune, entity, circle, tick, strong = false) {
   }
   if (rune.key === "heal") {
     if (!isPlayer) return;
-    safe("heal 1", () => entity.addEffect("regeneration", 30, { amplifier: strong ? 1 : 0, showParticles: false }));
+    safe("heal 1", () => entity.addEffect("regeneration", 30, { amplifier: power >= 2 ? 1 : 0, showParticles: false }));
     safe("heal 2", () => entity.addEffect("saturation", 30, { amplifier: 0, showParticles: false }));
     return;
   }
   if (rune.key === "moon") {
     if (!isPlayer) {
       safe("moon", () =>
-        entity.addEffect("levitation", strong ? 30 : 20, { amplifier: 0, showParticles: false }),
+        entity.addEffect("levitation", Math.round(20 * power), { amplifier: 0, showParticles: false }),
       );
     }
     return;
@@ -266,13 +306,13 @@ function runeEffect(rune, entity, circle, tick, strong = false) {
   if (rune.key === "wind") {
     // push away from the middle, but not past the edge of the circle
     if (distance > circleRadius(circle) + 1.5) return;
-    shove(entity, outX, outZ, power);
+    shove(entity, outX, outZ, 0.42 * power);
     return;
   }
   if (rune.key === "gravity") {
     // pull toward the middle
     if (distance < 0.4) return;
-    shove(entity, -outX, -outZ, power);
+    shove(entity, -outX, -outZ, 0.42 * power);
     return;
   }
   if (rune.key === "gate") {
@@ -289,10 +329,201 @@ function runeEffect(rune, entity, circle, tick, strong = false) {
   }
   if (rune.key === "void") {
     if (isPlayer) return;
-    safe("void hurt", () => entity.applyDamage(strong ? 2 : 1));
+    damage(entity, 1 * power);
     safe("void dark", () => entity.addEffect("darkness", 60, { showParticles: false }));
     safe("void blind", () => entity.addEffect("blindness", 40, { showParticles: false }));
   }
+}
+
+// ---- Combos -------------------------------------------------------------
+// A body that already carries a different mark reacts instead of just taking
+// the new rune. Both marks are used up.
+function announce(combo, entity, other, rune) {
+  const pair = `${MARK_NAMES[rune.mark] ?? rune.mark} + ${MARK_NAMES[other] ?? other}`;
+  for (const player of world.getAllPlayers()) {
+    if (player.dimension.id !== entity.dimension.id) continue;
+    const d = Math.hypot(player.location.x - entity.location.x, player.location.z - entity.location.z);
+    if (d > 18) continue;
+    player.sendMessage(`§6${combo.name}§7 (${pair})`);
+  }
+}
+
+function runCombo(combo, entity, other, rune, circle, tick, power) {
+  const at = entity.location;
+  announce(combo, entity, other, rune);
+  safe("combo spark", () => entity.dimension.spawnParticle(SPARK, { x: at.x, y: at.y + 1, z: at.z }));
+  safe("combo sound", () => entity.dimension.playSound("random.orb", at, { pitch: 1.7, volume: 0.7 }));
+
+  switch (combo.key) {
+    case "firestorm": {
+      // burning mobs fly out of the middle and leave fire behind them
+      damage(entity, 3 * power);
+      const dx = at.x - circle.x;
+      const dz = at.z - circle.z;
+      const len = Math.hypot(dx, dz) || 1;
+      shove(entity, dx / len, dz / len, 1.1 * power);
+      for (let i = 0; i < 5; i++) {
+        safe("firestorm", () =>
+          entity.dimension.spawnParticle("magic:chalk_flame", {
+            x: at.x + (Math.random() - 0.5) * 1.6,
+            y: at.y + Math.random(),
+            z: at.z + (Math.random() - 0.5) * 1.6,
+          }),
+        );
+      }
+      break;
+    }
+    case "steam": {
+      // the marks cancel out and a cloud of steam hides the mobs
+      for (let i = 0; i < 12; i++) {
+        safe("steam", () =>
+          entity.dimension.spawnParticle("magic:chalk_wind", {
+            x: at.x + (Math.random() - 0.5) * 2.4,
+            y: at.y + Math.random() * 1.6,
+            z: at.z + (Math.random() - 0.5) * 2.4,
+          }),
+        );
+      }
+      for (const body of bodiesNear(entity, 3)) {
+        safe("steam slow", () => body.addEffect("slowness", 40, { amplifier: 1, showParticles: false }));
+      }
+      break;
+    }
+    case "cinder": {
+      // the fire jumps to every dark mob nearby
+      damage(entity, 2 * power);
+      for (const body of bodiesNear(entity, 4)) damage(body, 2 * power);
+      break;
+    }
+    case "shatter": {
+      // ice hit by storm breaks: the hardest hit in the book
+      damage(entity, 8 * power);
+      safe("shatter ice", () =>
+        entity.dimension.spawnParticle("magic:chalk_frost", { x: at.x, y: at.y + 1, z: at.z }),
+      );
+      break;
+    }
+    case "hail": {
+      // ice falls on everything below the lifted mob
+      for (const body of bodiesNear(entity, 4)) {
+        damage(body, 3 * power);
+        safe("hail", () =>
+          entity.dimension.spawnParticle("magic:chalk_frost", {
+            x: body.location.x,
+            y: body.location.y + 1.5,
+            z: body.location.z,
+          }),
+        );
+      }
+      break;
+    }
+    case "crush": {
+      // a floating mob is slammed down
+      damage(entity, 5 * power);
+      safe("crush slow", () => entity.addEffect("slowness", 40, { amplifier: 4, showParticles: false }));
+      safe("crush puff", () =>
+        entity.dimension.spawnParticle("magic:chalk_gravity", { x: at.x, y: at.y + 0.4, z: at.z }),
+      );
+      break;
+    }
+    case "stargate": {
+      // the gate opens in the air: what is lifted falls through it
+      const target = nearestCircle(circle, at);
+      if (target) {
+        safe("stargate", () => entity.teleport({ x: target.x, y: target.y + 0.2, z: target.z }));
+        safe("stargate flash", () =>
+          entity.dimension.spawnParticle("magic:rune_ring", { x: target.x, y: target.y + 0.1, z: target.z }),
+        );
+      } else {
+        safe("stargate lift", () => entity.addEffect("levitation", 60, { amplifier: 1, showParticles: false }));
+      }
+      break;
+    }
+    case "relay": {
+      // a mob that arrives through a gate is struck where it lands
+      bolt(entity);
+      break;
+    }
+    case "haunt": {
+      // the spirit that answers is a dark one
+      const rabbits =
+        safe("haunt count", () =>
+          entity.dimension.getEntities({
+            location: at,
+            maxDistance: 12,
+            type: "magic:magic_rabbit",
+          }),
+        ) ?? [];
+      if (rabbits.length < 4) {
+        safe("haunt spawn", () => entity.dimension.spawnEntity("magic:magic_rabbit", { x: at.x, y: at.y, z: at.z }));
+      } else {
+        damage(entity, 2 * power);
+      }
+      safe("haunt puff", () => entity.dimension.spawnParticle("magic:chalk_void", { x: at.x, y: at.y + 0.6, z: at.z }));
+      break;
+    }
+    case "bargain": {
+      // the life is taken from the mob and given to you
+      damage(entity, 4 * power);
+      const player = nearestPlayer(entity, 16);
+      if (player) {
+        safe("bargain heal", () => player.addEffect("instant_health", 1, { amplifier: 1, showParticles: true }));
+        safe("bargain spark", () =>
+          player.dimension.spawnParticle("magic:chalk_heal", {
+            x: player.location.x,
+            y: player.location.y + 1,
+            z: player.location.z,
+          }),
+        );
+      }
+      break;
+    }
+    case "vortex": {
+      // nothing can leave the middle
+      safe("vortex slow", () => entity.addEffect("slowness", 60, { amplifier: 3, showParticles: false }));
+      const dx = at.x - circle.x;
+      const dz = at.z - circle.z;
+      const len = Math.hypot(dx, dz) || 1;
+      if (len > 0.8) shove(entity, -dx / len, -dz / len, 0.9 * power);
+      break;
+    }
+    case "stormfire": {
+      // lightning sets the whole ring on fire
+      bolt(entity);
+      for (const body of bodiesNear(entity, 3)) damage(body, 3 * power);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+// An unnamed pair: both marks are used up and both runes hit at half strength.
+function runFallback(rune, other, entity, circle, tick) {
+  applyRune(rune, entity, circle, tick, 0.5);
+  const partner = RUNE_BY_MARK[other];
+  if (partner) applyRune(partner, entity, circle, tick, 0.5);
+  safe("fallback spark", () =>
+    entity.dimension.spawnParticle("magic:chalk_wind", {
+      x: entity.location.x,
+      y: entity.location.y + 1,
+      z: entity.location.z,
+    }),
+  );
+}
+
+// Every rune that touches a body leaves its mark. Two different marks react.
+function runeEffect(rune, entity, circle, tick, power) {
+  const outcome = applyMark(entity, rune.mark, tick);
+  if (outcome.kind === "combo") {
+    runCombo(outcome.combo, entity, outcome.other, rune, circle, tick, power);
+    return;
+  }
+  if (outcome.kind === "fallback") {
+    runFallback(rune, outcome.other, entity, circle, tick);
+    return;
+  }
+  applyRune(rune, entity, circle, tick, power);
 }
 
 function bodiesIn(circle) {
@@ -336,7 +567,7 @@ function stormPulse(circle, tick) {
   const bodies = bodiesIn(circle).filter((body) => body.typeId !== "minecraft:player");
   if (!bodies.length) return;
   const target = bodies[Math.floor(Math.random() * bodies.length)];
-  safe("storm bolt", () => circle.dimension.spawnEntity("minecraft:lightning_bolt", target.location));
+  bolt(target);
 }
 
 // Put a rune down. If you stand in a circle, the rune is added as the next
@@ -491,6 +722,7 @@ system.runInterval(() => {
     }
   }
   if (expired) saveCircles();
+  if (tick % 400 === 0) sweepMarks(tick);
 
   for (const circle of CIRCLES) {
     let seen = false;
@@ -534,11 +766,11 @@ system.runInterval(() => {
       if (distance > circleRadius(circle) + 0.4) continue;
       if (seal) {
         const rune = circle.runes.find((r) => r.key === seal.key);
-        if (rune) safe("seal effect", () => runeEffect(rune, body, circle, tick, true));
+        if (rune) safe("seal effect", () => runeEffect(rune, body, circle, tick, 2));
         continue;
       }
       const rune = circle.runes[ringFor(circle, distance) - 1];
-      if (rune) safe("ring effect", () => runeEffect(rune, body, circle, tick));
+      if (rune) safe("ring effect", () => runeEffect(rune, body, circle, tick, 1));
     }
   }
 }, 2);
