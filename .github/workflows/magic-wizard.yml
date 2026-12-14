@@ -91,6 +91,7 @@ jobs:
           grep -q "bagChalks" BP_script/scripts/menu.js
           grep -q "openSigils" BP_script/scripts/menu.js
           grep -q "circleText" BP_script/scripts/menu.js
+          grep -q "chalkIcon" BP_script/scripts/menu.js
           grep -q "clearInk" BP_script/scripts/circles.js
           test -f BP_script/scripts/menu.js
           grep -q "openChalkMenu" BP_script/scripts/menu.js
@@ -152,18 +153,18 @@ jobs:
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.15.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.15.1.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.15.0
+          ### Magic wizard models - FIX 1.15.1
 
-          **Download:** `magic-wizard-FIX-1.15.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.15.1.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.15.0**, **Arcane Wizard Magic FIX 1.15.0** and **Arcane Wizard Models FIX 1.15.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.15.1**, **Arcane Wizard Magic FIX 1.15.1** and **Arcane Wizard Models FIX 1.15.1**.
 
           ### Install
 
@@ -175,7 +176,7 @@ jobs:
 
           ### New: a storage screen for the circle
 
-          A tap on chalk opens the book. It has five tabs at the bottom: Circle, Sigils, Chalk, Words and Magic.
+          A tap on chalk opens the book. Five tabs sit at the top of every page: Circle, Sigils, Chalk, Words and Magic. Every slot and every chalk shows its own picture.
 
           - **Chalk** lists every chalk in your bag, with the count. Tap one and its book opens.
           - **Sigils** lists the ten sigils. Tap one, then tap an empty slot.
@@ -187,7 +188,9 @@ jobs:
 
           ### The circle over the slots
 
-          The nine slots sit under a text drawing of the circle. An empty slot shows the sigil that will go in. A green arrow marks the picked ring. The drawing sits above the slots, inside the same page.
+          The nine slots sit under a text drawing of the circle. An empty slot shows the sigil that will go in. A green arrow marks the picked ring.
+
+          The page shows only the rings, the chalk, the sigil and the code, so it fits a phone screen. The tabs are the first row, so you never scroll to find them.
 
           ### Blood
 
@@ -209,7 +212,7 @@ jobs:
 
           Bedrock forms hold buttons and text only. The slots are buttons and the circle is text, so there is no drag and no real chest screen.
           The Circle tab draws the circle above the slots. It cannot draw over a real inventory screen, because a pack cannot show a screen of its own.
-          No game test was run for this fix. The tabs, the slots and the costs are checked without Minecraft.
+          No game test was run for this fix. The tabs, the slots, the icons and the costs are checked without Minecraft.
           NOTES
           echo "notes written"
 
@@ -225,7 +228,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.15.0" \
+              --title "Magic wizard models FIX 1.15.1" \
               --notes-file release-notes.md
           fi
 
@@ -233,5 +236,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.15.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.15.1.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
