@@ -144,6 +144,46 @@ page = nextForm("back to menu");
 await choose(page, 3);
 page = nextForm("T4 menu");
 check("T4 menu has three call ways", page.form.buttons.length === 4, buttonsOf(page).join(" | "));
+
+// A call that throws inside image(): the pack must say so, and come back to
+// the same size page instead of leaving the player on a dead screen.
+ui.failImage = true;
+const imagePagesBefore = pages.filter((entry) => entry.images.length > 0).length;
+await choose(page, 1);
+page = nextForm("T4 way B sizes for the throw");
+check("T4 throw case starts on the size page", page.form.title.includes("T4 B"), page.form.title);
+await choose(page, 2);
+page = nextForm("T4 way B sizes after the throw");
+check(
+  "T4 names the way and the size when image() throws",
+  player.messages.some((line) => line.includes("image() threw") && line.includes("B 256 px")),
+  lastMessage(),
+);
+check(
+  "T4 says the error text",
+  player.messages.some((line) => line.includes("image() threw") && line.includes("mock image failure")),
+  lastMessage(),
+);
+check(
+  "T4 says there is no picture",
+  player.messages.some((line) => line.includes("Pictures on this page") && line.includes("none")),
+  lastMessage(),
+);
+check(
+  "T4 returns to the size page after the throw",
+  page.form.title.includes("T4 B") && page.form.buttons.length === 5,
+  `${page.form.title} / ${page.form.buttons.length} buttons`,
+);
+check("T4 shows no image on the size page", page.form.images.length === 0, page.form.images.length);
+check(
+  "T4 built no image page for the failed call",
+  pages.filter((entry) => entry.images.length > 0).length === imagePagesBefore,
+  `${pages.filter((entry) => entry.images.length > 0).length} image pages, expected ${imagePagesBefore}`,
+);
+await choose(page, 4);
+page = nextForm("T4 menu after the throw");
+check("T4 menu comes back after the throw", page.form.buttons.length === 4, page.form.buttons.length);
+
 const wayChecks = [
   { index: 0, args: 1, pack: undefined, size: 16 },
   { index: 1, args: 2, pack: RP_NAME, size: 1024 },

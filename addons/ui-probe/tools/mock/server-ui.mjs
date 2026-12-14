@@ -4,6 +4,7 @@ export const ui = {
   pending: null,
   log: [],
   failNext: false,
+  failImage: false,
   version: "2.3.0",
 };
 
@@ -116,6 +117,10 @@ export class CustomForm {
     return this;
   }
   image(source, pack) {
+    if (ui.failImage) {
+      ui.failImage = false;
+      throw new Error("mock image failure");
+    }
     this._page.images.push({ source: String(source), pack, args: arguments.length });
     return this;
   }
