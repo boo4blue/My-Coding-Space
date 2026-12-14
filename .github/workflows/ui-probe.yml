@@ -31,6 +31,10 @@ jobs:
         working-directory: addons/ui-probe
         run: node tools/check-probe.mjs
 
+      - name: Run the scripts against the fake modules
+        working-directory: addons/ui-probe
+        run: node tools/test-probe.mjs
+
       - name: Pack the four packs
         working-directory: addons/ui-probe
         run: zip -r -X ../ui-probe.mcaddon BP BP_ui23 BP_ui24 RP
@@ -45,6 +49,14 @@ jobs:
             unzip -p ../ui-probe.mcaddon "$pack/manifest.json" | grep -E '"name"'
           done
           unzip -p ../ui-probe.mcaddon BP_ui24/manifest.json | grep -c '2.4.0'
+
+      - name: Upload the report
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-report
+          path: |
+            addons/ui-probe/out/probe-report.md
+            addons/ui-probe/out/ui-probe-pages.html
 
       - name: Check the notes links
         working-directory: research/bedrock-ui

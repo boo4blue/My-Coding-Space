@@ -4,6 +4,8 @@ This pack answers the five `open_questions` in `research/bedrock-ui/logic.json`.
 
 Build: `node tools/png.mjs` then `zip -r -X ../ui-probe.mcaddon BP BP_ui23 BP_ui24 RP`.
 
+Test without the game: `node tools/test-probe.mjs`. It runs the real scripts against fake Minecraft modules, taps every button on every page, and writes `out/probe-report.md` and a model of the screens in `out/ui-probe-pages.html`.
+
 ## What is in the file
 
 | Pack | Type | Job |
