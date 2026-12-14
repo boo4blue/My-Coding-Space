@@ -57,24 +57,22 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -E 'particles/magic_icon'
-          unzip -l magic-wizard.mcaddon | grep -E 'textures/gui/spell_'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'flash:|_on|setTitle' | head -8
+          unzip -p magic-wizard.mcaddon BP_script/scripts/main.js | grep -E 'cycleSpell|isSneaking|setActionBar' | head -6
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.9.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.10.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.0.9
+          ### Magic wizard models - FIX 1.0.10
 
-          **Download:** `magic-wizard-FIX-1.0.9.mcaddon`
+          **Download:** `magic-wizard-FIX-1.0.10.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.0.9**, **Arcane Wizard Magic FIX 1.0.9** and **Arcane Wizard Models FIX 1.0.9**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.0.10**, **Arcane Wizard Magic FIX 1.0.10** and **Arcane Wizard Models FIX 1.0.10**.
 
           ### Install
 
@@ -84,35 +82,34 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Hold `magic:wand`.
 
-          ### Four spells, four colours, four different things
+          ### On a phone, three gestures
 
-          Every icon now has its own colour flash around you and its own name flash on the screen. So you can see at once which one fired.
+          1. **Tap the screen with the wand.** You move to the next spell. It costs no mana. The ring halo jumps to the new icon and the name flashes.
+          2. **Sneak, then tap.** You cast the spell you can see.
+          3. **Type `/scriptevent magic:spells`.** The Arcane Grimoire opens, with four icon buttons. Tap one to cast it.
 
-          | Icon | Spell | Mana | Colour of the flash | What happens |
+          The spell name never leaves the screen. While the wand is in your hand the bar above the hotbar reads:
+
+          `MANA 62/100  ||||||----  2/4 Star Fall`
+
+          ### The four spells
+
+          | Icon | Spell | Mana | Colour | What happens |
           |---|---|---|---|---|
           | Gold bolt | Spark Bolt | 18 | Cyan | A gold bolt runs 6 blocks ahead. Mobs in the line take 6 damage and are thrown back. |
           | Gold star | Star Fall | 30 | Rose | Ten stars drop in a ring. Mobs within 6 blocks take 5 damage, are slowed and glow. |
           | Violet ring | Rune Ring | 24 | Violet | Three rune rings rise around you. Mobs within 5 blocks are slowed and glow. You run faster for 6 seconds. |
-          | Cyan shield | Aegis Ward | 26 | Mint | Absorption, resistance and regeneration for a few seconds, inside a shell of mint light. |
+          | Cyan shield | Aegis Ward | 26 | Mint | Absorption, resistance and regeneration, inside a shell of mint light. |
 
-          ### Reading the wheel
+          ### Other commands
 
-          - The **chosen** icon is drawn big and bright, with a gold halo turning around it.
-          - The other three are smaller and half see through.
-          - Every icon has a dark outline, so it stays clear against a bright sky.
-          - The ten mote gauge inside shows the mana left. The ring loses motes as you spend it and turns red under 30.
-
-          ### Choosing a spell
-
-          1. **Tap the screen** with the wand: the chosen spell fires.
-          2. **Sneak, then tap**: the Arcane Grimoire opens. It has four icon buttons. Tap one to cast it, and it becomes your chosen spell.
-          3. `/scriptevent magic:next` steps to the next spell.
-          4. `/scriptevent magic:cast 3` casts spell 3, no matter what is chosen.
-          5. `/scriptevent magic:spells` opens the grimoire.
+          - `/scriptevent magic:next` moves to the next spell, the same as a tap.
+          - `/scriptevent magic:cast 3` casts spell 3 at once.
+          - `/scriptevent magic:mana` fills the mana to 100.
 
           ### Notes
 
-          Bedrock does not let a pack draw a clickable picture on the screen. Particles cannot be tapped. The wheel shows your spells; the taps happen on the screen itself, or on the four buttons of the grimoire.
+          Bedrock does not let a pack draw a clickable picture on the screen. Particles cannot be tapped. The ring shows your spells; the taps happen on the screen itself, or on the buttons of the grimoire.
 
           The hat uses the helmet slot. The gloves use the chest slot, because Bedrock has no hand armour slot.
           NOTES
@@ -130,7 +127,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.0.9" \
+              --title "Magic wizard models FIX 1.0.10" \
               --notes-file release-notes.md
           fi
 
@@ -138,5 +135,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.9.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.10.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
