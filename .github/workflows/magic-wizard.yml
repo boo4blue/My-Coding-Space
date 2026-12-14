@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - 'addons/magic-wizard/BP/**'
+      - 'addons/magic-wizard/BP_script/**'
       - 'addons/magic-wizard/RP/**'
       - 'addons/magic-wizard/tools/**'
       - '.github/workflows/magic-wizard.yml'
@@ -44,38 +45,58 @@ jobs:
                 else if (full.endsWith(".json")) { JSON.parse(fs.readFileSync(full, "utf8")); count++; }
               }
             };
-            walk("BP"); walk("RP");
+            walk("BP"); walk("BP_script"); walk("RP");
             console.log("parsed " + count + " JSON files");
           '
 
-      - name: Pack the two folders
+      - name: Pack the three folders
         working-directory: addons/magic-wizard
-        run: zip -r -X "$GITHUB_WORKSPACE/magic-wizard.mcaddon" BP RP
+        run: zip -r -X "$GITHUB_WORKSPACE/magic-wizard.mcaddon" BP BP_script RP
 
       - name: Show the package
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | tail -5
-          unzip -p magic-wizard.mcaddon BP/items/magic_wand.json | grep format_version
+          unzip -l magic-wizard.mcaddon | grep -E 'manifest.json|items/' | head -20
+          unzip -p magic-wizard.mcaddon BP/items/magic_wand.json | grep -E 'format_version|identifier'
+          unzip -p magic-wizard.mcaddon BP/manifest.json | grep -E '"name"|"type"'
+
+      - name: Name the file with the fix
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.0.3.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models for Minecraft Bedrock
+          ### Magic wizard models - FIX 1.0.3
 
-          **Download:** `magic-wizard.mcaddon` (pack version 1.0.2)
+          **Download:** `magic-wizard-FIX-1.0.3.mcaddon`
 
-          Tap the file and choose Minecraft. The new version replaces the old one. Then open your world, turn on **Cheats**, and activate **Arcane Wizard Pack** under Behaviour Packs and **Arcane Wizard Models** under Resource Packs.
+          This file holds three packs. In Minecraft their names end with **FIX 1.0.3**, so you can tell them from the old ones:
+
+          | Pack | Type | Name in Minecraft |
+          |---|---|---|
+          | Items | Behaviour Pack | Arcane Wizard Items FIX 1.0.3 |
+          | Magic | Behaviour Pack | Arcane Wizard Magic FIX 1.0.3 |
+          | Models | Resource Pack | Arcane Wizard Models FIX 1.0.3 |
+
+          ### Install
+
+          1. Tap the file and choose Minecraft.
+          2. Open your world and turn on **Cheats**.
+          3. **Remove** the old packs: Arcane Wizard Pack and Arcane Wizard Models, version 1.0.0 or 1.0.2.
+          4. Add **Arcane Wizard Items FIX 1.0.3** and **Arcane Wizard Magic FIX 1.0.3** under Behaviour Packs, and **Arcane Wizard Models FIX 1.0.3** under Resource Packs.
+          5. Enter the world and run `/give @s magic:wand`.
+
+          ### Why 1.0.0 and 1.0.2 did not work
+
+          The items pack carried a script and a link to the resource pack. If either one fails, Minecraft drops the whole behaviour pack, and then no item exists. The new items pack is plain JSON with no script and no links, and it uses item format 1.20.50, which Minecraft has supported for a long time. A new UUID means Minecraft sees a brand new pack, not an old one it already knows.
 
           ### Get the items
 
           - `/give @s magic:wand`, `/give @s magic:hat`, `/give @s magic:gloves`
-          - Or `/function magic_kit` for all three
-          - `/function magic_rabbit` or `/summon magic:magic_rabbit` for the rabbit
-          - The items are also in the creative inventory under Equipment, and the rabbit spawn egg is with the other eggs
-
-          If the items still do not show, the behaviour pack is not active. Look at the pack version in the world settings: it must say 1.0.2.
+          - `/function magic_kit` gives all three
+          - `/function magic_rabbit` or `/summon magic:magic_rabbit` gives the rabbit
+          - Creative inventory, Equipment tab
 
           ### What is inside
 
@@ -86,20 +107,11 @@ jobs:
           | Magic gloves | 230 | 128x128 |
           | Magic rabbit | 180 | 256x256 |
 
-          - **Arcane wand** - amethyst pommel, wrapped grip, twisted shaft, rune rings, winged gold guard, floating faceted crystal and drifting gems. Use it to cast a spark burst, a rune ring and a short speed boost.
-          - **Wizard hat** - wavy brim with gold piping and gems, tall bent cone, buckled gold band, jewels and gold studs.
-          - **Magic gloves** - two gauntlets with flared cuffs, runed bracers, plated palms, jointed fingers, thumb and knuckle gems.
-          - **Magic rabbit** - fluffy fur, glowing eyes, long ears, spiral horn, circlet, velvet cape and chest pendant. It moves its ears, head, legs and tail.
-          - **Magic particles** - spark burst, rune ring and star twinkle when you use the wand; a sparkle aura follows the rabbit.
+          Use the wand to cast a spark burst, a rune ring and a short speed boost. The hat goes in the helmet slot. The gloves go in the chest slot and hide the chestplate layer, because Bedrock has no hand armour slot.
 
-          ### Works on
+          ### If the items still do not show
 
-          Bedrock 1.21.0 and newer. No experiments.
-
-          ### Notes
-
-          - The hat uses the helmet slot. The gloves use the chest slot, because Bedrock has no hand armour slot, and they hide the chestplate layer.
-          - The models are built from code in `addons/magic-wizard/tools/models/`. Run `node tools/build.mjs` after a change.
+          Turn on the content log in Settings, then open the world. The log names the file that failed. Send that line to me.
           NOTES
           echo "notes written"
 
@@ -115,11 +127,13 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models v1.0.0" \
+              --title "Magic wizard models FIX 1.0.3" \
               --notes-file release-notes.md
           fi
 
-      - name: Attach the file
+      - name: Attach the files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.0.3.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"

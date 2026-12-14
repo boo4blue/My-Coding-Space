@@ -1,9 +1,9 @@
 {
-  "format_version": "1.21.10",
+  "format_version": "1.20.50",
   "minecraft:item": {
     "description": {
       "identifier": "magic:hat",
-      "menu_category": { "category": "equipment", "is_hidden_in_commands": false }
+      "menu_category": { "category": "equipment" }
     },
     "components": {
       "minecraft:icon": { "texture": "wizard_hat" },
