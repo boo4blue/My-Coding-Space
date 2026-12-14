@@ -1,0 +1,115 @@
+name: Build magic wizard add-on
+
+# Builds magic-wizard.mcaddon from the model generators and attaches it to the
+# magic-wizard-v1.0.0 release, so it has one tap link.
+on:
+  push:
+    paths:
+      - 'addons/magic-wizard/BP/**'
+      - 'addons/magic-wizard/RP/**'
+      - 'addons/magic-wizard/tools/**'
+      - '.github/workflows/magic-wizard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build the models and textures
+        working-directory: addons/magic-wizard
+        run: |
+          node tools/build.mjs
+          node tools/textures.mjs
+
+      - name: Check every JSON file
+        working-directory: addons/magic-wizard
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            let count = 0;
+            const walk = (dir) => {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (full.endsWith(".json")) { JSON.parse(fs.readFileSync(full, "utf8")); count++; }
+              }
+            };
+            walk("BP"); walk("RP");
+            console.log("parsed " + count + " JSON files");
+          '
+
+      - name: Pack the two folders
+        working-directory: addons/magic-wizard
+        run: zip -r -X "$GITHUB_WORKSPACE/magic-wizard.mcaddon" BP RP
+
+      - name: Show the package
+        run: |
+          ls -l magic-wizard.mcaddon
+          unzip -tq magic-wizard.mcaddon
+          unzip -l magic-wizard.mcaddon | tail -5
+
+      - name: Create the release if it is missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > release-notes.md <<'NOTES'
+          ### Magic wizard models for Minecraft Bedrock
+
+          **Download:** `magic-wizard.mcaddon`
+
+          Tap the file, choose Minecraft, then accept the import. Turn on **Cheats**, then activate **Arcane Wizard Pack** under Behaviour Packs and **Arcane Wizard Models** under Resource Packs.
+
+          ### What is inside
+
+          | Model | Boxes | Texture |
+          |---|---|---|
+          | Arcane wand | 209 | 128x128 |
+          | Wizard hat | 515 | 256x256 |
+          | Magic gloves | 230 | 128x128 |
+          | Magic rabbit | 180 | 256x256 |
+
+          - **Arcane wand** - amethyst pommel, wrapped grip, twisted shaft, rune rings, winged gold guard, floating faceted crystal, drifting gems.
+          - **Wizard hat** - wavy brim with gold piping and gems, tall bent cone, buckled gold band, jewels and gold studs.
+          - **Magic gloves** - two gauntlets with flared cuffs, runed bracers, plated palms, jointed fingers, thumb and knuckle gems.
+          - **Magic rabbit** - fluffy fur, glowing eyes, long ears, spiral horn, circlet, velvet cape and chest pendant. It moves its ears, head, legs and tail.
+          - **Magic particles** - spark burst, rune ring and star twinkle when you use the wand; a sparkle aura follows the rabbit.
+
+          ### How to get the items
+
+          - `/scriptevent magic:kit` puts the wand, hat and gloves in your inventory.
+          - `/scriptevent magic:rabbit` summons a magic rabbit.
+          - The items are also in the creative inventory, and the rabbit spawn egg is with the other eggs.
+
+          Use the wand to cast a spark burst, a rune ring and a short speed boost.
+
+          ### Works on
+
+          Bedrock 1.21.90 and newer (script module `@minecraft/server` 2.0.0). No experiments.
+
+          ### Notes
+
+          - The hat uses the helmet slot. The gloves use the chest slot, because Bedrock has no hand armour slot. The gloves hide the chestplate layer.
+          - The models are built from code in `addons/magic-wizard/tools/models/`. Run `node tools/build.mjs` after a change.
+          NOTES
+          gh release view magic-wizard-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create magic-wizard-v1.0.0 \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Magic wizard models v1.0.0" \
+              --notes-file release-notes.md
+
+      - name: Attach the file
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+﻿
