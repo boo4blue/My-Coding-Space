@@ -64,6 +64,10 @@ jobs:
           grep -q "spell.emc" BP_script/scripts/hud.js
           grep -q "useQuill" BP_script/scripts/main.js
           grep -q "magic:quill" BP_script/scripts/main.js
+          grep -q "heldSigil" BP_script/scripts/sigil.js
+          grep -q "heldSigil(owner)" BP_script/scripts/circles.js
+          grep -q "spell.sigil" BP_script/scripts/hud.js
+          grep -q "magic:sigil" BP_script/scripts/main.js
           echo "script tables ok"
 
       - name: Check every JSON file
@@ -92,25 +96,25 @@ jobs:
         run: |
           ls -l magic-wizard.mcaddon
           unzip -tq magic-wizard.mcaddon
-          unzip -l magic-wizard.mcaddon | grep -c 'items/quill.json'
-          unzip -p magic-wizard.mcaddon RP/textures/items/quill.png | wc -c
-          unzip -p magic-wizard.mcaddon BP_script/scripts/words.js | grep -c 'MATERIALS'
-          unzip -p magic-wizard.mcaddon BP_script/scripts/quill.js | grep -c 'useQuill'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/sigil.js | grep -c 'sigilCost'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/circles.js | grep -c 'circle.name'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/hud.js | grep -c 'spell.sigil'
+          unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.9.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.10.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.9.0
+          ### Magic wizard models - FIX 1.10.0
 
-          **Download:** `magic-wizard-FIX-1.9.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.10.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.9.0**, **Arcane Wizard Magic FIX 1.9.0** and **Arcane Wizard Models FIX 1.9.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.10.0**, **Arcane Wizard Magic FIX 1.10.0** and **Arcane Wizard Models FIX 1.10.0**.
 
           ### Install
 
@@ -120,46 +124,55 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk, and `/function magic_quill` for the quill.
 
-          ### New: materials
+          ### New: named sigils
 
-          A circle is drawn in a **material**. The first material word in the sentence sets it for the whole circle.
+          A name written with `#` belongs to the whole circle.
 
-          | Word | What it does |
+          `/scriptevent magic:say #forge F up 3 x2`
+
+          That circle is named **forge**. It only works while its owner holds the name.
+
+          | Command | What it does |
           |---|---|
-          | `chalk` | the normal way |
-          | `ash` | 0.75 times the power, and it asks nothing |
-          | `salt` | 1.4 times the power, but it never touches a player, and it lasts half as long |
-          | `ink` | lasts twice as long |
-          | `bone` | 1.5 times the power, and it takes 4 health when you draw it |
+          | `/scriptevent magic:sigil forge` | learns `#forge` and holds it |
+          | `/scriptevent magic:sigil` | lists the names you know and the one you hold |
+          | `/scriptevent magic:unsigil` | holds no name |
 
-          Bone fails if you have 6 health or less. Use chalk then.
+          A new name costs **100 EMC for each letter**, at least 300 and at most 1200. Once learned, a name is free to take up and put down. Names are 1 to 12 letters or digits, and they stay with the player after a reload.
 
-          ### New: the Word Quill
+          ### What asks for a name
 
-          A new item. Tap it inside a circle to **copy** the words of that circle. Tap it on open ground to **write** those words again where you stand. The copy is free.
+          | Thing | Needs |
+          |---|---|
+          | Star Fall | `#star` |
+          | Rune Ring | `#ring` |
+          | Aegis Ward | `#ward` |
+          | The star shape | `#star` |
+          | Any circle drawn with `#name` | that name |
 
-          The words also come from `/scriptevent magic:say`, so you can write a circle in chat, use it at once, and keep it on the quill for later.
+          Spark Bolt needs nothing. A named circle that waits says which name it needs, but not more than once in five seconds.
 
-          - `/scriptevent magic:quill` - what the quill holds, and how to use it.
-          - `/scriptevent magic:page` - empty the quill.
+          ### How to start
 
-          The bar above the hotbar shows the circle you are about to copy, or the words you are about to write.
+          1. Get EMC: `/scriptevent magic:value` on an item, then `/scriptevent magic:sacrifice` or `/scriptevent magic:give`.
+          2. Buy a name: `/scriptevent magic:sigil star` costs 500 EMC.
+          3. Cast Star Fall with the wand, or pick the star shape.
 
           ### Examples
 
-          - `/scriptevent magic:say circle F ink large` - flame, drawn in ink, wide, and it lasts twice as long.
-          - `/scriptevent magic:say hexagon W salt all` - wind on every mob, but no player, in a six sided circle.
-          - `/scriptevent magic:say star L bone strong` - lightning at 4.5 times the power, for 4 health.
-          - Copy a circle with the quill, walk 20 blocks, tap again.
+          - `/scriptevent magic:say #trap F ink large` - a wide fire circle that waits for `#trap`.
+          - `/scriptevent magic:sigil trap` - and now it runs.
+          - `/scriptevent magic:say #forge W all salt` - wind on every mob, never on players, for the holder of forge.
 
-          ### Everything from 1.8.0 still works
+          ### Everything from 1.9.0 still works
 
-          Ten runes, nine rings, seals, five shapes, saved circles, the word language (directions, distances, repeats, `and`, `not`, strength, size), the five prices (`mana`, `blood`, `item`, `soul`, `emc`), EMC for every item, the marks and the twelve combos.
+          Ten runes, nine rings, seals, five shapes, saved circles, the word language (directions, distances, repeats, `and`, `not`, strength, size, materials), the five prices (`mana`, `blood`, `item`, `soul`, `emc`), EMC for every item, the Word Quill, the marks and the twelve combos.
 
           ### Notes
 
-          The material is saved with the circle, so it works after a reload.
-          The quill page lives in the script, so it is empty after a reload. The circles are not.
+          A name is saved with its circle, so a named circle still asks for the name after a reload.
+          The names you know are kept on the player, so they follow you between worlds that share the same player data.
+          The list of names is in the script, not in the save, for the shapes and the spells.
           NOTES
           echo "notes written"
 
@@ -175,7 +188,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.9.0" \
+              --title "Magic wizard models FIX 1.10.0" \
               --notes-file release-notes.md
           fi
 
@@ -183,5 +196,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.9.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.10.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
