@@ -15,10 +15,12 @@ const GAUGE_RADIUS = 0.11;
 const ICON_RADIUS = 0.22;
 const ORBIT_DISTANCE = 1.15;
 
-// Chalk circles on the ground.
-const CIRCLE_RADIUS = 2;
-const CIRCLE_LIFE = 1800;
-const MAX_CIRCLES = 8;
+// Rune circles: one centre, and one to nine rings around it.
+const RING_BASE = 1.0;
+const RING_GAP = 0.9;
+const MAX_RINGS = 9;
+const MAX_CIRCLES = 4;
+const CIRCLE_LIFE = 3600;
 
 // Bright motes run from rose to mint around the ring.
 const COLOURS = [
@@ -30,11 +32,18 @@ const COLOURS = [
   "magic:orbit_mint",
 ];
 
-const CHALKS = {
-  "magic:chalk_flame": { type: "flame", name: "Circle of Flame", colour: "§c", dust: "magic:chalk_flame" },
-  "magic:chalk_frost": { type: "frost", name: "Circle of Frost", colour: "§b", dust: "magic:chalk_frost" },
-  "magic:chalk_heal": { type: "heal", name: "Circle of Mending", colour: "§a", dust: "magic:chalk_heal" },
-  "magic:chalk_moon": { type: "moon", name: "Circle of the Moon", colour: "§6", dust: "magic:chalk_moon" },
+const RUNES = {
+  "magic:chalk_flame": { key: "flame", name: "Flame", colour: "§c", dust: "magic:chalk_flame" },
+  "magic:chalk_frost": { key: "frost", name: "Frost", colour: "§b", dust: "magic:chalk_frost" },
+  "magic:chalk_heal": { key: "heal", name: "Mending", colour: "§a", dust: "magic:chalk_heal" },
+  "magic:chalk_moon": { key: "moon", name: "Moon", colour: "§6", dust: "magic:chalk_moon" },
+};
+
+const SEALS = {
+  flame: { name: "Seal of Fire", grand: "GRAND SEAL OF FIRE" },
+  frost: { name: "Seal of Ice", grand: "GRAND SEAL OF ICE" },
+  heal: { name: "Seal of Life", grand: "GRAND SEAL OF LIFE" },
+  moon: { name: "Seal of the Moon", grand: "GRAND SEAL OF THE MOON" },
 };
 
 const stats = new Map();
@@ -191,8 +200,20 @@ const SPELLS = [
   { id: "ward", name: "Aegis Ward", cost: 26, icon: "magic:icon_ward", flash: "magic:orbit_mint", run: ward },
 ];
 
-// ---- Chalk circles ------------------------------------------------------
-// Find the first solid ground under a spot, so the circle lies on the floor.
+// ---- Rune circles -------------------------------------------------------
+// A circle is one centre and a list of runes. The first rune is ring 1, the
+// second is ring 2, and so on, up to nine rings. Each ring works on the bodies
+// that stand in its own band, so the order of the runes is the program.
+function circleRadius(circle) {
+  return RING_BASE + (circle.runes.length - 1) * RING_GAP;
+}
+
+function ringFor(circle, distance) {
+  if (distance <= RING_BASE) return 1;
+  const ring = Math.ceil((distance - RING_BASE) / RING_GAP) + 1;
+  return Math.min(circle.runes.length, ring);
+}
+
 function groundBelow(dimension, x, z, y) {
   for (let dy = 0; dy <= 4; dy++) {
     const by = Math.floor(y) - dy;
@@ -203,40 +224,67 @@ function groundBelow(dimension, x, z, y) {
   return Math.floor(y);
 }
 
-// Draw one circle of dust on the floor, and one rune in the middle.
-function drawCircle(circle, tick) {
-  const dust = circle.chalk.dust;
-  const y = circle.y + 0.09;
-  const turn = tick * 0.01;
-  for (let i = 0; i < 20; i++) {
-    const a = turn + (i / 20) * Math.PI * 2;
-    safe("chalk ring", () =>
-      circle.dimension.spawnParticle(dust, {
-        x: circle.x + Math.cos(a) * CIRCLE_RADIUS,
-        y,
-        z: circle.z + Math.sin(a) * CIRCLE_RADIUS,
-      }),
-    );
+function circleUnder(player) {
+  for (const circle of CIRCLES) {
+    if (circle.dimensionId !== player.dimension.id) continue;
+    const dx = player.location.x - circle.x;
+    const dz = player.location.z - circle.z;
+    if (Math.hypot(dx, dz) <= circleRadius(circle) + 0.6) return circle;
   }
-  for (let i = 0; i < 10; i++) {
-    const a = -turn * 1.6 + (i / 10) * Math.PI * 2;
-    safe("chalk inner", () =>
-      circle.dimension.spawnParticle("magic:orbit_rune", {
-        x: circle.x + Math.cos(a) * (CIRCLE_RADIUS - 0.7),
-        y: y + 0.03,
-        z: circle.z + Math.sin(a) * (CIRCLE_RADIUS - 0.7),
-      }),
-    );
-  }
-  safe("chalk centre", () => circle.dimension.spawnParticle("magic:orbit_gold", { x: circle.x, y: y + 0.05, z: circle.z }));
+  return undefined;
 }
 
-// What a circle does to a body that stands in it.
-function circleEffect(circle, entity) {
+// A seal is a rule: three or more of the same rune do one thing to the whole
+// circle, and a circle made of five or more of the same rune is a grand seal.
+function sealOf(circle) {
+  const counts = {};
+  for (const rune of circle.runes) counts[rune.key] = (counts[rune.key] ?? 0) + 1;
+  let best;
+  for (const [key, count] of Object.entries(counts)) {
+    if (count < 3) continue;
+    if (!best || count > best.count) best = { key, count };
+  }
+  if (!best) return undefined;
+  const allSame = circle.runes.every((rune) => rune.key === best.key);
+  return { key: best.key, count: best.count, grand: allSame && circle.runes.length >= 5 };
+}
+
+function drawCircle(circle, tick) {
+  const y = circle.y + 0.09;
+  for (let i = 0; i < circle.runes.length; i++) {
+    const rune = circle.runes[i];
+    const radius = RING_BASE + i * RING_GAP;
+    const spin = tick * 0.008 * (i % 2 === 0 ? 1 : -1);
+    for (let k = 0; k < 12; k++) {
+      const a = spin + (k / 12) * Math.PI * 2;
+      safe("rune dot", () =>
+        circle.dimension.spawnParticle(rune.dust, {
+          x: circle.x + Math.cos(a) * radius,
+          y,
+          z: circle.z + Math.sin(a) * radius,
+        }),
+      );
+    }
+    for (let k = 0; k < 4; k++) {
+      const a = -spin * 1.4 + (k / 4) * Math.PI * 2;
+      safe("rune mark", () =>
+        circle.dimension.spawnParticle("magic:orbit_rune", {
+          x: circle.x + Math.cos(a) * radius,
+          y: y + 0.02,
+          z: circle.z + Math.sin(a) * radius,
+        }),
+      );
+    }
+  }
+  safe("rune centre", () => circle.dimension.spawnParticle("magic:orbit_gold", { x: circle.x, y: y + 0.05, z: circle.z }));
+}
+
+// What one rune does to one body.
+function runeEffect(rune, entity, strong = false) {
   const isPlayer = entity.typeId === "minecraft:player";
-  if (circle.chalk.type === "flame") {
+  if (rune.key === "flame") {
     if (!isPlayer) {
-      hurt(entity, 2);
+      hurt(entity, strong ? 4 : 2);
       safe("flame mark", () =>
         entity.dimension.spawnParticle("magic:chalk_flame", {
           x: entity.location.x,
@@ -247,56 +295,84 @@ function circleEffect(circle, entity) {
     }
     return;
   }
-  if (circle.chalk.type === "frost") {
-    if (!isPlayer) slow(entity, 30, 3);
+  if (rune.key === "frost") {
+    if (!isPlayer) slow(entity, strong ? 50 : 30, strong ? 4 : 3);
     return;
   }
-  if (circle.chalk.type === "heal") {
+  if (rune.key === "heal") {
     if (isPlayer) {
-      safe("heal 1", () => entity.addEffect("regeneration", 30, { amplifier: 0, showParticles: false }));
+      safe("heal 1", () =>
+        entity.addEffect("regeneration", 30, { amplifier: strong ? 1 : 0, showParticles: false }),
+      );
       safe("heal 2", () => entity.addEffect("saturation", 30, { amplifier: 0, showParticles: false }));
     }
     return;
   }
-  if (circle.chalk.type === "moon" && !isPlayer) {
-    safe("moon", () => entity.addEffect("levitation", 20, { amplifier: 0, showParticles: false }));
+  if (rune.key === "moon" && !isPlayer) {
+    safe("moon", () => entity.addEffect("levitation", strong ? 30 : 20, { amplifier: 0, showParticles: false }));
   }
 }
 
-function drawChalkCircle(player, chalk) {
-  const d = player.getViewDirection();
-  const x = player.location.x + d.x * 2.2;
-  const z = player.location.z + d.z * 2.2;
-  const y = groundBelow(player.dimension, x, z, player.location.y);
+function bodiesIn(circle) {
+  const radius = circleRadius(circle) + 0.4;
+  return (
+    safe("circle bodies", () =>
+      circle.dimension.getEntities({
+        location: { x: circle.x, y: circle.y + 0.5, z: circle.z },
+        maxDistance: radius,
+      }),
+    ) ?? []
+  );
+}
+
+// Put a rune down. If you stand in a circle, the rune is added as the next
+// ring, so the circle grows. If not, a new circle starts under you.
+function drawRune(player, rune) {
+  const existing = circleUnder(player);
+  if (existing) {
+    if (existing.runes.length >= MAX_RINGS) {
+      player.sendMessage(`§cThis circle has all ${MAX_RINGS} rings. Use /scriptevent magic:erase first.`);
+      return;
+    }
+    existing.runes.push(rune);
+    existing.until = system.currentTick + CIRCLE_LIFE;
+    existing.seal = undefined;
+    const size = existing.runes.length;
+    player.sendMessage(`${rune.colour}Ring ${size}§f: ${rune.colour}${rune.name}§f. The circle is now ${size} ring${size === 1 ? "" : "s"} wide.`);
+    safe("chalk sound", () =>
+      player.dimension.playSound("random.orb", { x: existing.x, y: existing.y, z: existing.z }, { pitch: 1.1, volume: 0.5 }),
+    );
+    return;
+  }
+
+  const y = groundBelow(player.dimension, player.location.x, player.location.z, player.location.y);
   const circle = {
     dimension: player.dimension,
     dimensionId: player.dimension.id,
-    x,
+    x: player.location.x,
     y,
-    z,
-    chalk,
+    z: player.location.z,
+    runes: [rune],
     until: system.currentTick + CIRCLE_LIFE,
   };
   CIRCLES.push(circle);
   while (CIRCLES.length > MAX_CIRCLES) CIRCLES.shift();
 
-  // a puff of dust when the chalk touches the ground
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
     safe("chalk puff", () =>
-      player.dimension.spawnParticle(chalk.dust, {
-        x: x + Math.cos(a) * CIRCLE_RADIUS,
+      player.dimension.spawnParticle(rune.dust, {
+        x: circle.x + Math.cos(a) * RING_BASE,
         y: y + 0.1,
-        z: z + Math.sin(a) * CIRCLE_RADIUS,
+        z: circle.z + Math.sin(a) * RING_BASE,
       }),
     );
   }
-  safe("chalk sound", () => player.dimension.playSound("random.orb", { x, y, z }, { pitch: 1.1, volume: 0.6 }));
-  player.sendMessage(`${chalk.colour}${chalk.name}§f drawn. It lasts 90 seconds.`);
-  player.onScreenDisplay.setActionBar(`§fDrew the ${chalk.colour}${chalk.name}`);
+  safe("chalk sound", () => player.dimension.spawnParticle("magic:orbit_rune", { x: circle.x, y: y + 0.1, z: circle.z }));
+  player.sendMessage(`${rune.colour}Ring 1§f: ${rune.colour}${rune.name}§f. Tap again inside it to add ring 2.`);
 }
 
-// Redraw every circle that a player can see, and run its effect twice a second.
+// Draw every circle that a player can see, and run the runes twice a second.
 system.runInterval(() => {
   if (!CIRCLES.length) return;
   const tick = system.currentTick;
@@ -310,21 +386,44 @@ system.runInterval(() => {
       const dx = player.location.x - circle.x;
       const dy = player.location.y - circle.y;
       const dz = player.location.z - circle.z;
-      if (dx * dx + dy * dy + dz * dz < 32 * 32) {
+      if (dx * dx + dy * dy + dz * dz < 48 * 48) {
         seen = true;
         break;
       }
     }
-    if (seen && tick % 4 === 0) drawCircle(circle, tick);
+    if (seen && tick % 6 === 0) drawCircle(circle, tick);
     if (tick % 10 !== 0) continue;
-    const bodies =
-      safe("circle bodies", () =>
-        circle.dimension.getEntities({
-          location: { x: circle.x, y: circle.y + 0.5, z: circle.z },
-          maxDistance: CIRCLE_RADIUS + 0.4,
-        }),
-      ) ?? [];
-    for (const body of bodies) safe("circle effect", () => circleEffect(circle, body));
+
+    const bodies = bodiesIn(circle);
+    const seal = sealOf(circle);
+    const fresh = seal && circle.seal !== (seal.key + seal.count);
+    circle.seal = seal ? seal.key + seal.count : undefined;
+    if (fresh) {
+      const names = SEALS[seal.key];
+      safe("seal sound", () =>
+        circle.dimension.playSound("beacon.activate", { x: circle.x, y: circle.y, z: circle.z }, { pitch: 1.5, volume: 0.8 }),
+      );
+      for (const player of world.getAllPlayers()) {
+        if (player.dimension.id !== circle.dimensionId) continue;
+        player.sendMessage(
+          `§6${seal.grand ? names.grand : "Seal: " + names.name} §7(${seal.count} ${seal.key} runes)`,
+        );
+      }
+    }
+
+    for (const body of bodies) {
+      const dx = body.location.x - circle.x;
+      const dz = body.location.z - circle.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > circleRadius(circle) + 0.4) continue;
+      if (seal) {
+        const rune = circle.runes.find((r) => r.key === seal.key);
+        if (rune) safe("seal effect", () => runeEffect(rune, body, true));
+        continue;
+      }
+      const rune = circle.runes[ringFor(circle, distance) - 1];
+      if (rune) safe("ring effect", () => runeEffect(rune, body));
+    }
   }
 }, 2);
 
@@ -526,7 +625,7 @@ function giveKit(player) {
   if (added.length) player.sendMessage("§dKit added: §f" + added.join(", "));
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.1.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.2.0.");
   }
 }
 
@@ -539,7 +638,7 @@ function giveChalk(player) {
   const added = [];
   const missing = [];
   for (const id of CHALK_KIT) {
-    const item = safe("make " + id, () => new ItemStack(id, 4));
+    const item = safe("make " + id, () => new ItemStack(id, 8));
     if (!item) {
       missing.push(id);
       continue;
@@ -550,11 +649,26 @@ function giveChalk(player) {
   }
   if (added.length) {
     player.sendMessage("§dChalk added: §f" + added.join(", "));
-    player.sendMessage("§7Hold a chalk and tap the screen to draw a circle on the floor.");
+    player.sendMessage("§7Tap with a chalk to start a circle. Tap inside it to add the next ring.");
   }
   if (missing.length) {
     player.sendMessage("§cThese items did not load: §f" + missing.join(", "));
-    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.1.0.");
+    player.sendMessage("§eActivate Arcane Wizard Items FIX 1.2.0.");
+  }
+}
+
+function listCircles(player) {
+  if (!CIRCLES.length) {
+    player.sendMessage("§7No circles on the ground.");
+    return;
+  }
+  for (const circle of CIRCLES) {
+    const seal = sealOf(circle);
+    const list = circle.runes.map((rune, i) => `${i + 1}:${rune.name}`).join(" §8>§f ");
+    const tail = seal ? ` §6${seal.grand ? "GRAND " : ""}SEAL ${seal.key.toUpperCase()}` : "";
+    player.sendMessage(
+      `§d${Math.round(circle.x)} ${Math.round(circle.y)} ${Math.round(circle.z)}§7: §f${list}${tail}`,
+    );
   }
 }
 
@@ -566,7 +680,7 @@ function summonRabbit(player) {
   };
   const rabbit = safe("summon", () => player.dimension.spawnEntity("magic:magic_rabbit", spawn));
   if (rabbit) player.sendMessage("§dA magic rabbit hops out of a puff of light.");
-  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.1.0.");
+  else player.sendMessage("§cThe magic rabbit did not load. Activate Arcane Wizard Items FIX 1.2.0.");
 }
 
 // ---- Events -------------------------------------------------------------
@@ -587,16 +701,16 @@ system.runInterval(() => {
 
 // Tap the wand to cast the chosen spell.
 // Tap twice quickly, inside a quarter of a second, to take the next spell.
-// Tap with chalk to draw a circle on the floor.
+// Tap with chalk to put a rune down.
 world.afterEvents.itemUse.subscribe((event) => {
   const player = event.source;
   const item = event.itemStack;
   if (!player || !item) return;
   if (player.typeId !== "minecraft:player") return;
 
-  const chalk = CHALKS[item.typeId];
-  if (chalk) {
-    drawChalkCircle(player, chalk);
+  const rune = RUNES[item.typeId];
+  if (rune) {
+    drawRune(player, rune);
     return;
   }
   if (item.typeId !== "magic:wand") return;
@@ -623,9 +737,19 @@ system.afterEvents.scriptEventReceive.subscribe(
       if (event.id === "magic:mana") playerStats(player.id).mana = MANA_MAX;
       if (event.id === "magic:spells") openSpellMenu(player);
       if (event.id === "magic:next") cycleSpell(player);
+      if (event.id === "magic:circles") listCircles(player);
+      if (event.id === "magic:erase") {
+        const circle = circleUnder(player);
+        if (!circle) {
+          player.sendMessage("§7Stand inside a circle to erase it.");
+          return;
+        }
+        CIRCLES.splice(CIRCLES.indexOf(circle), 1);
+        player.sendMessage("§7Circle erased.");
+      }
       if (event.id === "magic:clear") {
         CIRCLES.length = 0;
-        player.sendMessage("§7Every chalk circle is gone.");
+        player.sendMessage("§7Every circle is gone.");
       }
       // /scriptevent magic:cast 2  casts the second spell
       if (event.id === "magic:cast") {
