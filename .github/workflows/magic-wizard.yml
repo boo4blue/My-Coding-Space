@@ -84,7 +84,10 @@ jobs:
           grep -q "INK_ID" BP_script/scripts/chalk.js
           grep -q "getBlockFromRay" BP_script/scripts/chalk.js
           grep -q "includePassableBlocks: false" BP_script/scripts/chalk.js
-          grep -q "queueRing" BP_script/scripts/circles.js
+          grep -q "queueMark" BP_script/scripts/circles.js
+          grep -q "tapCell" BP_script/scripts/chalk.js
+          grep -q "openBoard" BP_script/scripts/menu.js
+          grep -q "BLOOD_ID" BP_script/scripts/menu.js
           grep -q "clearInk" BP_script/scripts/circles.js
           test -f BP_script/scripts/menu.js
           grep -q "openChalkMenu" BP_script/scripts/menu.js
@@ -146,18 +149,18 @@ jobs:
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.13.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.14.0.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.13.0
+          ### Magic wizard models - FIX 1.14.0
 
-          **Download:** `magic-wizard-FIX-1.13.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.14.0.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.13.0**, **Arcane Wizard Magic FIX 1.13.0** and **Arcane Wizard Models FIX 1.13.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.14.0**, **Arcane Wizard Magic FIX 1.14.0** and **Arcane Wizard Models FIX 1.14.0**.
 
           ### Install
 
@@ -167,64 +170,47 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk, and `/function magic_quill` for the quill.
 
-          ### New: the Chalk Book
+          ### New: one chalk, one book
 
-          Tap a chalk on the ground and a menu opens. Every button adds to one circle, so you can mix all of it.
+          Each chalk has its own colour, and that colour is its element. Hold a chalk and tap a block: you get the book of that chalk.
 
-          | Button | What it does |
-          |---|---|
-          | Quick draw | draws the chalk in your hand, as before |
-          | Flame ... Void | adds that sigil as the next ring |
-          | Words: where it works | ground, sky, forward, backward, left, right, up, down, diagonal, inward, outward, all |
-          | Words: how hard and how wide | weak, strong, mighty, tiny, small, large, huge, x2, x3, and, not, calm, follow, guard |
-          | Shape | circle, square, hexagon, octagon, star |
-          | Magic: material and price | chalk, ash, salt, ink, blood, nether; mana, blood, item, soul, emc |
-          | Ready-made circles | ten circles that load into the book |
-          | Draw this circle | draws everything you chose |
+          - The **flame** chalk places flame rings. The **frost** chalk places frost rings. Ten chalks, ten books.
+          - The **board** has nine cells. Tap an empty cell to place a ring. Tap a ring to pick it.
+          - **Where** and **how hard** change the picked ring.
+          - **Draw with blood** needs a bone in your bag and takes 4 health to draw.
+          - **Ready-made circles** shows the circles of the chalk in your hand.
+          - **Place it on the block you look at** puts the finished circle on that one block.
 
-          The code line at the top of the book shows the words. A circle can have nine rings, each with its own words.
+          ### The circle sits on one block
 
-          ### Ready-made circles
+          The chalk used to put a line of marks on every block under the ring. Now the circle puts one mark, on the block in the middle of your screen. The colour of the mark is the colour of the first ring. The other rings and the words still decide what the circle does and how wide it works.
 
-          | Circle | What it does | What it costs |
-          |---|---|---|
-          | Fire Ring | burns every mob in the circle | nothing |
-          | Frost Trap | slows every mob, wide | nothing |
-          | Mending Circle | mends you on every pulse | nothing |
-          | Gate Ring | sends a mob to the nearest circle | nothing |
-          | Spirit Ring | calls magic rabbits | ink, so it lasts twice as long |
-          | Storm Ring | strikes a mob with lightning | nothing |
-          | Void Ring | hurts and blinds | nothing |
-          | Blood Pact | a fire circle that pays in health | 4 health to draw, 3 for each pulse |
-          | Nether Guard | mobs fight for you | 1 blaze powder |
-          | EMC Well | wind that pays the store | 100 EMC for each pulse |
+          ### A grid you place and pick
 
-          Each one loads into the book. Add a ring, change a word, then tap Draw.
+          Bedrock menus have no drag and drop, so a tap does the work. Tap an empty cell to place a ring. Tap a ring to pick it. The cells are read left to right, top to bottom, and that is the ring order.
 
-          ### Blood and equivalent exchange
+          ### Blood
 
-          - **Blood**: the `blood` material (bone) takes 4 health when you draw. The `blood` price takes 3 health for each pulse and doubles the power. The book says no when your health is 6 or less.
-          - **Equivalent exchange**: the `emc` price takes 100 EMC for each pulse and gives 1.2 times the power. The book says no when your store is under 100 EMC.
-          - The book shows your health, mana and EMC at the top.
+          A bone is the blood you draw with. Keep one in your bag, turn on **Draw with blood**, and the circle takes 4 health when you place it. The `blood` price still takes 3 health for each pulse.
 
-          ### Everything from 1.12.1 still works
+          ### Everything from 1.13.0 still works
 
-          The chalk drawing on the blocks, body and nether words, named sigils, the twelve combos, the word language, the five prices, EMC, the Word Quill, seals, shapes and saved circles.
+          The word buttons, the materials, the five prices, the twelve combos, the seals, the shapes, the saved circles and `magic:say`.
 
           ### How to try it
 
           1. `/function magic_chalk`
-          2. Hold a chalk and tap the ground.
-          3. Tap Flame, then Words: where it works, then up.
-          4. Tap Draw. The circle is drawn in chalk under you.
-          5. Tap Ready-made circles, load Blood Pact, and tap Draw. It takes 4 health.
+          2. Hold a chalk and look at a block. Tap the block: the book of that chalk opens.
+          3. Tap The board, then tap cell 1. Tap Back.
+          4. Tap Place it on the block you look at. The circle is on that block.
+          5. Put a bone in your bag, open the book again, tap Draw with blood, then place it.
 
           ### Notes
 
-          The book is a Bedrock form. It cannot be open at the same time as another form, so a tap on the ground closes the wand menu first.
-          The book keeps the circle you are building until you tap Clear or leave the world.
-          Every draw uses the same rules as `/scriptevent magic:say`, so the costs and the seals are the same.
-          No game test was run for this fix. The menu code, the ten circles and the costs are checked without Minecraft.
+          The mark sits in the empty cell on top of the block you look at. If that cell is full, nothing is drawn.
+          One chalk mark for each circle. The colour shows the first ring only.
+          Bedrock cannot drag a button in a menu. A tap places a ring and a tap picks it.
+          No game test was run for this fix. The menus, the tap block and the costs are checked without Minecraft.
           NOTES
           echo "notes written"
 
@@ -240,7 +226,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.13.0" \
+              --title "Magic wizard models FIX 1.14.0" \
               --notes-file release-notes.md
           fi
 
@@ -248,5 +234,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.13.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.14.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
