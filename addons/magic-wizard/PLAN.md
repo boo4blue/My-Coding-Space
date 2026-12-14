@@ -2,7 +2,7 @@
 
 This is the live plan. It shows what is built, and what comes next.
 
-## Where the add-on is now (FIX 1.12.0)
+## Where the add-on is now (FIX 1.12.1)
 
 - Ten chalk runes: `F` flame, `I` ice, `M` mending, `O` moon, `W` wind, `G` weight, `P` gate, `S` spirit, `L` storm, `V` void.
 - A circle has one centre, 1 to 9 rings, and one of 5 shapes. Ring order is the program.
@@ -13,6 +13,7 @@ This is the live plan. It shows what is built, and what comes next.
 - EMC: every item has a value, kept in a world scoreboard. Shapes, spells and the `emc` price word spend it.
 - Sigils: a `#name` that spells, circles, marks and the star shape can ask for.
 - Body words: `calm`, `follow` and `guard` in a nether circle.
+- A circle is drawn in chalk on the blocks, not in the air.
 
 ## The word system as built
 
@@ -54,6 +55,17 @@ Strength and price multiply, and the power stops at 6.
 - `guard`: the mob turns on the nearest monster and gets strength and speed.
 - `nether` material: power 1.5, half life, and takes 1 blaze powder when the circle is drawn. The body words only work in a nether circle.
 - `/scriptevent magic:bodies` lists the three words.
+
+## The chalk on the blocks (FIX 1.12.1)
+
+- The rings used to be puffs of dust in the air. Now each ring puts a line of chalk marks on the top of the blocks under it.
+- One block, `magic:chalk_mark`, holds the colour of every rune in a state, so all ten runes share one block type. It has no collision box and no selection box.
+- The block is a flat sheet in a cell that must be empty. The script finds the cell with a downward ray (`getBlockFromRay`) that skips plants and water. A wall, a chest or a plant is never covered.
+- The marks go down 24 at a time, so a full circle is drawn in about a second, not in one heavy tick.
+- A circle saves its mark cells as short offsets from its middle, so the chalk can be taken off the blocks after a reload. A cell that holds anything else is left alone.
+- `magic:erase` and `magic:clear` now take the chalk off the blocks too. So does the end of a circle.
+- The only thing left in the air is a slow gold glow in the middle.
+- Limits: a mark sits on the top of a block, so a slab or a stair can leave a small gap under it. A steep wall gets its marks on top of the wall, or none.
 
 ## What comes next
 
