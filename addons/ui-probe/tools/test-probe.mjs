@@ -278,7 +278,107 @@ await close(page);
 await tick();
 drain();
 
-// ---- 4. checks over every page that was built ---------------------------
+// ---- 4. cancel every page ------------------------------------------------
+// Close each page with cancel. Then check two things: which page (if any)
+// stays open, and that the same path shows the same content again.
+function signature(form) {
+  return [
+    form.title,
+    form.lines.join("|"),
+    form.buttons.map((button) => button.text).join("|"),
+    form.images.map((image) => image.source).join("|"),
+  ].join("#");
+}
+
+async function openPath(trail) {
+  itemUse({ source: player, itemStack: { typeId: "probe:probe" } });
+  let page = nextForm("menu for a cancel case");
+  for (const index of trail) {
+    await choose(page, index);
+    page = nextForm(`cancel case step ${index}`);
+  }
+  return page;
+}
+
+// Close anything that is still open, so the next case starts on a clean slate.
+async function settle() {
+  await tick();
+  drain();
+  let guard = 0;
+  while (ui.pending && guard < 12) {
+    guard++;
+    const pending = ui.pending;
+    ui.pending = null;
+    await close(pending);
+  }
+  await tick();
+  drain();
+}
+
+const CANCELLED = [
+  { path: [], name: "menu", after: "none" },
+  { path: [0], name: "T1 menu", after: "none" },
+  { path: [0, 0], name: "T1 A", after: "none" },
+  { path: [0, 1], name: "T1 B", after: "none" },
+  { path: [0, 2], name: "T1 C", after: "none" },
+  { path: [1], name: "T2", after: "none" },
+  { path: [2], name: "T3 menu", after: "none" },
+  { path: [2, 0], name: "T3a", after: "none" },
+  { path: [2, 1], name: "T3b", after: "T3 · line break" },
+  { path: [3], name: "T4 menu", after: "none" },
+  { path: [4], name: "T5", after: "UI Probe" },
+];
+const WAY_LETTERS = ["A", "B", "C"];
+const SIZE_LABELS = [16, 64, 256, 1024];
+for (let way = 0; way < 3; way++) {
+  CANCELLED.push({ path: [3, way], name: `T4 ${WAY_LETTERS[way]} sizes`, after: "none" });
+  for (let size = 0; size < 4; size++) {
+    CANCELLED.push({
+      path: [3, way, size],
+      name: `T4 ${WAY_LETTERS[way]} ${SIZE_LABELS[size]} px`,
+      after: `T4 ${WAY_LETTERS[way]}`,
+    });
+  }
+}
+
+const errorsBeforeCancel = player.messages.filter((line) => /failed|threw/.test(line)).length;
+for (const testCase of CANCELLED) {
+  const first = await openPath(testCase.path);
+  const firstSignature = signature(first.form);
+
+  await close(first);
+  await tick();
+  drain();
+  const afterTitle = ui.pending ? ui.pending.form.title : null;
+  if (testCase.after === "none") {
+    check(`cancel ${testCase.name} leaves no form open`, afterTitle === null, afterTitle ?? "clear");
+  } else {
+    check(
+      `cancel ${testCase.name} goes back to ${testCase.after}`,
+      afterTitle ? afterTitle.includes(testCase.after) : false,
+      afterTitle ?? "nothing opened",
+    );
+  }
+
+  await settle();
+  const again = await openPath(testCase.path);
+  check(
+    `cancel ${testCase.name} keeps its content`,
+    signature(again.form) === firstSignature,
+    signature(again.form),
+  );
+  await close(again);
+  await settle();
+}
+check("cancel sweep covers 26 pages", CANCELLED.length === 26, CANCELLED.length);
+const errorsAfterCancel = player.messages.filter((line) => /failed|threw/.test(line)).length;
+check("a cancel adds no error message", errorsAfterCancel === errorsBeforeCancel, `${errorsBeforeCancel} -> ${errorsAfterCancel}`);
+const afterSweep = await openPath([]);
+check("the menu still works after every cancel", afterSweep.form.buttons.length === 6, afterSweep.form.buttons.length);
+await close(afterSweep);
+await settle();
+
+// ---- 5. checks over every page that was built ---------------------------
 check("every page has a title", pages.every((entry) => entry.title.length > 0), pages.length);
 check(
   "no page has more than 256 buttons",
@@ -298,7 +398,7 @@ check(
   pages.flatMap((entry) => entry.images).map((image) => image.source).join(" | "),
 );
 
-// ---- 5. report ----------------------------------------------------------
+// ---- 6. report ----------------------------------------------------------
 const failed = results.filter((entry) => !entry.pass);
 const report = [
   "# Probe test report",
@@ -408,7 +508,7 @@ const html = `<!doctype html>
 `;
 fs.writeFileSync(path.join(OUT, "ui-probe-pages.html"), html);
 
-// ---- 6. print -----------------------------------------------------------
+// ---- 7. print -----------------------------------------------------------
 console.log(`checks: ${results.length}, failed: ${failed.length}, pages: ${pages.length}`);
 for (const entry of results) {
   if (!entry.pass) console.log(`FAIL ${entry.name} :: ${entry.detail}`);
