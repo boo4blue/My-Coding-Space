@@ -81,6 +81,17 @@ jobs:
           grep -q "mod.body" BP_script/scripts/circles.js
           grep -q "runFollowers(tick)" BP_script/scripts/circles.js
           grep -q "magic:bodies" BP_script/scripts/main.js
+          grep -q "INK_ID" BP_script/scripts/chalk.js
+          grep -q "getBlockFromRay" BP_script/scripts/chalk.js
+          grep -q "includePassableBlocks: false" BP_script/scripts/chalk.js
+          grep -q "queueRing" BP_script/scripts/circles.js
+          grep -q "clearInk" BP_script/scripts/circles.js
+          test -f BP/blocks/chalk_mark.json
+          test -f RP/models/blocks/chalk_mark.geo.json
+          test -f RP/textures/terrain_texture.json
+          for colour in flame frost heal moon wind gravity gate spirit storm void; do
+            test -f "RP/textures/blocks/chalk_mark_$colour.png" || { echo "missing chalk tile $colour"; exit 1; }
+          done
           echo "script tables ok"
 
       - name: Check every JSON file
@@ -101,6 +112,12 @@ jobs:
             console.log("parsed " + count + " JSON files");
           '
 
+      # The same checks that run on a desktop: JSON, links, UV bounds, the
+      # chalk mark block, its atlas and its flat geometry.
+      - name: Check the add-on without the game
+        working-directory: addons/magic-wizard
+        run: node tools/check-addon.mjs
+
       - name: Pack the three folders
         working-directory: addons/magic-wizard
         run: zip -r -X "$GITHUB_WORKSPACE/magic-wizard.mcaddon" BP BP_script RP
@@ -114,22 +131,26 @@ jobs:
           unzip -p magic-wizard.mcaddon BP_script/scripts/hud.js | grep -c 'spell.sigil'
           unzip -p magic-wizard.mcaddon BP_script/scripts/marks.js | grep -c 'canReact'
           unzip -p magic-wizard.mcaddon BP_script/scripts/body.js | grep -c 'takeBlaze'
+          unzip -p magic-wizard.mcaddon BP_script/scripts/chalk.js | grep -c 'setPermutation'
+          unzip -p magic-wizard.mcaddon BP/blocks/chalk_mark.json | grep -c 'minecraft:rune'
+          unzip -p magic-wizard.mcaddon RP/textures/terrain_texture.json | grep -c 'magic_chalk_'
+          unzip -l magic-wizard.mcaddon | grep -c 'chalk_mark'
           unzip -l magic-wizard.mcaddon | grep -c 'scripts/'
           unzip -p magic-wizard.mcaddon BP_script/manifest.json | grep -E '"name"|server-ui'
 
       - name: Name the file with the fix
-        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.12.0.mcaddon
+        run: cp magic-wizard.mcaddon magic-wizard-FIX-1.12.1.mcaddon
 
       - name: Write the release notes
         run: |
           cat > release-notes.md <<'NOTES'
-          ### Magic wizard models - FIX 1.12.0
+          ### Magic wizard models - FIX 1.12.1
 
-          **Download:** `magic-wizard-FIX-1.12.0.mcaddon`
+          **Download:** `magic-wizard-FIX-1.12.1.mcaddon`
 
           Made for Minecraft Bedrock **26.x**, tested against **1.26.70**.
 
-          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.12.0**, **Arcane Wizard Magic FIX 1.12.0** and **Arcane Wizard Models FIX 1.12.0**.
+          In Minecraft the three packs are named **Arcane Wizard Items FIX 1.12.1**, **Arcane Wizard Magic FIX 1.12.1** and **Arcane Wizard Models FIX 1.12.1**.
 
           ### Install
 
@@ -139,40 +160,45 @@ jobs:
           4. Add the two Behaviour Packs (Items and Magic) and the Resource Pack (Models).
           5. Type `/function magic_chalk` to get every chalk, and `/function magic_quill` for the quill.
 
-          ### New: body and nether words
+          ### New: the circle is drawn on the blocks
 
-          Three words change what a ring does to a mob.
+          The rings are no longer dust in the air. Each ring now puts a line of chalk marks on the tops of the blocks under it.
 
-          | Word | What the mob does |
+          - The line follows the ground: a hill, a step, a slab or a stair.
+          - Each rune has its own colour and its own small mark, so a ring shows which rune it is.
+          - A mark goes only into an empty cell, so a wall, a chest or a plant is never covered.
+          - The marks go down a few at a time, so you see the circle drawn in about a second.
+          - The circle takes the chalk off the blocks when it ends, and when you erase it.
+          - The circle keeps its marks in the save, so it looks the same after a reload.
+
+          A soft gold glow in the middle is the only thing left in the air.
+
+          ### Erase the chalk
+
+          | Command | What it does |
           |---|---|
-          | `calm` | stops fighting, loses its bad effects and mends |
-          | `follow` | walks after you for one minute |
-          | `guard` | turns on the nearest monster and fights harder |
+          | `/scriptevent magic:erase` | erases the circle you stand in |
+          | `/scriptevent magic:clear` | erases every circle |
 
-          They only work in a **nether** circle. The nether material needs **1 blaze powder** when you draw the circle: hold it, or keep it in your bag. It gives 1.5 times the power and half the life of chalk.
+          Both take the chalk off the blocks.
 
-          `/scriptevent magic:say circle F all calm nether`
+          ### Everything from 1.12.0 still works
 
-          `/scriptevent magic:bodies` lists the three words.
-
-          A body word in a chalk circle does nothing, and the circle says why. The rune itself still works, so marks, combos and prices behave as before.
-
-          ### Everything from 1.11.0 still works
-
-          Named sigils (`#name`) for circles, spells, shapes and marks, the twelve combos, the word language, the five prices, EMC, the Word Quill, seals, shapes and saved circles.
+          Body and nether words (`calm`, `follow`, `guard`, 1 blaze powder), named sigils, the twelve combos, the word language, the five prices, EMC, the Word Quill, seals, shapes and saved circles.
 
           ### How to try it
 
-          1. Get a blaze rod, then blaze powder: `/give @s blaze_powder 8`.
-          2. Draw a nether circle: `/scriptevent magic:say circle F all calm nether`.
-          3. Walk a zombie into it. It stops fighting.
-          4. Try `follow` and `guard` in the same way.
+          1. `/function magic_chalk`
+          2. Hold a chalk, look at the ground and tap.
+          3. Walk around the circle. The line is on the blocks.
+          4. Build a step next to it, tap again, and see the line climb the step.
 
           ### Notes
 
-          A follower walks 2.5 blocks a second while it is 3 to 32 blocks from you, and stops after one minute.
-          `guard` sets the mob on the nearest monster; if the game will not take that order, the mob still gets strength and speed.
-          The nether material keeps the other rules: salt keeps players out, bone still costs health, and a price word still pays each time.
+          A circle draws its line on the top of a block. A steep wall gets its marks on top of the wall, or none. On a slab or a stair the mark stands a little above the surface.
+          A chalk circle ends after three minutes, and a nether circle after 90 seconds. The chalk goes with it.
+          The chalk mark block has no collision box, so you walk over it. It has no selection box, so only a circle can remove it.
+          No game test was run for this fix. The block file, the atlas and the geometry are checked without Minecraft.
           NOTES
           echo "notes written"
 
@@ -188,7 +214,7 @@ jobs:
             gh release create magic-wizard-v1.0.0 \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Magic wizard models FIX 1.12.0" \
+              --title "Magic wizard models FIX 1.12.1" \
               --notes-file release-notes.md
           fi
 
@@ -196,5 +222,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.12.0.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload magic-wizard-v1.0.0 magic-wizard-FIX-1.12.1.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload magic-wizard-v1.0.0 magic-wizard.mcaddon --clobber --repo "$GITHUB_REPOSITORY"
