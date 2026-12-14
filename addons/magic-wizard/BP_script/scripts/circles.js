@@ -18,6 +18,7 @@ import { MAX_RINGS, RING_BASE, circleRadius, circleSize, ringFor, ringRadius } f
 import { runeEffect, stormBolt } from "./effects.js";
 import { RING_EMC, spendEmc } from "./emc.js";
 import { heldSigil } from "./sigil.js";
+import { bodyEffect, runFollowers, takeBlaze } from "./body.js";
 
 export const MAX_CIRCLES = 4;
 export const CIRCLE_LIFE = 3600;
@@ -254,6 +255,17 @@ function payPrice(circle, price) {
   return 0;
 }
 
+// A body word in a circle with no nether material does nothing.
+function warnNether(circle, tick) {
+  if (tick - (circle.netherAt ?? -1000) < 100) return;
+  circle.netherAt = tick;
+  for (const player of world.getAllPlayers()) {
+    if (player.dimension.id !== circle.dimensionId) continue;
+    if (Math.hypot(player.location.x - circle.x, player.location.z - circle.z) > circleRadius(circle) + 8) continue;
+    player.sendMessage("§cThe body words need the nether material. Add §fnether§c and 1 blaze powder.");
+  }
+}
+
 function warnUnpaid(circle, price, tick) {
   if (tick - (circle.warnAt ?? -1000) < 100) return;
   circle.warnAt = tick;
@@ -410,7 +422,7 @@ export function makeFromCode(player, message) {
     player.sendMessage(`§7Shapes: §f${SHAPES.join(" ")}`);
     player.sendMessage(`§7Runes: ${describeRunes()}`);
     player.sendMessage(
-      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, strength §fweak strong mighty§7, size §ftiny small large huge§7, material §fchalk ash salt ink bone§7, a price §fmana blood item soul emc",
+      "§7After a rune: §fground sky forward backward left right up down diagonal inward outward all§7, a distance §f1-9§7 or §f-1--9§7, §fx2 x3§7, §fand §7players, §fnot§7, strength §fweak strong mighty§7, size §ftiny small large huge§7, material §fchalk ash salt ink bone nether§7, body §fcalm follow guard§7, a price §fmana blood item soul emc",
     );
     player.sendMessage("§7Example: §f/scriptevent magic:say star F up 3 x2 I -4");
     return;
@@ -433,6 +445,11 @@ export function makeFromCode(player, message) {
       return;
     }
     safe("material cost", () => player.applyDamage(material.blood));
+  }
+  // the nether material is drawn with blaze powder
+  if (material.blaze && !takeBlaze(player, material.blaze)) {
+    player.sendMessage(`§cNether needs ${material.blaze} blaze powder. Hold it, or keep it in your bag.`);
+    return;
   }
 
   const face = faceOf(player);
@@ -505,6 +522,7 @@ system.runInterval(() => {
   }
   if (expired) saveCircles();
   if (tick % 400 === 0) sweepMarks(tick);
+  if (tick % 20 === 0) runFollowers(tick);
 
   for (const circle of CIRCLES) {
     let seen = false;
@@ -615,6 +633,14 @@ system.runInterval(() => {
             flatDistance(body, circle) <= circleRadius(circle) + 0.4 &&
             ringFor(circle, flatDistance(body, circle)) === i + 1,
         );
+      }
+      // body words: they change the mob, and only the nether material allows it
+      if (mod.body) {
+        if (!material.nether) warnNether(circle, tick);
+        else
+          for (const body of targets) {
+            safe("body word", () => bodyEffect(mod.body, body, circle, tick, opts));
+          }
       }
       for (const body of targets) {
         for (let k = 0; k < times; k++) {
