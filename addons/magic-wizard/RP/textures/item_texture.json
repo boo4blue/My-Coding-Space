@@ -14,6 +14,7 @@
     "chalk_gate": { "textures": "textures/items/chalk_gate" },
     "chalk_spirit": { "textures": "textures/items/chalk_spirit" },
     "chalk_storm": { "textures": "textures/items/chalk_storm" },
-    "chalk_void": { "textures": "textures/items/chalk_void" }
+    "chalk_void": { "textures": "textures/items/chalk_void" },
+    "quill": { "textures": "textures/items/quill" }
   }
 }
