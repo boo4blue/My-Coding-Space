@@ -146,19 +146,20 @@ function applyRune(rune, entity, circle, tick, power, opts) {
 
 // A body that already carries a different mark reacts instead of just taking
 // the new rune. Both marks are used up.
-function announce(combo, entity, other, rune) {
+function announce(combo, entity, other, rune, names = []) {
   const pair = `${MARK_NAMES[rune.mark] ?? rune.mark} + ${MARK_NAMES[other] ?? other}`;
+  const label = names.length ? ` §8#${names.join(" #")}` : "";
   for (const player of world.getAllPlayers()) {
     if (player.dimension.id !== entity.dimension.id) continue;
     const d = Math.hypot(player.location.x - entity.location.x, player.location.z - entity.location.z);
     if (d > 18) continue;
-    player.sendMessage(`§6${combo.name}§7 (${pair})`);
+    player.sendMessage(`§6${combo.name}§7 (${pair})${label}`);
   }
 }
 
-function runCombo(combo, entity, other, rune, circle, tick, power) {
+function runCombo(combo, entity, other, rune, circle, tick, power, names = []) {
   const at = entity.location;
-  announce(combo, entity, other, rune);
+  announce(combo, entity, other, rune, names);
   safe("combo spark", () => entity.dimension.spawnParticle(SPARK, { x: at.x, y: at.y + 1, z: at.z }));
   safe("combo sound", () => entity.dimension.playSound("random.orb", at, { pitch: 1.7, volume: 0.7 }));
 
@@ -321,10 +322,16 @@ function runFallback(rune, other, entity, circle, tick, opts) {
 }
 
 // Every rune that touches a body leaves its mark. Two different marks react.
+// A named mark only reacts for a player who holds the name. With no name in
+// play, every pair reacts as it always did.
 export function runeEffect(rune, entity, circle, tick, power, opts) {
-  const outcome = applyMark(entity, rune.mark, tick);
+  const outcome = applyMark(entity, rune.mark, tick, opts.sigil ?? "", opts.canReact);
+  if (outcome.kind === "named") {
+    applyRune(rune, entity, circle, tick, power, opts);
+    return;
+  }
   if (outcome.kind === "combo") {
-    runCombo(outcome.combo, entity, outcome.other, rune, circle, tick, power);
+    runCombo(outcome.combo, entity, outcome.other, rune, circle, tick, power, outcome.names ?? []);
     return;
   }
   if (outcome.kind === "fallback") {
