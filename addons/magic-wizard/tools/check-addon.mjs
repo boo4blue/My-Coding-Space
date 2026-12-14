@@ -601,6 +601,18 @@ ok(menuScript.includes("minecraft:inventory"), "the book never looks in the bag"
 ok(menuScript.includes("openSigils") && menuScript.includes("openChalk"), "the sigil and chalk tabs are missing");
 ok(menuScript.includes("pending.set"), "a sigil is never picked for the next slot");
 ok(menuScript.includes("chosen.set"), "a chalk is never picked");
+// the tab row is the first row of every page, and a slot carries its chalk icon
+ok(
+  (menuScript.match(/^  tabs\(player, form, actions\);$/gm) ?? []).length === 11,
+  "the tab row is not the first row of every page",
+);
+ok(menuScript.includes("chalkIcon"), "a slot has no chalk icon");
+ok(menuScript.includes("textures/items/chalk_"), "the icon is not a chalk item texture");
+ok(menuScript.includes("form.button(label, icon)"), "a button never takes an icon");
+for (const key of runeKeys) {
+  ok(fs.existsSync(path.join(RP, `textures/items/chalk_${key}.png`)), `missing the ${key} chalk icon`);
+}
+ok(!menuScript.includes("§7You stand in a"), "the circle page still prints the circle under the feet");
 ok(menuScript.includes("BLOOD_ID") && menuScript.includes("minecraft:bone"), "blood needs no bone");
 ok(menuScript.includes("BLOOD_HEALTH"), "blood has no health cost");
 ok(menuScript.includes("hasBlood"), "the book never asks for blood");
